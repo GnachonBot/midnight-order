@@ -307,6 +307,8 @@ test('Handing in two Coke bricks reports 18-24 ESTIMATED bags, not 24 confirmed 
   const x=await s(),e=x.events.find(y=>y.id===ref);
   assert.equal(x.stock['product:coke'],before.stock['product:coke']);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks+2);
+  assert.equal(x.stock['ing:brick'],(before.stock['ing:brick']||0)+2);
+  assert.equal(e.details.brickStockAdded,true);
   assert.equal(x.cokeEstimate.totalBricksHandedIn,before.cokeEstimate.totalBricksHandedIn+2);
   assert.equal(x.cokeEstimate.minBags,before.cokeEstimate.minBags+18);
   assert.equal(x.cokeEstimate.maxBags,before.cokeEstimate.maxBags+24);
@@ -327,6 +329,7 @@ test('Confirm actual Coke bag count once, remove estimate, keep single $500 wage
   assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.bankDeltaCents,0);
   let x=await s();
   assert.equal(x.stock['product:coke'],before.stock['product:coke']+21);
+  assert.equal(x.stock['ing:brick'],before.stock['ing:brick']-2);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks-2);
   assert.equal(x.cokeEstimate.countedBricks,before.cokeEstimate.countedBricks+2);
   assert.equal(x.cokeEstimate.totalBricksHandedIn,before.cokeEstimate.totalBricksHandedIn);
@@ -357,6 +360,7 @@ test('Removing unconfirmed Coke test hand-in clears its estimate and wage togeth
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks);
   assert.equal(x.bank.owedCents,before.bank.owedCents);
   assert.equal(x.stock['product:coke'],before.stock['product:coke']);
+  assert.equal(x.stock['ing:brick'],before.stock['ing:brick']);
 });
 test('Removing a previously confirmed Coke run removes the Coke bags from stock',async()=>{
   const before=await s(),ref='MO-20261212-BRKAAB',del='MO-20261212-BRKACF';
@@ -364,6 +368,7 @@ test('Removing a previously confirmed Coke run removes the Coke bags from stock'
   assert.equal(r.status,200,JSON.stringify(r.body));
   const x=await s();assert.equal(x.stock['product:coke'],before.stock['product:coke']-21);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks);
+  assert.equal(x.stock['ing:brick'],before.stock['ing:brick']);
   assert.equal(x.bank.owedCents,before.bank.owedCents-50000);
 });
 test('Coke page contains brick entry, live estimate and a later bag-count control',()=>{
@@ -392,18 +397,15 @@ test('Molly always consumes exactly one Coke bag per ten pills',async()=>{
   assert.equal(after.cokeEstimate.estimatedAvailableMax,Math.max(0,before.stock['product:coke']-2+after.cokeEstimate.maxBags));
 });
 
-test('Stock and Coke pages distinguish picked-up bricks from handed-in brick estimates',()=>{
+test('Coke stock pages show chest bricks as estimated bag stock, not a separate uncounted category',()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
-  assert.match(app,/BRICKS IN INGREDIENT STOCK/);
-  assert.match(app,/ALL COKE RUN BRICKS HANDED IN/);
-  assert.match(app,/POTENTIAL BAGS FROM PICKED-UP BRICKS/);
+  assert.match(app,/COKE BRICKS IN CHEST/);
+  assert.match(app,/ESTIMATED COKE BAGS IN STOCK/);
+  assert.match(app,/estimatedBrickCount/);
+  assert.match(app,/olderUncountedBricks/);
   assert.match(app,/const net=stockQty\('product:coke'\),rawMin/);
-  assert.match(app,/bags of previous Coke usage are still unaccounted for/);
-  assert.match(app,/bricksInInventory/);
-  assert.match(app,/potentialFromInventoryMin/);
-  assert.match(app,/not yet linked to a Coke Run/);
+  assert.doesNotMatch(app,/historicBrickBox/);
 });
-
 test('Reconcile 8 historical Coke bricks once, without a second wage or bank movement',async()=>{
   const before=await s();
   const pickupId='MO-20261212-HSTAAA',reconcileId='MO-20261212-HSTBBB';
@@ -421,9 +423,11 @@ test('Reconcile 8 historical Coke bricks once, without a second wage or bank mov
   assert.equal(after.stock['ing:brick'],pickupBrickQty-8);
   assert.equal(after.stock['product:coke'],afterPickup.stock['product:coke']);
   assert.equal(after.cokeEstimate.unconfirmedBricks,afterPickup.cokeEstimate.unconfirmedBricks+8);
+  // The 8 bricks already provided 72–96 estimated bags before reconciliation.
+  // A historical transfer changes their category, not the estimated quantity.
   assert.equal(after.cokeEstimate.totalBricksHandedIn,afterPickup.cokeEstimate.totalBricksHandedIn+8);
-  assert.equal(after.cokeEstimate.minBags,afterPickup.cokeEstimate.minBags+72);
-  assert.equal(after.cokeEstimate.maxBags,afterPickup.cokeEstimate.maxBags+96);
+  assert.equal(after.cokeEstimate.minBags,afterPickup.cokeEstimate.minBags);
+  assert.equal(after.cokeEstimate.maxBags,afterPickup.cokeEstimate.maxBags);
   assert.equal(after.bank.owedCents,owed);
   assert.equal(after.bank.balanceCents,balance);
   assert.equal(event.action,'reconciled');
@@ -455,10 +459,24 @@ test('Reconcile 8 historical Coke bricks once, without a second wage or bank mov
   assert.equal(restored.bank.owedCents,owed);
   assert.equal(before.cokeEstimate.totalBricksHandedIn,afterPickup.cokeEstimate.totalBricksHandedIn);
 });
-test('Historical Coke reconciliation form is clearly separate from a paid run',()=>{
+test('Coke Run directly adds chest bricks; historical reconciliation is no longer required by the UI',()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
-  assert.match(app,/Already handed in\? Reconcile existing bricks/);
-  assert.match(app,/function reconcileExistingCokeBricks/);
-  assert.match(app,/reconcile-coke-bricks/);
-  assert.match(app,/NO extra \$500 wage/);
+  assert.match(app,/Record bricks left in chest/);
+  assert.match(app,/Bricks are automatically added to chest stock/);
+  assert.doesNotMatch(app,/function reconcileExistingCokeBricks/);
+});
+test('Existing chest bricks immediately count as 9–12 estimated Coke bags with no wage',async()=>{
+  const before=await s();
+  const ref='MO-20261212-CHSAAA';
+  let r=await call('/api/v2/stock',{id:ref,actor:'Chest Reporter',sku:'ing:brick',delta:8,reason:'Previously placed eight bricks in chest',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s();
+  assert.equal(after.stock['ing:brick'],(before.stock['ing:brick']||0)+8);
+  assert.equal(after.cokeEstimate.bricksInChest,before.cokeEstimate.bricksInChest+8);
+  assert.equal(after.cokeEstimate.minBags,before.cokeEstimate.minBags+72);
+  assert.equal(after.cokeEstimate.maxBags,before.cokeEstimate.maxBags+96);
+  assert.equal(after.cokeEstimate.estimatedAvailableMin,Math.max(0,(after.stock['product:coke']||0)+after.cokeEstimate.minBags));
+  assert.equal(after.cokeEstimate.estimatedAvailableMax,Math.max(0,(after.stock['product:coke']||0)+after.cokeEstimate.maxBags));
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
 });
