@@ -34,11 +34,11 @@ window.MIDNIGHT_CONFIG = {
       ]
     },
     molly: {
-      title:"Molly", description:"Meth Bag + Pill Bottle + Coke • 10 pills per batch", yield:10,wage:100,
+      title:"Molly", description:"Meth Bag + Pill Bottle + 1 Coke Bag • 10 pills per batch", yield:10,wage:100,
       ingredients:[
         {sku:"product:meth",name:"Meth Bag",qty:1,cost:0}, // Unknown transfer value defaults to $0
         {sku:"ing:pill_bottle",name:"Pill Bottle",qty:1,cost:8},
-        {sku:"product:coke",name:"Coke",qty:1,cost:0}
+        {sku:"product:coke",name:"Coke Bag (1 = 10 Molly)",qty:1,cost:0}
       ]
     }
   }
