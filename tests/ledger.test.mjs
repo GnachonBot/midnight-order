@@ -222,7 +222,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=coke-brick-yield-20261212/);
+  assert.match(html,/app\.js\?v=molly-coke-balance-20261212/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -367,8 +367,24 @@ test('Coke page contains brick entry, live estimate and a later bag-count contro
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   assert.match(app,/Bricks handed in/);
   assert.match(app,/ESTIMATED BAGS THIS RUN/);
-  assert.match(app,/POSSIBLE TOTAL BAGS/);
+  assert.match(app,/ESTIMATED COKE BAGS LEFT/);
   assert.match(app,/Confirm bags/);
   assert.match(app,/function confirmCokeBags/);
   assert.match(app,/c\.estimatedAvailableMin/);
+});
+
+
+test('Molly always consumes exactly one Coke bag per ten pills',async()=>{
+  const before=await s(),ref='MO-20261212-MLYABC';
+  const wrong=await call('/api/v2/production',{id:ref,actor:'Molly Tester',product:'molly',batches:2,made:20,ingredients:[ingred('product:meth','Meth Bag',2,0),ingred('ing:pill_bottle','Pill Bottle',2,8),ingred('product:coke','Coke Bag',1,0)],notes:'',batchLabel:''});
+  assert.equal(wrong.status,422);
+  assert.match(wrong.body.error,/exactly 1 Coke bag/);
+  assert.equal((await s()).stock['product:coke'],before.stock['product:coke']);
+  const good=await call('/api/v2/production',{id:ref,actor:'Molly Tester',product:'molly',batches:2,made:20,ingredients:[ingred('product:meth','Meth Bag',2,0),ingred('ing:pill_bottle','Pill Bottle',2,8),ingred('product:coke','Coke Bag',2,0)],notes:'',batchLabel:''});
+  assert.equal(good.status,200,JSON.stringify(good.body));
+  const after=await s();
+  assert.equal(after.stock['product:coke'],before.stock['product:coke']-2);
+  assert.equal(after.cokeEstimate.mollyCokeBagsUsed,before.cokeEstimate.mollyCokeBagsUsed+2);
+  assert.equal(after.cokeEstimate.estimatedAvailableMin,Math.max(0,before.stock['product:coke']-2+after.cokeEstimate.minBags));
+  assert.equal(after.cokeEstimate.estimatedAvailableMax,Math.max(0,before.stock['product:coke']-2+after.cokeEstimate.maxBags));
 });
