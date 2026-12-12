@@ -19,6 +19,17 @@ The **Overview**, **Coke Run**, and **Stock Inventory** pages now show estimated
 
 Deploy the updated Cloudflare Worker in addition to the GitHub Pages site. No D1 schema changes or bank changes are required.
 
+## Already handed-in Coke bricks recorded as ingredients
+
+If bricks were already handed in, but **Stock Inventory** still lists them as **Brick (picked up)** and Coke Run says **0 hand-ins**, do **not** submit a new $500 Coke Run just to recover the estimate.
+
+1. Deploy the latest `worker/midnight-order-worker.mjs` to the existing Cloudflare Worker (same D1 binding, no schema change).
+2. Open **Coke Run → Already handed in? Reconcile existing bricks**. Enter the number of already-handed-in bricks that still appear in ingredient stock (e.g. 8), then confirm.
+3. The correction transfers those bricks out of `ing:brick` ingredient inventory and into the uncounted Coke Run 9–12 bags-per-brick estimate. **No new $500 wage, bank movement, or confirmed Coke bags** are created. Earlier Molly usage stays deducted.
+4. If you know the actual bags from those bricks, later use **Confirm bags** on the resulting historical run. The historical reconciliation can also be deleted from Report History to reverse the transfer.
+
+**Warning:** 8 bricks only estimate **72–96 bags**. If the website already shows **221 bags of Coke usage not covered by confirmed stock**, even all 8 handed-in bricks still leave **125–149 bags** of historical usage unaccounted for. This must be reconciled with additional historical records or corrected entries, not silently hidden.
+
 ## Coke brick yield estimate (V7)
 
 **Coke Run:** Record how many Coke bricks were handed in. Each brick is estimated to make **9–12 bags** (1 brick = 9–12; 5 bricks = 45–60). The **Overview**, **Coke Run** and **Stock Inventory** pages show separate **uncounted brick estimates**, **actual Coke stock** and their **possible combined range**. Estimated bags are never silently added to confirmed stock.
