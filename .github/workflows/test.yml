@@ -1,0 +1,22 @@
+name: Test Midnight Order RP ledger
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'worker/**'
+      - 'tests/**'
+      - '.github/workflows/test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ledger-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run bank, Coke and Molly accounting tests
+        run: node --test tests/ledger.test.mjs
