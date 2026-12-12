@@ -222,7 +222,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=brick-inventory-20261212/);
+  assert.match(html,/app\.js\?v=brick-history-20261212/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -307,6 +307,7 @@ test('Handing in two Coke bricks reports 18-24 ESTIMATED bags, not 24 confirmed 
   const x=await s(),e=x.events.find(y=>y.id===ref);
   assert.equal(x.stock['product:coke'],before.stock['product:coke']);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks+2);
+  assert.equal(x.cokeEstimate.totalBricksHandedIn,before.cokeEstimate.totalBricksHandedIn+2);
   assert.equal(x.cokeEstimate.minBags,before.cokeEstimate.minBags+18);
   assert.equal(x.cokeEstimate.maxBags,before.cokeEstimate.maxBags+24);
   assert.equal(x.cokeEstimate.estimatedAvailableMin,before.cokeEstimate.estimatedAvailableMin+18);
@@ -327,6 +328,8 @@ test('Confirm actual Coke bag count once, remove estimate, keep single $500 wage
   let x=await s();
   assert.equal(x.stock['product:coke'],before.stock['product:coke']+21);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks-2);
+  assert.equal(x.cokeEstimate.countedBricks,before.cokeEstimate.countedBricks+2);
+  assert.equal(x.cokeEstimate.totalBricksHandedIn,before.cokeEstimate.totalBricksHandedIn);
   assert.equal(x.cokeEstimate.minBags,before.cokeEstimate.minBags-18);
   assert.equal(x.cokeEstimate.maxBags,before.cokeEstimate.maxBags-24);
   assert.equal(x.cokeEstimate.estimatedAvailableMin,before.cokeEstimate.estimatedAvailableMin-18+21);
@@ -392,6 +395,7 @@ test('Molly always consumes exactly one Coke bag per ten pills',async()=>{
 test('Stock and Coke pages distinguish picked-up bricks from handed-in brick estimates',()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   assert.match(app,/BRICKS IN INGREDIENT STOCK/);
+  assert.match(app,/ALL COKE RUN BRICKS HANDED IN/);
   assert.match(app,/bricksInInventory/);
   assert.match(app,/potentialFromInventoryMin/);
   assert.match(app,/not automatically counted as handed in/);
