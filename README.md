@@ -8,8 +8,16 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Ingredient receipts:** member purchases, reimbursement requests, and $0 defaults for unknown costs. Powdered Milk is $15; Brick is currently $0.
 - **Molly member sales:** $100 per pill paid **to the group**; selling reduces stock and credits the bank only when payment is confirmed.
 - **D collections:** one-tap collected report to Discord, next due time five hours later, and an automatic once-only Discord reminder via a Cloudflare Cron Trigger.
-- **Stock / Joint bank / Pay & Confirm / History:** shared D1 records with payment status and receipts.
+- **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
+
+## Payment clarity (V6)
+
+Use **Payments / Who is Paid?** to see three bold-name lists: **We Need to Pay Members**, **Members Need to Pay Us** and **Already Paid / Completed**. Each receipt shows the member RP name, outstanding/paid amount, payment direction and confirmer.
+
+**Confirm money SENT** subtracts a member payout once; **Confirm money RECEIVED** adds a sale once. **Not Paid** reverses an earlier settlement if it was marked by mistake. The joint bank, payment confirmation and original receipt status stay linked in D1 and Discord. New wages and supply receipts record the payee; Molly sales require the buyer's RP name.
+
+Upgrade to Worker **version 6** to use this page. No new D1 SQL tables are required. See [SETUP_GUIDE.md](SETUP_GUIDE.md) for the Cloudflare deployment instructions.
 
 ## Latest V4 changes
 
