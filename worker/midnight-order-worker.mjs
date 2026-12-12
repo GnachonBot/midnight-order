@@ -251,19 +251,21 @@ async function mo2Production(env,body,origin){
   const {items,total}=cokeRun?{items:[],total:0}:mo2Rows(body.ingredients,MO2_RECIPES[p]);
   if(!cokeRun)assert(items.length===MO2_RECIPES[p].length,'The complete recipe is required');
   const wage=p==='coke'?MO2_WAGES.coke:MO2_WAGES[p]*batches;
-  const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label')};
+  const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label')};
   const moves=[...items.map(x=>({sku:x.sku,delta:-x.quantity})),{sku:'product:'+p,delta:made}];
   const desc=cokeRun
     ? `**Coke run completed**\n**Coke collected:** ${made}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk and Brick stay in tracked inventory; this report does not consume them.`
     : `${mo2ItemLines(items)}\n\n**Batches:** ${batches} • **Made:** ${made}\n**Ingredient value:** ${mo2Money(total)} • **Cost/item:** ${mo2Money(Math.round(total/made))}\n**Work payment owed:** ${mo2Money(wage)} (not yet deducted from bank)`;
   const embed=mo2Receipt(cokeRun?'COKE RUN COMPLETED':`${MO2_PRODUCTS[p].toUpperCase()} BATCH MADE`,d,`No bank deduction • wage ${wage?'pending':'N/A'}`,mo2StockDescription(moves),desc);
+  embed.description=(embed.description||'')+`\n\n**Crew pay owed to:** ${md(d.payee)} • **${mo2Money(wage)}**`;
   return mo2Commit(env,d,moves,embed,origin);
 }
 async function mo2Supplies(env,body,origin){
   const {items,total}=mo2Rows(body.items),status=mo2Status(body.paymentStatus);
-  const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),product:'',items,totalCents:total,amountCents:total,bankDelta:status==='paid'?-total:0,status,notes:mo2Text(body.notes,400,'Notes'),vendor:mo2Text(body.vendor,80,'Seller')};
+  const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),product:'',items,totalCents:total,amountCents:total,bankDelta:status==='paid'?-total:0,status,notes:mo2Text(body.notes,400,'Notes'),vendor:mo2Text(body.vendor,80,'Seller')};
   const moves=items.map(x=>({sku:x.sku,delta:x.quantity}));
   const embed=mo2Receipt('SUPPLIES PURCHASE RECEIPT',d,`${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• pending bank payout'}`,mo2StockDescription(moves),`**Items bought**\n${mo2ItemLines(items)}\n\n**TOTAL:** ${mo2Money(total)}${d.vendor?`\n**Bought from:** ${md(d.vendor)}`:''}`);
+  embed.description=(embed.description||'')+`\n\n**Reimburse:** ${md(d.payee)}`;
   return mo2Commit(env,d,moves,embed,origin);
 }
 async function mo2MollyBuy(env,body,origin){
@@ -272,7 +274,7 @@ async function mo2MollyBuy(env,body,origin){
   const quantity=integer(body.quantity,'Molly pill quantity'),status=mo2Status(body.paymentStatus);
   const total=quantity*MO2_MOLLY_BUY_CENTS;
   assert(total<=MO2_MAX_COST,'Molly sale value too large');
-  const d={id:mo2NewId(body.id),kind:'molly_buy',actor:name(body.actor),product:'molly',action:'sale',quantity,unitCents:MO2_MOLLY_BUY_CENTS,amountCents:total,bankDelta:status==='paid'?total:0,status,source:mo2Text(body.source,80,'Sold to'),notes:mo2Text(body.notes,400,'Notes')};
+  const d={id:mo2NewId(body.id),kind:'molly_buy',actor:name(body.actor),product:'molly',action:'sale',quantity,unitCents:MO2_MOLLY_BUY_CENTS,amountCents:total,bankDelta:status==='paid'?total:0,status,source:mo2Text(body.source,80,'Member buying Molly',true),notes:mo2Text(body.notes,400,'Notes')};
   const moves=[{sku:'product:molly',delta:-quantity}];
   const desc=`**${quantity} Molly pills × $100 = ${mo2Money(total)}**\nSold FROM shared group stock to a member.\n${d.source?'**Member buying:** '+md(d.source):''}\n${status==='paid'?'**Payment received and added to the joint bank.**':'**Payment still owed to the group.**'}`;
   return mo2Commit(env,d,moves,mo2Receipt('MOLLY SOLD TO MEMBER • $100 EACH',d,status.toUpperCase()+' '+(d.bankDelta?mo2Signed(d.bankDelta):'• money owed TO group'),mo2StockDescription(moves),desc),origin);
