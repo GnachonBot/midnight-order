@@ -2,6 +2,26 @@
 
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
+## V6 update: Clear Paid / Not Paid and correct member balances
+
+In **Payments / Who is Paid?**, three plain-English lists show:
+
+- **WE NEED TO PAY MEMBERS:** supplies reimbursements and Meth, Molly or Coke wages still unpaid. Member RP name is bold, and the bank is **NOT** reduced until money is confirmed sent.
+- **MEMBERS NEED TO PAY US:** Molly purchases and any other unpaid member sales. Buyer RP name is bold; bank money is **NOT** added until money is confirmed received.
+- **ALREADY PAID / COMPLETED:** receipts with Paid status, showing the member's RP name, amount, who confirmed payment, and when. They disappear from the unpaid lists.
+
+**To pay a receipt:** click **Confirm payment** beside that person's name, check the exact amount, direction, current bank balance and projected bank balance, then choose **Paid** only AFTER the RP money has actually been sent or received. The Worker updates the original receipt status and applies a single bank adjustment.
+
+**If a receipt was accidentally marked Paid:** select it again, choose **Not Paid**, and confirm the correction. The original bank effect is reversed and the person's name returns to the appropriate unpaid list. Reconfirming an already-Paid receipt does not change the bank again.
+
+- **Buy Ingredients:** the form now includes **Who should we reimburse?** to identify the RP member who needs payment; defaults to the reporting RP name.
+- **Production and Coke Run:** use **Who should be paid?** to name the person owed the wage; defaults to the reporting RP name.
+- **Buy Molly:** enter the buyer's RP name (required). Paid means money RECEIVED into the bank; Not Paid means the buyer still owes the group.
+- **Overview, Joint Bank, History and Collect D:** member RP names are shown in bold with much clearer statuses and outstanding totals.
+- **No SQL changes required:** update the website from GitHub and deploy the current `worker/midnight-order-worker.mjs` code to the existing Cloudflare Worker. The website requires Worker API version **6**. Keep the existing `DB` binding, `ALLOWED_ORIGIN`, webhook secret and D reminder Cron Trigger.
+
+**Important:** The website logs what people report; it does not send money to the actual in-game bank. Anyone with the URL can enter an RP name and mark a payment as sent or received. Check the Discord payment receipts against your actual in-game transactions.
+
 ## V5 update: Delete test reports
 
 In **Full Report Log**, use the red **Delete** button beside a new or older report. Enter a reason (e.g. **Test order**) and type **DELETE** to confirm.
