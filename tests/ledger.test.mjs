@@ -99,7 +99,7 @@ test('Powdered Milk stays stocked after Coke Run while new Coke stock and $500 w
  assert.equal(r.status,200,JSON.stringify(r.body));x=await s();
  assert.equal(x.stock['ing:powdered_milk'],milk);assert.equal(x.stock['product:coke'],coke+3);
  assert.equal(x.bank.owedCents,beforeOwed+50000);
- assert.match(posted.at(-1).embeds[0].title,/COKE RUN COMPLETED/);
+ assert.match(posted.at(-1).embeds[0].title,/COKE BRICKS HANDED IN/);
 });
 test('Set exact bank balance logs difference, Discord receipt and preserves past events',async()=>{
  const x=await s();const before=x.bank.balanceCents;const target=1234567;
