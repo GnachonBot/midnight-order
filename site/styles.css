@@ -61,3 +61,17 @@
 #pay-change.positive{color:#9df2b4}
 @media(max-width:1050px){.payment-grid-complete{grid-template-columns:1fr}}
 @media(max-width:650px){.payment-entry{flex-direction:column;align-items:stretch}.payment-choose{width:100%}.payment-target-name{font-size:19px}.money-pill{font-size:9px}}
+
+/* V7 Coke bricks: ranges are estimates, not confirmed inventory. */
+.coke-estimate-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin:18px 0 21px;border-color:#66508b;background:#1b1426}
+.coke-estimate-strip strong{font-weight:900;color:#eedbff}
+.coke-kpis{margin:0 0 20px}
+.coke-total-estimate strong{font-size:30px;white-space:nowrap;color:#d9a9fa}
+.coke-pending-list{display:grid;gap:12px;margin-top:15px}
+.coke-pending-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px;border:1px solid #4f3a61;border-radius:10px;background:#1d1627}
+.coke-pending-est{color:#e1b4f6;font-weight:800}
+.coke-pending-row small{color:#a99ab5;display:block;margin-top:4px}
+.coke-count-controls{display:flex;align-items:center;gap:10px}
+.coke-count-controls input{max-width:150px}
+.coke-stock-estimate .kpis{margin-top:18px}
+@media(max-width:650px){.coke-pending-row{flex-direction:column;align-items:stretch}.coke-count-controls{flex-direction:column;align-items:stretch}.coke-count-controls input{max-width:none;width:100%}}
