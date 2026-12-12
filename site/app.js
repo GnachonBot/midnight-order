@@ -36,7 +36,7 @@ function offline(){return S.connected?'':note('Cloudflare update needed.','The n
 const rpName=(value,fallback='Not recorded')=>`<strong class="rp-name">${esc(String(value||'').trim()||fallback)}</strong>`;
 const receiptItems=()=>S.remote.paymentLedger||[];
 const receiptDirection=e=>e?.direction||((e?.kind==='withdrawal'||(e?.kind==='molly_buy'&&e?.action==='sale')||e?.details?.direction==='in')?'in':'out');
-const receiptPerson=e=>e?.person||e?.details?.person||(receiptDirection(e)==='in'?(e?.details?.source||e?.details?.recipient||'Buyer not recorded'):(e?.details?.payee||e?.actor||'Member not recorded'));
+const receiptPerson=e=>e?.person||e?.details?.person||(e?.kind==='payment'&&e?.relatedId?receiptItems().find(x=>x.id===e.relatedId)?.person:null)||(receiptDirection(e)==='in'?(e?.details?.source||e?.details?.recipient||'Buyer not recorded'):(e?.details?.payee||e?.actor||'Member not recorded'));
 const isPaymentReceipt=e=>!!e&&Number(e.amountCents)>0&&['production','supplies','molly_buy','withdrawal'].includes(e.kind)&&(e.kind!=='withdrawal'||e.action==='sell');
 function receiptStatus(e){
   if(!e||!isPaymentReceipt(e))return statusPill(e?.paymentStatus||'na');
@@ -219,7 +219,7 @@ async function submitPayment(){
 
 function bankStatus(e){
   if(e.kind==='payment'){
-    const incoming=e.details?.direction==='in';
+    const incoming=(e.details?.direction||receiptItems().find(x=>x.id===e.relatedId)?.direction)==='in';
     return e.paymentStatus==='paid'?'<span class="money-pill '+(incoming?'money-in':'money-out')+'">✓ '+(incoming?'RECEIVED':'SENT')+'</span>':'<span class="money-pill money-reversed">↶ PAYMENT REVERSED</span>';
   }
   if(isPaymentReceipt(e))return receiptStatus(e);
