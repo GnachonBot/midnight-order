@@ -58,28 +58,78 @@ APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-ove
 <div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
 ${[['meth','◧','Meth production','12 bags / batch • $388 materials • $100 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['mollybuy','◉','Buy Molly','Members buy at $100 per pill; stock decreases'],['dcollect','◷','Collect D','Notify Discord now and after five hours'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
 </div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;}
+function cokeEstimateInfo(){return S.remote.cokeEstimate||{unconfirmedBricks:0,unconfirmedRuns:0,minBags:0,maxBags:0,confirmedBagsInStock:stockQty('product:coke'),estimatedAvailableMin:stockQty('product:coke'),estimatedAvailableMax:stockQty('product:coke'),pendingRuns:[]};}
 function cokeRunPage(){
-  APP.innerHTML=page('Coke Run','Record a completed Coke run and the Coke collected. Each run earns $500 in RP pay.','OPERATIONS / COKE RUN')+offline()+`
-<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Completed Coke run</h2>
-<p class="panel-desc">Log how much Coke the run brought in. No ingredient calculation is needed for a run.</p>
-<div class="form-grid">${field('coke-run-qty','Coke collected (quantity)','1','number','min="1" max="1000000" step="1"')}${field('coke-run-label','Run label (optional)','','text','maxlength="65"')}</div><div class="form-group" style="margin-top:18px">${field('coke-run-payee','Who gets the $500? (RP name)',NAME.value.trim(),'text','maxlength="80"')}</div>
+  const c=cokeEstimateInfo();
+  APP.innerHTML=page('Coke Run','Hand in Coke bricks and see how many bags they may make: 9–12 per brick. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
+<div class="kpis coke-kpis">
+<div class="kpi"><div class="kpi-top"><span>BRICKS WAITING FOR BAG COUNT</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Already handed in, not counted yet</small></div>
+<div class="kpi"><div class="kpi-top"><span>BAGS ESTIMATED FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 per uncounted brick</small></div>
+<div class="kpi"><div class="kpi-top"><span>COUNTED COKE STOCK</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Actual recorded bags (includes usage)</small></div>
+<div class="kpi"><div class="kpi-top"><span>POSSIBLE TOTAL BAGS</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>Counted stock + estimated uncounted bags</small></div></div>
+<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Hand in Coke bricks</h2>
+<p class="panel-desc">Enter how many Coke bricks you handed in. The website will calculate the possible number of bags. If you have physically counted the bags already, enter the actual number too.</p>
+<div class="form-grid">${field('coke-run-bricks','Bricks handed in','1','number','min="1" max="83333" step="1"')}
+${field('coke-run-actual','Actual bags counted (OPTIONAL)','','number','min="1" max="1000000" step="1" placeholder="Leave blank for estimate"')}</div>
+<div class="form-grid" style="margin-top:14px">${field('coke-run-payee','Who gets $500? (RP name)',NAME.value.trim(),'text','maxlength="80"')}
+${field('coke-run-label','Run label (optional)','','text','maxlength="65"')}</div>
 <div class="form-group" style="margin-top:18px">${field('coke-run-notes','Notes (optional)','','text','maxlength="400"')}</div>
-${note('Powdered Milk is tracked separately.','Powdered Milk remains available on Stock Inventory and Buy Ingredients. Recording a Coke run does not automatically consume it or the collected Brick. Log material stock changes separately if needed.')}
-</section><aside class="card summary-card"><div class="summary-header"><span>COKE RUN REPORT</span><strong>One run • $500 pay</strong></div>
-<div class="summary-content"><div class="summary-line"><span>Coke added to stock</span><strong id="coke-run-preview">1</strong></div>
-<div class="summary-total"><span>CREW PAYMENT OWED</span><strong>$500.00</strong></div>
-<p class="summary-note">Payment stays owed until confirmed on Pay / Confirm. No money is deducted from the bank until then.</p>
-<div class="submit-area"><button type="button" class="button full" id="coke-run-submit">◆ Record Coke Run to Discord</button>${identity()}</div></div></aside></div>`;
-  $('coke-run-qty').addEventListener('input',()=>{$('coke-run-preview').textContent=fmt($('coke-run-qty').value)});
+${note('Estimate, not a confirmed count.','One brick makes an estimated 9–12 bags. Until the actual bags are counted, we display them as an estimate, NOT confirmed stock. Powdered Milk and Brick ingredient stock is tracked separately.')}
+</section><aside class="card summary-card"><div class="summary-header"><span>COKE BRICK HAND-IN</span><strong>9–12 bags per brick</strong></div>
+<div class="summary-content"><div class="summary-line"><span>Bricks this run</span><strong id="coke-preview-bricks">1</strong></div>
+<div class="summary-total coke-total-estimate"><span>ESTIMATED BAGS THIS RUN</span><strong id="coke-run-estimate">9–12</strong></div>
+<div class="summary-line"><span>Actually counted this run</span><strong id="coke-actual-preview">Not counted yet</strong></div>
+<div class="summary-line"><span>Possible total after hand-in</span><strong id="coke-possible-total">—</strong></div>
+<div class="summary-total"><span>CREW PAY OWED</span><strong>$500.00</strong></div>
+<p class="summary-note">The $500 is owed, NOT deducted from the bank until confirmed as paid.</p>
+<div class="submit-area"><button type="button" class="button full" id="coke-run-submit">◆ Record bricks handed in</button>${identity()}</div></div></aside></div>
+<section class="card card-pad" style="margin-top:20px"><h2 class="panel-title">Bricks still waiting for an actual bag count</h2>
+<p class="panel-desc">If you counted the bags after handing in, enter the ACTUAL number here. This moves the run from estimate to confirmed Coke stock without paying another $500.</p>
+<div class="coke-pending-list">${c.pendingRuns?.length?c.pendingRuns.map(x=>`<div class="coke-pending-row">
+<div><strong>${rpName(x.actor)} • ${fmt(x.bricksHandedIn)} brick(s)</strong><div class="coke-pending-est">${fmt(x.minBags)}–${fmt(x.maxBags)} estimated bags</div>
+<small>${date(x.createdAt)} • ${esc(x.id)}</small></div>
+<div class="coke-count-controls"><input class="form-input" type="number" id="coke-count-${esc(x.id)}" min="1" max="1000000" step="1" placeholder="Actual bags" aria-label="Actual bags for ${esc(x.id)}">
+<button type="button" class="button button-quiet" data-coke-confirm="${esc(x.id)}">✓ Confirm bags</button></div></div>`).join(''):'<div class="empty">No bricks waiting for a bag count.</div>'}</div>
+</section>`;
+  $('coke-run-bricks').addEventListener('input',updateCokeRunPreview);
+  $('coke-run-actual').addEventListener('input',updateCokeRunPreview);
   $('coke-run-submit').addEventListener('click',submitCokeRun);
+  APP.querySelectorAll('[data-coke-confirm]').forEach(button=>button.addEventListener('click',()=>confirmCokeBags(button.dataset.cokeConfirm)));
+  updateCokeRunPreview();
+}
+function updateCokeRunPreview(){
+  const c=cokeEstimateInfo(),bricks=Number($('coke-run-bricks')?.value||0);
+  const actualRaw=$('coke-run-actual')?.value.trim()||'';
+  const actual=actualRaw?Number(actualRaw):0;
+  const low=bricks*9,high=bricks*12;
+  $('coke-preview-bricks').textContent=fmt(bricks);
+  $('coke-run-estimate').textContent=fmt(low)+'–'+fmt(high);
+  $('coke-actual-preview').textContent=actualRaw?fmt(actual)+' bags':'Not counted yet';
+  $('coke-possible-total').textContent=actualRaw
+    ?fmt(c.estimatedAvailableMin+actual)+'–'+fmt(c.estimatedAvailableMax+actual)+' bags'
+    :fmt(c.estimatedAvailableMin+low)+'–'+fmt(c.estimatedAvailableMax+high)+' bags (estimated)';
 }
 async function submitCokeRun(){
-  const made=Number($('coke-run-qty').value);
-  if(!Number.isInteger(made)||made<1||made>1000000){notify('Enter a valid whole number of Coke units.','error');return;}
+  const bricks=Number($('coke-run-bricks').value),actualRaw=$('coke-run-actual').value.trim();
+  const actual=actualRaw?Number(actualRaw):0;
+  if(!Number.isInteger(bricks)||bricks<1||bricks>83333){notify('Enter a whole number of bricks, between 1 and 83,333.','error');return;}
+  if(actualRaw&&(!Number.isInteger(actual)||actual<1||actual>1000000)){notify('Actual Coke bags must be a whole number, or leave the field blank.','error');return;}
   if(!actor())return;
-  if(!confirm(`Record Coke Run: ${fmt(made)} Coke added to stock?\n\n$500 crew payment will be marked owed.\nNo Powdered Milk or Brick will be deducted automatically.`))return;
-  await send('production',{product:'coke',batches:1,made,ingredients:[],payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
+  const estimate=(bricks*9)+'–'+(bricks*12);
+  const msg='Hand in '+bricks+' Coke brick(s)?\n\nEstimated output: '+estimate+' bags (9–12 per brick).\n'+
+    (actualRaw?'ACTUAL bags counted: '+actual+' (added to confirmed stock).':'Actual bags NOT counted yet: estimate only, stock NOT increased.')+
+    '\n\n$500 crew pay will be recorded as OWED (not paid yet).\nPowdered Milk / Brick ingredients will not be deducted automatically.';
+  if(!confirm(msg))return;
+  await send('production',{product:'coke',batches:1,bricksHandedIn:bricks,made:actual,ingredients:[],payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
 }
+async function confirmCokeBags(runId){
+  const input=$('coke-count-'+runId),actual=Number(input?.value||0);
+  if(!Number.isInteger(actual)||actual<1||actual>1000000){notify('Enter the ACTUAL whole number of Coke bags counted.','error');input?.focus();return;}
+  if(!actor())return;
+  if(!confirm('Confirm '+actual+' ACTUAL Coke bags for run '+runId+'?\n\nThe estimate will be removed and '+actual+' bags will be added to confirmed stock.\nNo extra crew wage or bank payment will be created.'))return;
+  await send('coke-confirm',{runId,actualBags:actual},'coke-count-'+runId);
+}
+
 function recipesInputRows(product,batches){let rows=CFG.recipes[product].ingredients;return rows.map(x=>`<tr data-sku="${esc(x.sku)}"><td><strong class="ingredient-label">${esc(x.name)}</strong></td><td><input class="form-input p-qty" type="number" min="0" max="1000000" step="0.001" data-base="${x.qty}" value="${x.qty*batches}" aria-label="${esc(x.name)} quantity used"></td><td><input class="form-input p-cost" type="number" min="0" max="1000000000" step="0.01" value="${x.cost??0}" placeholder="0" aria-label="${esc(x.name)} unit cost"></td><td class="line-total">—</td></tr>`).join('');}
 function production(product){const r=CFG.recipes[product],wage=Number(r.wage||0);APP.innerHTML=page(r.title+' production',r.description+' — log a completed batch so shared stock updates.','BATCH PRODUCTION / '+r.title.toUpperCase())+offline()+`
 <div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Batch ingredients</h2><p class="panel-desc">Quantities and values calculate automatically. Change them to match the actual in-game batch; unknown prices default to $0 and can be edited later.</p>
