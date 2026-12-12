@@ -333,24 +333,38 @@ async function mo2Stock(env,body,origin){
 function mo2BankSign(k){return k==='withdrawal'?1:-1;}
 async function mo2Payment(env,body,origin){
   const d={id:ref(body.id,'PC'),kind:'payment',actor:name(body.actor),relatedId:ref(body.reportId),status:body.paymentStatus,notes:mo2Text(body.notes,400,'Notes')};
-  assert(d.status==='paid'||d.status==='unpaid','Choose Paid or Not paid');
+  assert(d.status==='paid'||d.status==='unpaid','Choose Paid or Not Paid');
   const old=await mo2Existing(env,d.id);if(old)return mo2Duplicate(old,d.id,origin);
-  const target=await env.DB.prepare('SELECT id,kind,product,actor,action,amount_cents,payment_status FROM mo_events WHERE id=?').bind(d.relatedId).first();
+  const target=await env.DB.prepare('SELECT id,kind,product,actor,action,amount_cents,payment_status,details_json FROM mo_events WHERE id=?').bind(d.relatedId).first();
   assert(target&&['production','supplies','molly_buy','withdrawal'].includes(target.kind),'Use a valid production, supplies, Molly member sale or stock sale reference.',404);
   assert(target.kind!=='withdrawal'||target.action==='sell','Only sales can have payment confirmations');
   assert(Number(target.amount_cents)>0,'The referenced report has no payment due');
   assert(target.payment_status!=='na','This report does not require payment');
-  const sign=(target.kind==='withdrawal'||(target.kind==='molly_buy'&&target.action==='sale'))?1:-1;
+  const direction=(target.kind==='withdrawal'||(target.kind==='molly_buy'&&target.action==='sale'))?'in':'out';
+  const sign=direction==='in'?1:-1;
+  const details=JSON.parse(target.details_json||'{}');
+  d.person=direction==='in'?(details.source||details.recipient||'Buyer not recorded'):(details.payee||target.actor);
+  d.direction=direction;
   const previous=target.payment_status==='paid'?sign*Number(target.amount_cents):0;
   const next=d.status==='paid'?sign*Number(target.amount_cents):0;
   d.bankDelta=next-previous;d.amountCents=Number(target.amount_cents);d.action='confirm';d.product=target.product||'';
+  // Selecting the status already recorded must never deduct or credit the bank again.
+  if(d.status===target.payment_status)return json({ok:true,recorded:false,unchanged:true,alreadySettled:true,reportId:d.relatedId,bankDeltaCents:0,paymentStatus:d.status,discordPosted:true},200,origin);
   const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product,d.actor,d.action,0,d.amountCents,d.bankDelta,d.status,d.relatedId,JSON.stringify(d));
   const update=env.DB.prepare('UPDATE mo_events SET payment_status=? WHERE id=? AND payment_status=?').bind(d.status,d.relatedId,target.payment_status);
   try{const results=await env.DB.batch([insert,update]);assert(results[1]?.meta?.changes===1,'Payment status changed. Refresh and try again.',409);}
   catch(e){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw e;}
-  const embed=mo2Receipt(`PAYMENT ${d.status.toUpperCase()}`,d,mo2Signed(d.bankDelta),'',`**Original report:** ${d.relatedId}\n**Obligation:** ${mo2Money(d.amountCents)}\n**Previous status:** ${target.payment_status}\n**New status:** ${d.status}\n**Bank ledger movement:** ${mo2Signed(d.bankDelta)}\nNo live bank transfer is made.`);
+  const change=d.status==='paid'?(direction==='in'?'RECEIVED INTO THE JOINT BANK':'SENT OUT OF THE JOINT BANK'):(direction==='in'?'RECEIVED PAYMENT REVERSED':'SENT PAYMENT REVERSED');
+  const detailLines=[
+    `**Person:** ${md(d.person)}`,`**Direction:** ${direction==='in'?'Member pays the group':'Group pays the member'}`,
+    `**Original receipt:** ${d.relatedId}`,`**Amount:** ${mo2Money(d.amountCents)}`,
+    `**Before:** ${target.payment_status.toUpperCase()}`,`**Now:** ${d.status.toUpperCase()}`,
+    `**Bank adjustment:** ${mo2Signed(d.bankDelta)}`,`**Confirmed / corrected by:** ${md(d.actor)}`,
+    'RP bookkeeping only. This does not actually send in-game money.'
+  ].join('\n');
+  const embed=mo2Receipt(`PAYMENT ${change}`,d,mo2Signed(d.bankDelta),'',detailLines);
   const sent=await postDiscord(env,embed);await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
-  return json({ok:true,recorded:true,reportId:d.id,discordPosted:sent,bankDeltaCents:d.bankDelta},200,origin);
+  return json({ok:true,recorded:true,reportId:d.id,relatedId:d.relatedId,person:d.person,direction,discordPosted:sent,bankDeltaCents:d.bankDelta,paymentStatus:d.status},200,origin);
 }
 // Delete an RP test report and its linked confirmations atomically.
 // Stock and bank figures are sums, so removing the underlying event and its stock moves
