@@ -349,7 +349,7 @@ async function mo2Payment(env,body,origin){
   const next=d.status==='paid'?sign*Number(target.amount_cents):0;
   d.bankDelta=next-previous;d.amountCents=Number(target.amount_cents);d.action='confirm';d.product=target.product||'';
   // Selecting the status already recorded must never deduct or credit the bank again.
-  if(d.status===target.payment_status)return json({ok:true,recorded:false,unchanged:true,alreadySettled:true,reportId:d.relatedId,bankDeltaCents:0,paymentStatus:d.status,discordPosted:true},200,origin);
+  if(d.status===target.payment_status)return json({ok:true,recorded:false,unchanged:true,alreadySettled:true,reportId:d.relatedId,bankDeltaCents:0,paymentStatus:d.status,discordPosted:false},200,origin);
   const safeInsert=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',"SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND payment_status=?)");
   const insert=env.DB.prepare(safeInsert).bind(d.id,d.kind,d.product,d.actor,d.action,0,d.amountCents,d.bankDelta,d.status,d.relatedId,JSON.stringify(d),d.relatedId,target.payment_status);
   const update=env.DB.prepare('UPDATE mo_events SET payment_status=? WHERE id=? AND payment_status=?').bind(d.status,d.relatedId,target.payment_status);
