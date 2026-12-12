@@ -517,17 +517,22 @@ async function mo2State(env,origin){
   // Uncounted handed-in bricks remain an estimate, never a single invented stock number.
   // Aggregate from the database rather than the 200 most recent events to avoid losing older runs.
   const brickTotals=await env.DB.prepare(`SELECT
-      COALESCE(SUM(CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER)),0) AS bricks,
-      COUNT(*) AS runs
+      COALESCE(SUM(CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER)),0) AS totalBricks,
+      COALESCE(SUM(CASE WHEN json_extract(details_json,'$.confirmedBags') IS NULL
+        THEN CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER) ELSE 0 END),0) AS unconfirmedBricks,
+      COALESCE(SUM(CASE WHEN json_extract(details_json,'$.confirmedBags') IS NOT NULL
+        THEN CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER) ELSE 0 END),0) AS countedBricks,
+      COALESCE(SUM(CASE WHEN json_extract(details_json,'$.confirmedBags') IS NULL THEN 1 ELSE 0 END),0) AS runs
       FROM mo_events WHERE kind='production' AND product='coke'
-        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
-        AND json_extract(details_json,'$.confirmedBags') IS NULL`).first();
+        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL`).first();
   const pendingBrickRows=await env.DB.prepare(`SELECT id,actor,details_json,created_at FROM mo_events
       WHERE kind='production' AND product='coke'
         AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
         AND json_extract(details_json,'$.confirmedBags') IS NULL
       ORDER BY created_at DESC,id DESC LIMIT 100`).all();
-  const unconfirmedBricks=Number(brickTotals?.bricks)||0;
+  const unconfirmedBricks=Number(brickTotals?.unconfirmedBricks)||0;
+  const totalBricksHandedIn=Number(brickTotals?.totalBricks)||0;
+  const countedBricks=Number(brickTotals?.countedBricks)||0;
   const netCountedCoke=Number(stock['product:coke'])||0;
   // Negative confirmed stock means Coke was used before uncounted brick output was confirmed.
   // Apply that use to the estimated brick yield without displaying negative counted bags.
@@ -539,6 +544,7 @@ async function mo2State(env,origin){
   const mollyCokeBagsUsed=Number(mollyCokeRows?.used)||0;
   const cokeEstimate={
     unconfirmedBricks,unconfirmedRuns:Number(brickTotals?.runs)||0,
+    totalBricksHandedIn,countedBricks,
     minBags:unconfirmedBricks*9,maxBags:unconfirmedBricks*12,
     confirmedBagsInStock,usedFromUncountedEstimate,mollyCokeBagsUsed,
     estimatedAvailableMin:Math.max(0,netCountedCoke+unconfirmedBricks*9),
