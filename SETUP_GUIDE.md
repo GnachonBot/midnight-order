@@ -2,6 +2,30 @@
 
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
+## V7 update: Coke bricks → estimated bags (9–12 bags per brick)
+
+On **Coke Run**, record the number of **bricks handed in**. The website immediately shows the **estimated number of Coke bags** they could make using the RP range **9–12 bags per brick**.
+
+Examples:
+
+| Coke bricks handed in | Estimated Coke bags |
+| ---: | ---: |
+| 1 | 9–12 |
+| 2 | 18–24 |
+| 5 | 45–60 |
+| 10 | 90–120 |
+
+- **Actual bags counted:** optional on the hand-in form. Leave blank if the final number is not yet known. The range shows under **Uncounted Bricks** and **Estimated Bags**, not inside confirmed stock.
+- **Confirm later:** On Coke Run, find the previous brick hand-in under **Bricks still waiting for an actual bag count**, enter the number of bags you physically counted, and click **Confirm bags**. That closes the estimate and adds the exact counted amount to finished Coke stock only once.
+- **Stock Inventory:** shows **Uncounted Bricks**, **Estimated Bags from Bricks**, **Confirmed Coke Stock** and **Possible Total Bags** (confirmed plus estimated). The range is not a guaranteed exact amount.
+- **Overview:** also shows the uncounted bricks and estimated bags. The report is saved with an RP name and Discord notification.
+- **Money:** Coke Run continues to owe the crew **$500 per run**, which changes the bank only once the wage is marked paid. Counting bags later does **not** create another wage.
+- **Ingredients:** Powdered Milk ($15) and collected Brick are still tracked separately on Stock Inventory. Hand-in reports do not automatically consume these ingredient stock rows.
+- **Earlier Coke reports:** already-counted Coke stock remains unchanged; the new range applies only to new reports with brick quantities recorded.
+- **No new SQL tables:** uses the existing `mo_events.details_json` and `mo_stock_moves`. Deploy the newest `worker/midnight-order-worker.mjs` to Cloudflare and reload GitHub Pages. The website requires Worker API version **7**.
+
+**Example:** If you have 5 confirmed Coke bags and hand in 2 bricks without counting the new bags, Stock Inventory will show **5 confirmed bags** and **23–29 possible bags**. Confirming the actual new count replaces that two-brick estimate, instead of counting it twice.
+
 ## V6 update: Clear Paid / Not Paid and correct member balances
 
 In **Payments / Who is Paid?**, three plain-English lists show:
