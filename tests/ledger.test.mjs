@@ -222,7 +222,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=brick-history-20261212/);
+  assert.match(html,/app\.js\?v=brick-potential-20261212/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -396,6 +396,9 @@ test('Stock and Coke pages distinguish picked-up bricks from handed-in brick est
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   assert.match(app,/BRICKS IN INGREDIENT STOCK/);
   assert.match(app,/ALL COKE RUN BRICKS HANDED IN/);
+  assert.match(app,/POTENTIAL BAGS FROM PICKED-UP BRICKS/);
+  assert.match(app,/const net=stockQty\('product:coke'\),rawMin/);
+  assert.match(app,/bags of previous Coke usage are still unaccounted for/);
   assert.match(app,/bricksInInventory/);
   assert.match(app,/potentialFromInventoryMin/);
   assert.match(app,/not automatically counted as handed in/);
