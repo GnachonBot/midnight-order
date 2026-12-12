@@ -11,6 +11,14 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Coke brick yield estimate (V7)
+
+**Coke Run:** Record how many Coke bricks were handed in. Each brick is estimated to make **9–12 bags** (1 brick = 9–12; 5 bricks = 45–60). The **Overview**, **Coke Run** and **Stock Inventory** pages show separate **uncounted brick estimates**, **actual Coke stock** and their **possible combined range**. Estimated bags are never silently added to confirmed stock.
+
+If the actual number of bags becomes known later, use **Coke Run → Confirm bags** to close the estimate and update counted Coke stock once. A Coke run still creates one **$500 crew payout owed**; confirming actual bags does not create an extra wage or change the bank. Ingredient stocks, including Powdered Milk and collected Brick, are independent.
+
+This requires **Worker version 7** (deploy the latest `worker/midnight-order-worker.mjs`). There are **no new D1 SQL tables**. See [SETUP_GUIDE.md](SETUP_GUIDE.md).
+
 ## Payment clarity (V6)
 
 Use **Payments / Who is Paid?** to see three bold-name lists: **We Need to Pay Members**, **Members Need to Pay Us** and **Already Paid / Completed**. Each receipt shows the member RP name, outstanding/paid amount, payment direction and confirmer.
