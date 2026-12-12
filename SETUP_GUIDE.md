@@ -2,29 +2,17 @@
 
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
-## V7 update: Coke bricks → estimated bags (9–12 bags per brick)
+## Current update: Coke bricks in the chest become estimated bag stock
 
-On **Coke Run**, record the number of **bricks handed in**. The website immediately shows the **estimated number of Coke bags** they could make using the RP range **9–12 bags per brick**.
+A Coke runner brings a brick back and leaves it in the chest. Record each new run in **Coke Run → Record bricks left in chest**. The Worker adds those bricks to the `ing:brick` chest inventory and immediately counts each one as **9–12 estimated Coke bags** on the Overview, Coke Run and Stock Inventory pages. **1 brick = 9–12**, **5 bricks = 45–60**, **8 bricks = 72–96**.
 
-Examples:
+**The 8 bricks already recorded in Stock Inventory** are automatically included in the bag estimate. Do not create an extra Coke Run or reconcile them again: that could duplicate an old crew wage or count a brick twice. Newly reported Coke runs add their bricks into the same chest stock; each run continues to owe the runner **$500**, not deducted from the joint bank until marked paid.
 
-| Coke bricks handed in | Estimated Coke bags |
-| ---: | ---: |
-| 1 | 9–12 |
-| 2 | 18–24 |
-| 5 | 45–60 |
-| 10 | 90–120 |
+When a member makes **10 Molly**, the ledger consumes **1 Coke bag**. The site shows both the gross estimated Coke bags from chest bricks and the bags estimated left after recorded use. If older Molly consumption is missing matching Coke supply records, the left-over estimate can be **0** even though bricks are physically present; the gross estimate stays visible, and the historical shortfall warning explains the mismatch. Do not silently reset the old ledger.
 
-- **Actual bags counted:** optional on the hand-in form. Leave blank if the final number is not yet known. The range shows under **Uncounted Bricks** and **Estimated Bags**, not inside confirmed stock.
-- **Confirm later:** On Coke Run, find the previous brick hand-in under **Bricks still waiting for an actual bag count**, enter the number of bags you physically counted, and click **Confirm bags**. That closes the estimate and adds the exact counted amount to finished Coke stock only once.
-- **Stock Inventory:** shows **Uncounted Bricks**, **Estimated Bags from Bricks**, **Confirmed Coke Stock** and **Possible Total Bags** (confirmed plus estimated). The range is not a guaranteed exact amount.
-- **Overview:** also shows the uncounted bricks and estimated bags. The report is saved with an RP name and Discord notification.
-- **Money:** Coke Run continues to owe the crew **$500 per run**, which changes the bank only once the wage is marked paid. Counting bags later does **not** create another wage.
-- **Ingredients:** Powdered Milk ($15) and collected Brick are still tracked separately on Stock Inventory. Hand-in reports do not automatically consume these ingredient stock rows.
-- **Earlier Coke reports:** already-counted Coke stock remains unchanged; the new range applies only to new reports with brick quantities recorded.
-- **No new SQL tables:** uses the existing `mo_events.details_json` and `mo_stock_moves`. Deploy the newest `worker/midnight-order-worker.mjs` to Cloudflare and reload GitHub Pages. The website requires Worker API version **7**.
+If bricks are actually turned into counted Coke bags later, **Coke Run → Confirm bags** replaces that run's brick estimate with the actual counted bags. The run's brick leaves the chest inventory, the counted bags are added once, and **there is no second $500 crew wage**.
 
-**Example:** If you have 5 confirmed Coke bags and hand in 2 bricks without counting the new bags, Stock Inventory will show **5 confirmed bags** and **23–29 possible bags**. Confirming the actual new count replaces that two-brick estimate, instead of counting it twice.
+**Deploy:** GitHub Pages publishes updates from `site/` automatically. You must also copy the latest `worker/midnight-order-worker.mjs` into the **existing Cloudflare Worker** and deploy it. Keep the same D1 `DB` binding, `ALLOWED_ORIGIN`, Discord webhook secret and Cron Trigger. No new SQL schema or database reset is needed.
 
 ## V6 update: Clear Paid / Not Paid and correct member balances
 
