@@ -27,7 +27,7 @@ window.MIDNIGHT_CONFIG = {
     coke: {
       // Ingredient definitions here keep Powdered Milk and Brick on the Stock Inventory list.
       // A Coke Run report does not consume these items automatically.
-      title:"Coke Run", description:"Record Coke collected • $500 per run • Powdered Milk tracked separately in stock",yield:null,wage:500,
+      title:"Coke Run", description:"Hand in Coke bricks (9–12 estimated bags each) • $500 per run • Powdered Milk separate in stock",yield:null,wage:500,
       ingredients:[
         {sku:"ing:powdered_milk",name:"Powdered Milk",qty:1,cost:15},
         {sku:"ing:brick",name:"Brick (picked up)",qty:1,cost:0}
