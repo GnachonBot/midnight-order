@@ -11,6 +11,14 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Coke bags used for Molly (December 2026)
+
+**1 Coke bag makes 10 Molly pills.** Each Molly batch now requires exactly one Coke bag and posts a negative Coke stock movement; two batches require two bags. The server rejects an incorrect Coke quantity so the stock estimate cannot be understated by changing a recipe field.
+
+The **Overview**, **Coke Run**, and **Stock Inventory** pages now show estimated bags **remaining after recorded usage**, plus Coke bags consumed by Molly. If Coke is used before bags from handed-in bricks have been physically counted, the negative counted balance is applied against the unconfirmed 9–12-bags-per-brick range rather than shown as negative physical stock. An over-usage warning appears when usage exceeds even the high estimate. Confirming a brick run later replaces its estimate with its counted bags, and prior Molly use is still deducted once.
+
+Deploy the updated Cloudflare Worker in addition to the GitHub Pages site. No D1 schema changes or bank changes are required.
+
 ## Coke brick yield estimate (V7)
 
 **Coke Run:** Record how many Coke bricks were handed in. Each brick is estimated to make **9–12 bags** (1 brick = 9–12; 5 bricks = 45–60). The **Overview**, **Coke Run** and **Stock Inventory** pages show separate **uncounted brick estimates**, **actual Coke stock** and their **possible combined range**. Estimated bags are never silently added to confirmed stock.
