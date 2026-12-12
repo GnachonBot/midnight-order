@@ -350,9 +350,10 @@ async function mo2Payment(env,body,origin){
   d.bankDelta=next-previous;d.amountCents=Number(target.amount_cents);d.action='confirm';d.product=target.product||'';
   // Selecting the status already recorded must never deduct or credit the bank again.
   if(d.status===target.payment_status)return json({ok:true,recorded:false,unchanged:true,alreadySettled:true,reportId:d.relatedId,bankDeltaCents:0,paymentStatus:d.status,discordPosted:true},200,origin);
-  const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product,d.actor,d.action,0,d.amountCents,d.bankDelta,d.status,d.relatedId,JSON.stringify(d));
+  const safeInsert=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',"SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND payment_status=?)");
+  const insert=env.DB.prepare(safeInsert).bind(d.id,d.kind,d.product,d.actor,d.action,0,d.amountCents,d.bankDelta,d.status,d.relatedId,JSON.stringify(d),d.relatedId,target.payment_status);
   const update=env.DB.prepare('UPDATE mo_events SET payment_status=? WHERE id=? AND payment_status=?').bind(d.status,d.relatedId,target.payment_status);
-  try{const results=await env.DB.batch([insert,update]);assert(results[1]?.meta?.changes===1,'Payment status changed. Refresh and try again.',409);}
+  try{const results=await env.DB.batch([insert,update]);assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,'Payment status changed. Refresh and try again.',409);}
   catch(e){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw e;}
   const change=d.status==='paid'?(direction==='in'?'RECEIVED INTO THE JOINT BANK':'SENT OUT OF THE JOINT BANK'):(direction==='in'?'RECEIVED PAYMENT REVERSED':'SENT PAYMENT REVERSED');
   const detailLines=[
@@ -456,9 +457,9 @@ async function mo2State(env,origin){
   // Load the original receipts with their current status and latest linked payment confirmation.
   // This is separate from the 200-entry event history, so outstanding people remain visible.
   const paymentRows=await env.DB.prepare(`SELECT o.id,o.kind,o.product,o.action,o.actor,o.amount_cents,o.payment_status,o.details_json,o.created_at,
-      (SELECT p.actor FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_by,
-      (SELECT p.created_at FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_at,
-      (SELECT p.payment_status FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_status
+      (SELECT p.actor FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.rowid DESC LIMIT 1) AS last_by,
+      (SELECT p.created_at FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.rowid DESC LIMIT 1) AS last_at,
+      (SELECT p.payment_status FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.rowid DESC LIMIT 1) AS last_status
       FROM mo_events o
       WHERE o.amount_cents>0 AND (
         o.kind IN ('production','supplies','molly_buy')
