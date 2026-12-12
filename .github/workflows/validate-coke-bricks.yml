@@ -1,0 +1,23 @@
+name: Validate Coke brick bag estimates
+on:
+  push:
+    branches: [feature/coke-brick-estimates-2026-12-12]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript syntax
+        run: |
+          node --check site/app.js
+          node --check site/config.js
+          node --check worker/midnight-order-worker.mjs
+          node --check tests/ledger.test.mjs
+      - name: Run Coke estimates, stock, bank and all other integration tests
+        run: node --test tests/ledger.test.mjs
