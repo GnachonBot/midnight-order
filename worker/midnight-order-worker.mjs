@@ -453,12 +453,35 @@ async function mo2State(env,origin){
   const stock={};for(const row of sum.results||[])stock[row.sku]=Number(row.qty)||0;
   for(const row of oldS.results||[]){const sku='product:'+row.product;stock[sku]=(stock[sku]||0)+(Number(row.qty)||0);}
   const entries=(history.results||[]).map(r=>({id:r.id,kind:r.kind,product:r.product,actor:r.actor,action:r.action,quantity:r.quantity,amountCents:r.amount_cents,bankDeltaCents:r.bank_delta_cents,paymentStatus:r.payment_status,relatedId:r.related_id,details:JSON.parse(r.details_json||'{}'),discordPosted:r.discord_status==='posted',createdAt:r.created_at}));
+  // Load the original receipts with their current status and latest linked payment confirmation.
+  // This is separate from the 200-entry event history, so outstanding people remain visible.
+  const paymentRows=await env.DB.prepare(`SELECT o.id,o.kind,o.product,o.action,o.actor,o.amount_cents,o.payment_status,o.details_json,o.created_at,
+      (SELECT p.actor FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_by,
+      (SELECT p.created_at FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_at,
+      (SELECT p.payment_status FROM mo_events p WHERE p.kind='payment' AND p.related_id=o.id ORDER BY p.created_at DESC,p.id DESC LIMIT 1) AS last_status
+      FROM mo_events o
+      WHERE o.amount_cents>0 AND (
+        o.kind IN ('production','supplies','molly_buy')
+        OR (o.kind='withdrawal' AND o.action='sell')
+      )
+      ORDER BY CASE WHEN o.payment_status IN ('pending','unpaid') THEN 0 ELSE 1 END,o.created_at DESC,o.id DESC
+      LIMIT 1000`).all();
+  const paymentLedger=(paymentRows.results||[]).map(r=>{
+    const d=JSON.parse(r.details_json||'{}');
+    const direction=(r.kind==='withdrawal'||(r.kind==='molly_buy'&&r.action==='sale'))?'in':'out';
+    const person=direction==='in'?(d.source||d.recipient||'Buyer not recorded'):(d.payee||r.actor);
+    return {id:r.id,kind:r.kind,product:r.product,action:r.action,actor:r.actor,person,direction,amountCents:Number(r.amount_cents)||0,
+      paymentStatus:r.payment_status,createdAt:r.created_at,
+      lastConfirmedBy:r.last_by||'',lastConfirmedAt:r.last_at||'',
+      settledBy:r.payment_status==='paid'?(r.last_status==='paid'?r.last_by:r.actor):'',
+      settledAt:r.payment_status==='paid'?(r.last_status==='paid'?r.last_at:r.created_at):''};
+  });
   const legacy=await env.DB.prepare('SELECT id,type,product,actor,action,quantity,movement,total_cents,payment_status,related_id,created_at FROM reports ORDER BY created_at DESC LIMIT 50').all();
   const dRows=await env.DB.prepare('SELECT id,actor,collected_at,due_at,reminded_at,discord_status FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 50').all();
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:5,dCollection:collections[0]||null,dCollections:collections,stock,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:6,dCollection:collections[0]||null,dCollections:collections,stock,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
 }
 
 
