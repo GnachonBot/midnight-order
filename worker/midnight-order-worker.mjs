@@ -253,6 +253,7 @@ async function mo2Production(env,body,origin){
   if(cokeRun)assert(Array.isArray(body.ingredients)&&body.ingredients.length===0,'Coke runs do not use ingredient rows. Refresh the site.');
   const {items,total}=cokeRun?{items:[],total:0}:mo2Rows(body.ingredients,MO2_RECIPES[p]);
   if(!cokeRun)assert(items.length===MO2_RECIPES[p].length,'The complete recipe is required');
+  if(p==='molly')assert(items.find(x=>x.sku==='product:coke')?.quantity===batches,'Each batch of 10 Molly must use exactly 1 Coke bag');
   const wage=p==='coke'?MO2_WAGES.coke:MO2_WAGES[p]*batches;
   const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),
     product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',
@@ -527,13 +528,22 @@ async function mo2State(env,origin){
         AND json_extract(details_json,'$.confirmedBags') IS NULL
       ORDER BY created_at DESC,id DESC LIMIT 100`).all();
   const unconfirmedBricks=Number(brickTotals?.bricks)||0;
-  const confirmedBagsInStock=Number(stock['product:coke'])||0;
+  const netCountedCoke=Number(stock['product:coke'])||0;
+  // Negative confirmed stock means Coke was used before uncounted brick output was confirmed.
+  // Apply that use to the estimated brick yield without displaying negative counted bags.
+  const confirmedBagsInStock=Math.max(0,netCountedCoke);
+  const usedFromUncountedEstimate=Math.max(0,-netCountedCoke);
+  const mollyCokeRows=await env.DB.prepare(`SELECT COALESCE(SUM(-m.delta),0) AS used
+    FROM mo_stock_moves m JOIN mo_events e ON e.id=m.event_id
+    WHERE m.sku='product:coke' AND m.delta<0 AND e.kind='production' AND e.product='molly'`).first();
+  const mollyCokeBagsUsed=Number(mollyCokeRows?.used)||0;
   const cokeEstimate={
     unconfirmedBricks,unconfirmedRuns:Number(brickTotals?.runs)||0,
     minBags:unconfirmedBricks*9,maxBags:unconfirmedBricks*12,
-    confirmedBagsInStock,
-    estimatedAvailableMin:confirmedBagsInStock+unconfirmedBricks*9,
-    estimatedAvailableMax:confirmedBagsInStock+unconfirmedBricks*12,
+    confirmedBagsInStock,usedFromUncountedEstimate,mollyCokeBagsUsed,
+    estimatedAvailableMin:Math.max(0,netCountedCoke+unconfirmedBricks*9),
+    estimatedAvailableMax:Math.max(0,netCountedCoke+unconfirmedBricks*12),
+    estimatedShortfall:Math.max(0,-(netCountedCoke+unconfirmedBricks*12)),
     pendingRuns:(pendingBrickRows.results||[]).map(row=>{
       const d=JSON.parse(row.details_json||'{}');
       return {id:row.id,actor:row.actor,bricksHandedIn:d.bricksHandedIn,minBags:d.estimatedBagsMin,maxBags:d.estimatedBagsMax,createdAt:row.created_at};
