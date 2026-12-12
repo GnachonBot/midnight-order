@@ -69,6 +69,7 @@ function cokeEstimateInfo(){
   const usedFromUncountedEstimate=Math.max(0,-net);
   const mollyCokeBagsUsed=x.mollyCokeBagsUsed??(S.remote.events||[]).filter(e=>e.kind==='production'&&e.product==='molly').reduce((n,e)=>n+Number(e.details?.items?.find(i=>i.sku==='product:coke')?.quantity||0),0);
   return {...x,unconfirmedBricks:x.unconfirmedBricks||0,minBags,maxBags,
+    totalBricksHandedIn:Number(x.totalBricksHandedIn??x.unconfirmedBricks??0),countedBricks:Number(x.countedBricks||0),
     bricksInInventory,potentialFromInventoryMin,potentialFromInventoryMax,
     confirmedBagsInStock:Math.max(0,net),usedFromUncountedEstimate,mollyCokeBagsUsed,
     estimatedAvailableMin:Math.max(0,net+minBags),estimatedAvailableMax:Math.max(0,net+maxBags),
@@ -78,6 +79,7 @@ function cokeRunPage(){
   const c=cokeEstimateInfo();
   APP.innerHTML=page('Coke Run','Hand in Coke bricks and see how many bags they may make: 9–12 per brick. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
 <div class="kpis coke-kpis">
+<div class="kpi"><div class="kpi-top"><span>ALL COKE RUN BRICKS HANDED IN</span></div><strong>${fmt(c.totalBricksHandedIn)}</strong><small>${fmt(c.countedBricks)} bricks already counted • ${fmt(c.unconfirmedBricks)} still estimated</small></div>
 <div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Picked up; not automatically counted as handed in</small></div>
 <div class="kpi"><div class="kpi-top"><span>BRICKS WAITING FOR BAG COUNT</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Already handed in, not counted yet</small></div>
 <div class="kpi"><div class="kpi-top"><span>BAGS ESTIMATED FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 per uncounted brick</small></div>
@@ -313,6 +315,7 @@ APP.innerHTML=page('Stock inventory','Shared finished goods and ingredient count
 <h3 class="panel-title">COKE • BRICKS HANDED IN / POSSIBLE BAGS</h3>
 <button type="button" class="button button-quiet" data-go="coke">Open Coke Run →</button></div>
 <div class="kpis">
+<div class="kpi"><div class="kpi-top"><span>ALL COKE RUN BRICKS HANDED IN</span></div><strong>${fmt(c.totalBricksHandedIn)}</strong><small>${fmt(c.countedBricks)} already counted • ${fmt(c.unconfirmedBricks)} uncounted</small></div>
 <div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Picked up; shown separately from hand-ins</small></div>
 <div class="kpi"><div class="kpi-top"><span>UNCOUNTED BRICKS HANDED IN</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Not yet converted to actual bag count</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED BAGS FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per brick</small></div>
