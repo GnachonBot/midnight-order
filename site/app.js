@@ -112,12 +112,111 @@ function withdrawal(){APP.innerHTML=page('Stock taken out','Track anything taken
 function outDraft(){return {product:$('out-product').value,action:$('out-action').value,quantity:Number($('out-qty').value),unitPrice:$('out-action').value==='sell'?Number($('out-price').value):0,paymentStatus:$('out-action').value==='sell'?document.querySelector('[name="out-status"]:checked').value:'na',recipient:$('out-dest').value,notes:$('out-notes').value};}
 function outPreview(){const d=outDraft(),n=stockQty('product:'+d.product);$('out-sale-fields').hidden=d.action!=='sell';$('out-stock').textContent=fmt(n);$('out-left').textContent=fmt(n-(d.quantity||0));$('out-total').textContent=d.action==='sell'?USD((d.quantity||0)*(d.unitPrice||0)):'NO PAYMENT';}
 async function submitOut(){const d=outDraft();if(!Number.isInteger(d.quantity)||d.quantity<1){notify('Enter a valid quantity.','error');return;}if(d.action==='sell'&&($('out-price').value.trim()===''||!Number.isFinite(d.unitPrice)||d.unitPrice<0)){notify('Enter the sale price.','error');return;}if(!actor())return;if(!confirm(`Record ${d.quantity} ${PRODUCTS[d.product]} taken to ${d.action}?\n\nExpected sale: ${USD(d.unitPrice*d.quantity)}\nPayment: ${d.paymentStatus}\nShared stock will be reduced.`))return;await send('withdrawal',d,'withdrawal');}
-function dueList(){return (S.remote.events||[]).filter(e=>['pending','unpaid'].includes(e.paymentStatus)&&Number(e.amountCents)>0&&(['supplies','molly_buy','production'].includes(e.kind)||(e.kind==='withdrawal'&&e.action==='sell')));}
-function paymentPage(){const due=dueList();APP.innerHTML=page('Pay / Confirm','Close out a purchase receipt, crew wage, Molly member sale or other stock-sale payment using its report ID.','TREASURY / PAYMENTS')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Reference the original receipt</h2><div class="form-group"><label class="form-label" for="pay-ref">Report ID</label><input id="pay-ref" class="form-input mono" placeholder="MO-YYYYMMDD-XXXXXX" maxlength="32" list="pay-options"></div><datalist id="pay-options">${due.map(e=>`<option value="${esc(e.id)}">${esc(jobName(e))} – ${cash(e.amountCents)}</option>`).join('')}</datalist><div class="form-group" style="margin-top:18px"><label class="form-label">Payment confirmation</label><div class="payment-toggle"><label><input type="radio" name="pay-status" value="paid" checked> Paid</label><label><input type="radio" name="pay-status" value="unpaid"> Not paid / reverse</label></div></div><div class="form-group" style="margin-top:18px">${field('pay-notes','Payment details / reason','','text','maxlength="400"')}</div>${note('One payment counted once.','Confirming the same receipt as paid a second time creates no additional debit. Marking it “Not paid” reverses a previously recorded bank entry. No real transfer is made.')}
-<div class="sep"></div><h3 class="panel-title">Money still due</h3><div class="report-list">${due.length?due.slice(0,20).map(e=>`<div class="report-row"><div><strong>${esc(jobName(e))} · ${cash(e.amountCents)}</strong><small>${esc(e.actor)} • ${esc(e.id)}</small></div><button type="button" class="small-link" data-pay-ref="${esc(e.id)}">Use ref →</button></div>`).join(''):'<div class="empty">No unpaid recent receipts.</div>'}</div></section><aside class="card summary-card"><div class="summary-header"><span>PAYMENT CONFIRMATION</span><strong>Linked to original report</strong></div><div class="summary-content"><div class="summary-line"><span>Referenced amount</span><strong id="pay-preview">Enter reference</strong></div><div class="summary-line"><span>Cash direction</span><strong id="pay-direction">—</strong></div><div class="submit-area"><button class="button full" id="pay-submit" type="button">✓ Confirm payment to Discord</button>${identity()}</div></div></aside></div>`;
-$('pay-ref').addEventListener('input',payPreview);$('pay-submit').addEventListener('click',submitPayment);APP.querySelectorAll('[data-pay-ref]').forEach(b=>b.addEventListener('click',()=>{$('pay-ref').value=b.dataset.payRef;payPreview();}));}
-function payPreview(){const e=S.remote.events?.find(x=>x.id===$('pay-ref').value.trim().toUpperCase());$('pay-preview').textContent=e?cash(e.amountCents):'Not in recent history';$('pay-direction').textContent=e?((e.kind==='withdrawal'||(e.kind==='molly_buy'&&e.action==='sale'))?'Money IN':'Money OUT'):'—';}
-async function submitPayment(){const id=$('pay-ref').value.trim().toUpperCase();if(!/^MO-\d{8}-[A-Z2-9]{6}$/.test(id)){notify('Enter a valid report reference.','error');return;}if(!actor())return;const paymentStatus=document.querySelector('[name="pay-status"]:checked').value;if(!confirm(`Mark report ${id} as ${paymentStatus.toUpperCase()}?\n\nA new Discord confirmation will be posted. Joint bank cash changes only when status changes.`))return;await send('payment',{reportId:id,paymentStatus,notes:$('pay-notes').value},'payment');}
+function dueList(){return receiptItems().filter(e=>e.paymentStatus!=='paid');}
+function paymentCard(e){
+  const paid=e.paymentStatus==='paid',incoming=e.direction==='in';
+  const detail=paid?('Confirmed by '+(e.settledBy||'original reporter')+' • '+date(e.settledAt||e.createdAt))
+    :(incoming?'MEMBER STILL NEEDS TO PAY US':'WE STILL NEED TO PAY THIS MEMBER');
+  return \`<div class="payment-entry \${paid?'payment-entry-complete':'payment-entry-due'}">
+    <div class="payment-entry-main"><div class="payment-entry-name">\${rpName(e.person)} <strong class="payment-entry-amount">\${cash(e.amountCents)}</strong></div>
+    \${receiptStatus(e)}<small>\${esc(jobName(e))} • \${esc(e.id)}</small><small>\${esc(detail)}</small></div>
+    <button type="button" class="small-link payment-choose" data-pay-ref="\${esc(e.id)}">\${paid?'View / correct':'Confirm payment →'}</button>
+  </div>\`;
+}
+function paymentPage(){
+  const all=receiptItems(),weOwe=all.filter(e=>e.direction==='out'&&e.paymentStatus!=='paid'),
+  oweUs=all.filter(e=>e.direction==='in'&&e.paymentStatus!=='paid'),
+  complete=all.filter(e=>e.paymentStatus==='paid');
+  const summary=S.remote.bank||{};
+  APP.innerHTML=page('Who is Paid?','See WHO has been paid, WHO still needs paying and whether bank cash has actually moved.','TREASURY / CLEAR PAYMENTS')+offline()+
+  \`<div class="kpis">
+  <div class="kpi"><div class="kpi-top"><span>JOINT BANK BALANCE</span></div><strong>\${cash(summary.balanceCents)}</strong><small>Recorded cash, settled transactions only</small></div>
+  <div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY</span></div><strong class="negative">\${cash(summary.owedCents)}</strong><small>Money not yet sent to members</small></div>
+  <div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span></div><strong class="negative">\${cash(summary.receivableCents)}</strong><small>Money not yet received</small></div>
+  <div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span></div><strong class="positive">\${fmt(complete.length)}</strong><small>Paid receipts visible in this list</small></div></div>
+  <div class="grid-two payment-board">
+    <section class="card card-pad"><h3 class="panel-title">1. WE NEED TO PAY MEMBERS</h3><p class="panel-desc">The group owes these people money. Their name is in bold. Do not mark paid until the money has really been sent.</p>
+    <div class="payment-stack">\${weOwe.length?weOwe.map(paymentCard).join(''):'<div class="empty">✓ Nobody is waiting to be paid.</div>'}</div>
+    <div class="sep"></div><h3 class="panel-title">2. MEMBERS NEED TO PAY US</h3><p class="panel-desc">These members have NOT paid their sales yet. The bank has NOT received this money.</p>
+    <div class="payment-stack">\${oweUs.length?oweUs.map(paymentCard).join(''):'<div class="empty">✓ Nobody owes the group money.</div>'}</div></section>
+    <aside class="card card-pad payment-confirm-panel" id="payment-confirm-panel">
+      <h3 class="panel-title">3. CONFIRM OR CORRECT PAYMENT</h3>
+      <p class="panel-desc">Pick a receipt from the lists, or paste its reference. Confirm AFTER the RP bank payment has happened.</p>
+      <div class="form-group"><label class="form-label" for="pay-ref">Original receipt reference</label><input id="pay-ref" class="form-input mono" placeholder="MO-YYYYMMDD-XXXXXX" maxlength="32" list="pay-options"></div>
+      <datalist id="pay-options">\${all.map(e=>\`<option value="\${esc(e.id)}">\${esc(e.person)} • \${cash(e.amountCents)} • \${e.paymentStatus==='paid'?'PAID':'NOT PAID'}</option>\`).join('')}</datalist>
+      <div class="payment-target-box"><span>WHO IS BEING PAID / PAYING?</span><div id="pay-person" class="payment-target-name">Choose a receipt</div>
+        <div id="pay-current-status" class="payment-current-status">No receipt selected.</div>
+        <small id="pay-confirmed-by">Select a receipt to see the payment details.</small></div>
+      <div class="form-group" style="margin-top:16px"><label class="form-label">What has ACTUALLY happened to the money?</label>
+      <div class="payment-toggle vertical"><label><input type="radio" name="pay-status" value="paid" checked> ✓ PAID • Money has been sent / received</label>
+      <label><input type="radio" name="pay-status" value="unpaid"> ✕ NOT PAID • Payment has not happened / reverse mistake</label></div></div>
+      <div class="form-group" style="margin-top:16px">\${field('pay-notes','Payment note (optional)','','text','maxlength="400"')}</div>
+      <div class="payment-effect"><div class="summary-line"><span>Receipt amount</span><strong id="pay-preview">—</strong></div>
+      <div class="summary-line"><span>Money direction</span><strong id="pay-direction">—</strong></div>
+      <div class="summary-line"><span>BANK CHANGE IF CONFIRMED</span><strong id="pay-change">—</strong></div>
+      <div class="summary-total"><span>BANK AFTER CONFIRMATION</span><strong id="pay-after">—</strong></div>
+      <small id="pay-hint">Choose a receipt to see the exact bank effect.</small></div>
+      <div class="submit-area"><button type="button" class="button full" id="pay-submit" disabled>Choose a receipt first</button>\${identity()}</div>
+      \${note('Never double-count money.','Mark Paid only once the in-game transfer really happened. If a payment was marked Paid by mistake, choose Not Paid to reverse its recorded bank change. No money is transferred by this website.')}
+    </aside></div>
+    <section class="card card-pad" style="margin-top:20px"><div class="history-tools"><h3 class="panel-title">4. ALREADY PAID / COMPLETED</h3><button class="button button-quiet" id="payments-refresh">↻ Refresh payments</button></div>
+    <p class="panel-desc">These receipts are settled. The name, amount, who confirmed it and date are shown clearly. They no longer appear on the unpaid lists.</p>
+    <div class="payment-grid-complete">\${complete.length?complete.map(paymentCard).join(''):'<div class="empty">No payments have been confirmed yet.</div>'}</div></section>\`;
+  $('pay-ref').addEventListener('input',payPreview);
+  APP.querySelectorAll('[name="pay-status"]').forEach(input=>input.addEventListener('change',payPreview));
+  $('pay-submit').addEventListener('click',submitPayment);
+  APP.querySelectorAll('[data-pay-ref]').forEach(btn=>btn.addEventListener('click',()=>{
+    $('pay-ref').value=btn.dataset.payRef;
+    APP.querySelector('[name="pay-status"][value="paid"]').checked=true;
+    payPreview();
+    $('payment-confirm-panel').scrollIntoView({behavior:'smooth',block:'start'});
+  }));
+  $('payments-refresh').addEventListener('click',async()=>{try{await refresh(true);notify('Latest payment status loaded.','success')}catch(e){notify(e.message,'error')}});
+}
+function payPreview(){
+  const id=$('pay-ref')?.value.trim().toUpperCase()||'';
+  const e=receiptItems().find(x=>x.id===id),choice=APP.querySelector('[name="pay-status"]:checked')?.value||'paid';
+  const set=(key,val)=>{const el=$(key);if(el)el.textContent=val};
+  const btn=$('pay-submit');
+  if(!e){
+    set('pay-person','Choose a receipt');set('pay-current-status','No receipt selected.');
+    set('pay-confirmed-by','Choose an existing original receipt.');
+    ['pay-preview','pay-direction','pay-change','pay-after'].forEach(k=>set(k,'—'));
+    set('pay-hint','Choose a receipt to see the exact bank effect.');
+    btn.textContent='Choose a receipt first';btn.disabled=true;return;
+  }
+  const incoming=e.direction==='in',paid=e.paymentStatus==='paid',goingPaid=choice==='paid';
+  const sign=incoming?1:-1;
+  const delta=sign*(goingPaid?e.amountCents:0)-sign*(paid?e.amountCents:0);
+  set('pay-person',e.person);
+  $('pay-person').className='payment-target-name rp-name';
+  $('pay-current-status').innerHTML=receiptStatus(e);
+  set('pay-confirmed-by',paid?'Already marked paid • confirmed by '+(e.settledBy||e.actor)+' • '+date(e.settledAt||e.createdAt):'NOT PAID • waiting since '+date(e.createdAt));
+  set('pay-preview',cash(e.amountCents));
+  set('pay-direction',incoming?'IN → THE JOINT BANK':'OUT → TO THE MEMBER');
+  set('pay-change',signed(delta));
+  $('pay-change').className=delta>0?'positive':delta<0?'negative':'';
+  set('pay-after',cash((S.remote.bank?.balanceCents||0)+delta));
+  const unchanged=choice===e.paymentStatus;
+  set('pay-hint',unchanged?'Already marked '+choice.toUpperCase()+'. No new money movement will happen.':delta===0?'Status correction only • no bank money moves.':incoming?(delta>0?'Money RECEIVED adds to the bank.':'Reversing a received payment takes it OUT of the bank.'):(delta<0?'Money SENT comes OUT of the bank.':'Reversing a sent payment adds it BACK to the bank.'));
+  btn.textContent=unchanged?'✓ Already '+choice.toUpperCase()+' • no change':choice==='paid'?(incoming?'✓ CONFIRM MONEY RECEIVED (+ BANK)':'✓ CONFIRM MONEY SENT (− BANK)'):'✕ MARK NOT PAID / REVERSE';
+  btn.disabled=unchanged||!S.connected;
+}
+async function submitPayment(){
+  const id=$('pay-ref').value.trim().toUpperCase(),e=receiptItems().find(x=>x.id===id);
+  if(!e){notify('Choose an original receipt from the lists.','error');return;}
+  if(!actor())return;
+  const status=APP.querySelector('[name="pay-status"]:checked').value;
+  if(status===e.paymentStatus){notify('Already '+status+'. No bank change needed.');return;}
+  const sign=e.direction==='in'?1:-1,delta=sign*(status==='paid'?e.amountCents:0)-sign*(e.paymentStatus==='paid'?e.amountCents:0);
+  const msg='PAYMENT CONFIRMATION\\n\\nMember: '+e.person+'\\nReceipt: '+e.id+'\\nAmount: '+cash(e.amountCents)+
+    '\\nCurrent: '+(e.paymentStatus==='paid'?'PAID':'NOT PAID')+'\\nChange to: '+status.toUpperCase()+
+    '\\nBank movement: '+signed(delta)+'\\nBank after: '+cash((S.remote.bank?.balanceCents||0)+delta)+
+    '\\n\\nOnly confirm if the in-game money was actually '+(status==='paid'?(e.direction==='in'?'RECEIVED':'SENT'):'NOT PAID / the earlier paid entry was wrong')+'.';
+  if(!confirm(msg))return;
+  await send('payment',{reportId:id,paymentStatus:status,notes:$('pay-notes').value},'payment-'+id);
+}
+
 function bankRows(){return (S.remote.events||[]).filter(e=>e.bankDeltaCents!==0||(e.kind==='bank'&&e.action==='set'));}
 function dCollectPage(){const last=S.remote.dCollection;const due=last?new Date(last.dueAt):null;const overdue=!!last&&!last.remindedAt&&due.getTime()<=Date.now();const reminder=last?.remindedAt?'Five-hour reminder sent':overdue?'D is due NOW':last?'Waiting for five-hour reminder':'No collection recorded yet';
 APP.innerHTML=page('Collect D','Log RP server D collections. Discord is alerted now and again when five hours pass.','SERVER / D COLLECTIONS')+offline()+`
