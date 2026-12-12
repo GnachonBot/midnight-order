@@ -268,6 +268,56 @@ async function mo2Production(env,body,origin){
   embed.description=(embed.description||'')+`\n\n**Crew pay owed to:** ${md(d.payee)} • **${mo2Money(wage)}**`;
   return mo2Commit(env,d,moves,embed,origin);
 }
+// One-time reconciliation of picked-up Brick inventory that was ALREADY handed in.
+// No new Coke Run wages are created: the original in-game hand-in happened earlier.
+async function mo8ReconcileHandedInBricks(env,body,origin){
+  const actor=name(body.actor),bricksHandedIn=integer(body.bricksHandedIn,'Previously handed-in bricks');
+  assert(bricksHandedIn<=83333,'Enter no more than 83,333 previously handed-in bricks');
+  const d={
+    id:mo2NewId(body.id),kind:'production',product:'coke',actor,action:'reconciled',
+    quantity:0,batches:1,made:0,bricksHandedIn,
+    estimatedBagsMin:bricksHandedIn*9,estimatedBagsMax:bricksHandedIn*12,
+    confirmedBags:null,amountCents:0,bankDelta:0,status:'na',
+    notes:mo2Text(body.notes,400,'Notes'),
+    reconciliation:'Previously handed in; transferred from picked-up Brick ingredient inventory. No new crew wage.'
+  };
+  const previous=await mo2Existing(env,d.id);
+  if(previous)return mo2Duplicate(previous,d.id,origin);
+  // Ensure an incomplete or outdated browser cannot create unearned Coke estimates.
+  // Conditional INSERT is evaluated inside the same transaction as the stock move.
+  const insertSql=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    `SELECT ?,?,?,?,?,?,?,?,?,?,?
+     WHERE (SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku='ing:brick') >= ?`);
+  const insert=env.DB.prepare(insertSql).bind(
+    d.id,d.kind,d.product,d.actor,d.action,d.quantity,d.amountCents,d.bankDelta,d.status,null,
+    JSON.stringify(d),bricksHandedIn
+  );
+  const move=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+    SELECT ?,'ing:brick',? WHERE EXISTS
+      (SELECT 1 FROM mo_events WHERE id=? AND kind='production' AND product='coke' AND action='reconciled')`)
+    .bind(d.id,-bricksHandedIn,d.id);
+  let results;
+  try{results=await env.DB.batch([insert,move]);}
+  catch(error){
+    const duplicate=await mo2Existing(env,d.id);
+    if(duplicate)return mo2Duplicate(duplicate,d.id,origin);
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,
+    'Not enough Brick ingredient stock left. Refresh the page; these bricks may already have been reconciled.',409);
+  const embed=mo2Receipt('HISTORICAL COKE BRICKS • RECONCILED',d,
+    'NO BANK CHANGE • NO NEW CREW WAGE',mo2StockDescription([{sku:'ing:brick',delta:-bricksHandedIn}]),
+    `**Previously handed in:** ${bricksHandedIn} Coke bricks
+**Possible bags:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} (9–12 per brick)
+**Transferred from:** picked-up Brick ingredient stock
+**Counted Coke added:** 0; actual bag count not yet confirmed.
+This is a one-time historical reconciliation, NOT a new paid run. Earlier Molly consumption remains deducted and is NOT charged again.`);
+  const sent=await postDiscord(env,embed);
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
+  return json({ok:true,recorded:true,reportId:d.id,reconciledBricks:bricksHandedIn,
+    estimatedBagsMin:d.estimatedBagsMin,estimatedBagsMax:d.estimatedBagsMax,
+    bankDeltaCents:0,discordPosted:sent},200,origin);
+}
 async function mo7ConfirmCokeBags(env,body,origin){
   const runId=ref(body.runId),actor=name(body.actor),actualBags=integer(body.actualBags,'Actual Coke bags');
   const record=await env.DB.prepare("SELECT id,actor,details_json,quantity FROM mo_events WHERE id=? AND kind='production' AND product='coke'").bind(runId).first();
@@ -626,7 +676,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -646,6 +696,7 @@ export default {
       if(path==="/api/v2/d-collect")return await mo3CollectD(env,body,origin);
       if(path==="/api/v2/delete")return await mo4DeleteReport(env,body,origin);
       if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
+      if(path==="/api/v2/reconcile-coke-bricks")return await mo8ReconcileHandedInBricks(env,body,origin);
       if(path==="/api/production")return await handleProduction(env,body,origin);
       if(path==="/api/withdrawal")return await handleWithdrawal(env,body,origin);
       if(path==="/api/payment")return await handlePayment(env,body,origin);
