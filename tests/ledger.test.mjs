@@ -401,7 +401,7 @@ test('Stock and Coke pages distinguish picked-up bricks from handed-in brick est
   assert.match(app,/bags of previous Coke usage are still unaccounted for/);
   assert.match(app,/bricksInInventory/);
   assert.match(app,/potentialFromInventoryMin/);
-  assert.match(app,/not automatically counted as handed in/);
+  assert.match(app,/not yet linked to a Coke Run/);
 });
 
 test('Reconcile 8 historical Coke bricks once, without a second wage or bank movement',async()=>{
