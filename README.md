@@ -15,28 +15,22 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 
 **1 Coke bag makes 10 Molly pills.** Each Molly batch now requires exactly one Coke bag and posts a negative Coke stock movement; two batches require two bags. The server rejects an incorrect Coke quantity so the stock estimate cannot be understated by changing a recipe field.
 
-The **Overview**, **Coke Run**, and **Stock Inventory** pages now show estimated bags **remaining after recorded usage**, plus Coke bags consumed by Molly. If Coke is used before bags from handed-in bricks have been physically counted, the negative counted balance is applied against the unconfirmed 9–12-bags-per-brick range rather than shown as negative physical stock. An over-usage warning appears when usage exceeds even the high estimate. Confirming a brick run later replaces its estimate with its counted bags, and prior Molly use is still deducted once.
+The **Overview**, **Coke Run**, and **Stock Inventory** pages show both estimated Coke bags **from the bricks in the chest** and estimated bags **remaining after recorded usage**, plus Coke bags consumed by Molly. If Coke is used before bags from handed-in bricks have been physically counted, the negative counted balance is applied against the unconfirmed 9–12-bags-per-brick range rather than shown as negative physical stock. An over-usage warning appears when usage exceeds even the high estimate. Confirming a brick run later replaces its estimate with its counted bags, and prior Molly use is still deducted once.
 
 Deploy the updated Cloudflare Worker in addition to the GitHub Pages site. No D1 schema changes or bank changes are required.
 
-## Already handed-in Coke bricks recorded as ingredients
+## Coke bricks kept in the chest: live estimates (December 2026)
 
-If bricks were already handed in, but **Stock Inventory** still lists them as **Brick (picked up)** and Coke Run says **0 hand-ins**, do **not** submit a new $500 Coke Run just to recover the estimate.
+**How it works now:** a Coke runner brings a brick back and leaves it in the chest. Recording the brick (either through Coke Run or the existing `ing:brick` inventory record) immediately counts it as **9–12 estimated Coke bags**. For example, the 8 existing bricks in the chest represent **72–96 estimated bags in stock**. You do NOT need a special historical reconciliation button.
 
-1. Deploy the latest `worker/midnight-order-worker.mjs` to the existing Cloudflare Worker (same D1 binding, no schema change).
-2. Open **Coke Run → Already handed in? Reconcile existing bricks**. Enter the number of already-handed-in bricks that still appear in ingredient stock (e.g. 8), then confirm.
-3. The correction transfers those bricks out of `ing:brick` ingredient inventory and into the uncounted Coke Run 9–12 bags-per-brick estimate. **No new $500 wage, bank movement, or confirmed Coke bags** are created. Earlier Molly usage stays deducted.
-4. If you know the actual bags from those bricks, later use **Confirm bags** on the resulting historical run. The historical reconciliation can also be deleted from Report History to reverse the transfer.
+- **Coke Run → Record bricks left in chest:** increases `ing:brick` chest inventory and creates one **$500 crew wage owed**, not yet paid. Powdered Milk remains a separate ingredient. If no exact bags are entered, confirmed bag stock is not increased.
+- **Stock Inventory:** shows bricks in chest, gross Coke bag estimate, **estimated remaining bags after usage**, counted bags (if any), and usage for Molly. 1 Coke bag produces 10 Molly; one bag is deducted per Molly production batch. The estimate is a range, not a guaranteed count.
+- **Optional actual count:** after bricks are converted to bags, `Confirm bags` replaces the corresponding brick estimate with actual Coke bag stock. The original brick is removed from chest inventory; no extra wage or bank movement occurs. Deleting the run safely reverses its stock effect.
+- **Older Coke Run records:** uncounted runs created before the chest update can contribute estimates without automatically converting or changing old D1 records. Existing stock entries are preserved. Historical overlap may require checking report history to avoid duplicates.
 
-**Warning:** 8 bricks only estimate **72–96 bags**. If the website already shows **221 bags of Coke usage not covered by confirmed stock**, even all 8 handed-in bricks still leave **125–149 bags** of historical usage unaccounted for. This must be reconciled with additional historical records or corrected entries, not silently hidden.
+**Current historical warning:** 8 bricks = 72–96 bag estimate, but the user reported a net Coke usage deficit of 221 bags. The estimated remaining bags may therefore correctly show 0–0, with 125–149 bags of older usage still unaccounted for. The site shows the gross estimate separately so the bricks never seem missing.
 
-## Coke brick yield estimate (V7)
-
-**Coke Run:** Record how many Coke bricks were handed in. Each brick is estimated to make **9–12 bags** (1 brick = 9–12; 5 bricks = 45–60). The **Overview**, **Coke Run** and **Stock Inventory** pages show separate **uncounted brick estimates**, **actual Coke stock** and their **possible combined range**. Estimated bags are never silently added to confirmed stock.
-
-If the actual number of bags becomes known later, use **Coke Run → Confirm bags** to close the estimate and update counted Coke stock once. A Coke run still creates one **$500 crew payout owed**; confirming actual bags does not create an extra wage or change the bank. Ingredient stocks, including Powdered Milk and collected Brick, are independent.
-
-This requires **Worker version 7** (deploy the latest `worker/midnight-order-worker.mjs`). There are **no new D1 SQL tables**. See [SETUP_GUIDE.md](SETUP_GUIDE.md).
+Update the **Cloudflare Worker** using `worker/midnight-order-worker.mjs` in addition to the GitHub Pages website. **No new D1 table or reset is needed.** Do not click historical reconciliation for these 8 chest bricks once the new Worker is in place.
 
 ## Payment clarity (V6)
 
