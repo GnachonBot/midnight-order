@@ -55,62 +55,51 @@ function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(
 function dashboard(){const b=S.remote.bank||{},events=S.remote.events||[],completed=receiptItems().filter(e=>e.paymentStatus==='paid').length;
 APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-overline">THE FAMILY / SHARED LEDGER</div><h2>EVERY BATCH.<br><span>EVERY DOLLAR.</span></h2><p>Track RP ingredient receipts, work payments, stock levels and the joint bank, with a Discord record for every movement.</p><button class="button" data-go="supplies" type="button">Create a purchase receipt <span>↗</span></button></div><img class="hero-logo" src="assets/midnight-order-logo.webp" alt="Midnight Order logo"></section>
 <div class="kpis"><div class="kpi"><div class="kpi-top"><span>JOINT BANK • RECORDED</span><span class="kpi-icon">＄</span></div><strong>${cash(b.balanceCents)}</strong><small>Changes on paid transactions only</small></div><div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY MEMBERS</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.owedCents)}</strong><small>Not yet sent • supplies and crew pay</small></div><div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.receivableCents)}</strong><small>Not yet received from members</small></div><div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span><span class="kpi-icon">✓</span></div><strong class="positive">${fmt(completed)}</strong><small>Recorded as sent or received</small></div></div>${offline()}
-<section class="card card-pad coke-estimate-strip"><div><h3 class="panel-title">COKE BRICKS • ESTIMATED BAGS</h3>
-<p class="panel-desc"><strong>${fmt(cokeEstimateInfo().unconfirmedBricks)} handed-in uncounted bricks</strong> could produce
-<strong>${fmt(cokeEstimateInfo().minBags)}–${fmt(cokeEstimateInfo().maxBags)} bags</strong> before uncounted usage (9–12 per brick).<br>After recorded usage, <strong>${fmt(cokeEstimateInfo().estimatedAvailableMin)}–${fmt(cokeEstimateInfo().estimatedAvailableMax)} bags may remain</strong>. Coke bags used for Molly: <strong>${fmt(cokeEstimateInfo().mollyCokeBagsUsed)}</strong>. Brick ingredient inventory: <strong>${fmt(cokeEstimateInfo().bricksInInventory)} picked-up bricks</strong> (separate). Estimates are not confirmed stock.</p></div><button class="button button-quiet" type="button" data-go="coke">Coke Run / Brick Count →</button></section>
+<section class="card card-pad coke-estimate-strip"><div><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST</h3>
+<p class="panel-desc"><strong>${fmt(cokeEstimateInfo().bricksInInventory)} bricks in chest</strong> = <strong>${fmt(cokeEstimateInfo().minBags)}–${fmt(cokeEstimateInfo().maxBags)} estimated Coke bags</strong>. Estimated remaining after recorded usage: <strong>${fmt(cokeEstimateInfo().estimatedAvailableMin)}–${fmt(cokeEstimateInfo().estimatedAvailableMax)} bags</strong>. Molly has used <strong>${fmt(cokeEstimateInfo().mollyCokeBagsUsed)} bags</strong>. ${cokeEstimateInfo().estimatedShortfall?'Some older Coke use is unaccounted for; see Stock Inventory.':''}</p></div><button class="button button-quiet" type="button" data-go="coke">Record Coke Run →</button></section>
 <div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
 ${[['meth','◧','Meth production','12 bags / batch • $388 materials • $100 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['mollybuy','◉','Buy Molly','Members buy at $100 per pill; stock decreases'],['dcollect','◷','Collect D','Notify Discord now and after five hours'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
 </div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;}
 function cokeEstimateInfo(){
   const x=S.remote.cokeEstimate||{},net=stockQty('product:coke');
-  const bricksInInventory=Math.max(0,stockQty('ing:brick'));
-  const potentialFromInventoryMin=bricksInInventory*9,potentialFromInventoryMax=bricksInInventory*12;
-  const minBags=Number(x.minBags)||0,maxBags=Number(x.maxBags)||0;
-  const usedFromUncountedEstimate=Math.max(0,-net);
+  const bricksInInventory=Math.max(0,Math.floor(stockQty('ing:brick')));
+  // Every brick in the chest counts immediately as 9–12 estimated bags.
+  // Old Coke Run records that did not add a brick to chest stock are also
+  // counted once. Existing Molly deductions remain in product:coke.
+  const olderUncountedBricks=Math.max(0,Number(x.olderUncountedBricks??x.unconfirmedBricks??0));
+  const estimatedBrickCount=bricksInInventory+olderUncountedBricks;
+  const minBags=estimatedBrickCount*9,maxBags=estimatedBrickCount*12;
   const mollyCokeBagsUsed=x.mollyCokeBagsUsed??(S.remote.events||[]).filter(e=>e.kind==='production'&&e.product==='molly').reduce((n,e)=>n+Number(e.details?.items?.find(i=>i.sku==='product:coke')?.quantity||0),0);
-  return {...x,unconfirmedBricks:x.unconfirmedBricks||0,minBags,maxBags,
-    totalBricksHandedIn:Number(x.totalBricksHandedIn??x.unconfirmedBricks??0),countedBricks:Number(x.countedBricks||0),
-    bricksInInventory,potentialFromInventoryMin,potentialFromInventoryMax,
-    stockDeficitBeforeHandIn:Math.max(0,-net),
-    potentialShortfallMin:Math.max(0,-(net+maxBags+potentialFromInventoryMax)),
-    potentialShortfallMax:Math.max(0,-(net+minBags+potentialFromInventoryMin)),
-    confirmedBagsInStock:Math.max(0,net),usedFromUncountedEstimate,mollyCokeBagsUsed,
+  return {...x,bricksInInventory,olderUncountedBricks,estimatedBrickCount,
+    potentialFromInventoryMin:bricksInInventory*9,potentialFromInventoryMax:bricksInInventory*12,
+    totalBricksHandedIn:Number(x.totalBricksHandedIn??x.unconfirmedBricks??0),
+    unconfirmedBricks:Number(x.unconfirmedBricks||0),countedBricks:Number(x.countedBricks||0),
+    minBags,maxBags,estimatedBagsInStockMin:minBags,estimatedBagsInStockMax:maxBags,
+    confirmedBagsInStock:Math.max(0,net),usedFromUncountedEstimate:Math.max(0,-net),
+    mollyCokeBagsUsed,stockDeficitBeforeHandIn:Math.max(0,-net),
     estimatedAvailableMin:Math.max(0,net+minBags),estimatedAvailableMax:Math.max(0,net+maxBags),
-    estimatedShortfall:Math.max(0,-(net+maxBags)),pendingRuns:x.pendingRuns||[]};
+    estimatedShortfall:Math.max(0,-(net+maxBags)),
+    estimatedShortfallHigh:Math.max(0,-(net+minBags)),
+    pendingRuns:x.pendingRuns||[]};
 }
-
-function historicBrickBox(c){
-  if(!c.bricksInInventory)return '';
-  return `<section class="card card-pad" style="margin-top:20px">
-<h2 class="panel-title">Already handed in? Reconcile existing bricks</h2>
-<p class="panel-desc"><strong>${fmt(c.bricksInInventory)} bricks</strong> are still listed as picked-up ingredients. If these were <strong>already handed in</strong>, transfer them into the 9–12 bag estimate instead of recording another Coke Run. This removes them from ingredient stock, preserves earlier Molly usage and creates <strong>NO extra $500 wage</strong> or bank charge.</p>
-<div class="form-grid">${field('coke-reconcile-bricks','Bricks already handed in',c.bricksInInventory,'number','min="1" max="'+Math.min(83333,Math.floor(c.bricksInInventory))+'" step="1"')}</div>
-<div class="submit-area" style="margin-top:14px"><button type="button" class="button" id="coke-reconcile-submit">✓ Mark existing bricks handed in • NO new wage</button></div>
-${note('Historical correction, not a new run.','Only use this for bricks already handed in that have not been recorded as a Coke Run. The brick inventory and 9–12 bag estimate will update together. If the actual bags are known, confirm them afterwards.')}
-</section>`;
-}
-
 function cokeRunPage(){
   const c=cokeEstimateInfo();
-  APP.innerHTML=page('Coke Run','Hand in Coke bricks and see how many bags they may make: 9–12 per brick. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
+  APP.innerHTML=page('Coke Run','Log a brick brought back to the chest. Every brick counts as 9–12 estimated Coke bags in stock. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
 <div class="kpis coke-kpis">
-<div class="kpi"><div class="kpi-top"><span>ALL COKE RUN BRICKS HANDED IN</span></div><strong>${fmt(c.totalBricksHandedIn)}</strong><small>${fmt(c.countedBricks)} bricks already counted • ${fmt(c.unconfirmedBricks)} still estimated</small></div>
-<div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Recorded as ingredients; not yet linked to a Coke Run</small></div>
-<div class="kpi"><div class="kpi-top"><span>POTENTIAL BAGS FROM PICKED-UP BRICKS</span></div><strong>${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)}</strong><small>9–12 bags per brick; not yet reconciled</small></div>
-<div class="kpi"><div class="kpi-top"><span>BRICKS WAITING FOR BAG COUNT</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Already handed in, not counted yet</small></div>
-<div class="kpi"><div class="kpi-top"><span>BAGS ESTIMATED FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 per uncounted brick</small></div>
-<div class="kpi"><div class="kpi-top"><span>COUNTED COKE LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Never includes uncounted estimated bags</small></div>
-<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After production and stock usage</small></div></div><p class="panel-desc"><strong>${fmt(c.mollyCokeBagsUsed)} coke bags used for Molly</strong> (1 Coke bag = 10 Molly). ${c.usedFromUncountedEstimate?`<strong>${fmt(c.usedFromUncountedEstimate)} bags</strong> used before the uncounted brick output was confirmed. `:''}${c.estimatedShortfall?`<strong class="negative">Warning: ${fmt(c.estimatedShortfall)} bags of recorded use exceed even the high estimate.</strong>`:''}</p>
-<p class="panel-desc"><strong>Potential from ${fmt(c.bricksInInventory)} picked-up bricks: ${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} Coke bags</strong> if handed in (not yet counted as available). ${c.stockDeficitBeforeHandIn?'<strong class="negative">'+fmt(c.stockDeficitBeforeHandIn)+' bags of previous Coke usage are still unaccounted for.</strong> ':''}${c.bricksInInventory&&c.potentialShortfallMin?'<strong class="negative">Those bricks alone would still leave '+fmt(c.potentialShortfallMin)+'–'+fmt(c.potentialShortfallMax)+' bags unaccounted for.</strong> ':''}${!c.unconfirmedBricks&&c.bricksInInventory?'There are currently no uncounted hand-ins recorded in Coke Run. ':''}</p>
-${historicBrickBox(c)}
-<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Hand in Coke bricks</h2>
-<p class="panel-desc">Enter how many Coke bricks you handed in. The website will calculate the possible number of bags. If you have physically counted the bags already, enter the actual number too.</p>
+<div class="kpi"><div class="kpi-top"><span>COKE BRICKS IN CHEST</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Physically stored bricks in the stock ledger</small></div>
+<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per uncounted brick; includes chest stock</small></div>
+<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After recorded Molly and other bag usage</small></div>
+<div class="kpi"><div class="kpi-top"><span>COUNTED COKE BAGS LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Confirmed counted bags, not brick estimates</small></div>
+</div>
+<p class="panel-desc"><strong>${fmt(c.mollyCokeBagsUsed)} Coke bags used for Molly</strong> (1 bag makes 10 Molly). ${c.olderUncountedBricks?'<strong>'+fmt(c.olderUncountedBricks)+' older uncounted Coke Run bricks</strong> are included in the estimate alongside chest inventory. ':''}${c.estimatedShortfall?'<strong class="negative">Older recorded Coke usage exceeds the high estimate by '+fmt(c.estimatedShortfall)+' bags. Check earlier stock records; this does not mean your chest bricks have disappeared.</strong> ':''}</p>
+<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Record bricks left in chest</h2>
+<p class="panel-desc">Enter the number of bricks the runner left in the chest. We add them to chest stock immediately and show 9–12 estimated Coke bags per brick. Only enter an actual bag count if the brick was already converted into bags.</p>
 <div class="form-grid">${field('coke-run-bricks','Bricks handed in','1','number','min="1" max="83333" step="1"')}
-${field('coke-run-actual','Actual bags counted (OPTIONAL)','','number','min="1" max="1000000" step="1" placeholder="Leave blank for estimate"')}</div>
+${field('coke-run-actual','Already opened and counted bags? (OPTIONAL)','','number','min="1" max="1000000" step="1" placeholder="Leave blank for estimate"')}</div>
 <div class="form-grid" style="margin-top:14px">${field('coke-run-payee','Who gets $500? (RP name)',NAME.value.trim(),'text','maxlength="80"')}
 ${field('coke-run-label','Run label (optional)','','text','maxlength="65"')}</div>
 <div class="form-group" style="margin-top:18px">${field('coke-run-notes','Notes (optional)','','text','maxlength="400"')}</div>
-${note('Estimate, not a confirmed count.','One brick makes an estimated 9–12 bags. Until the actual bags are counted, we display them as an estimate, NOT confirmed stock. Powdered Milk and Brick ingredient stock is tracked separately.')}
+${note('Brick stock is estimated automatically.','The chest keeps the brick itself. Every recorded brick immediately appears as 9–12 estimated bags in the Coke Stock display. Molly use reduces the estimated amount; Powdered Milk remains separate.')}
 </section><aside class="card summary-card"><div class="summary-header"><span>COKE BRICK HAND-IN</span><strong>9–12 bags per brick</strong></div>
 <div class="summary-content"><div class="summary-line"><span>Bricks this run</span><strong id="coke-preview-bricks">1</strong></div>
 <div class="summary-total coke-total-estimate"><span>ESTIMATED BAGS THIS RUN</span><strong id="coke-run-estimate">9–12</strong></div>
@@ -119,8 +108,8 @@ ${note('Estimate, not a confirmed count.','One brick makes an estimated 9–12 b
 <div class="summary-total"><span>CREW PAY OWED</span><strong>$500.00</strong></div>
 <p class="summary-note">The $500 is owed, NOT deducted from the bank until confirmed as paid.</p>
 <div class="submit-area"><button type="button" class="button full" id="coke-run-submit">◆ Record bricks handed in</button>${identity()}</div></div></aside></div>
-<section class="card card-pad" style="margin-top:20px"><h2 class="panel-title">Bricks still waiting for an actual bag count</h2>
-<p class="panel-desc">If you counted the bags after handing in, enter the ACTUAL number here. This moves the run from estimate to confirmed Coke stock without paying another $500.</p>
+<section class="card card-pad" style="margin-top:20px"><h2 class="panel-title">Optional: confirm converted bag counts</h2>
+<p class="panel-desc">If bricks have been converted into bags and you know the exact number, confirm it here. The brick is then removed from chest stock and replaced with the actual bag count, without an extra wage.</p>
 <div class="coke-pending-list">${c.pendingRuns?.length?c.pendingRuns.map(x=>`<div class="coke-pending-row">
 <div><strong>${rpName(x.actor)} • ${fmt(x.bricksHandedIn)} brick(s)</strong><div class="coke-pending-est">${fmt(x.minBags)}–${fmt(x.maxBags)} estimated bags</div>
 <small>${date(x.createdAt)} • ${esc(x.id)}</small></div>
@@ -130,7 +119,6 @@ ${note('Estimate, not a confirmed count.','One brick makes an estimated 9–12 b
   $('coke-run-bricks').addEventListener('input',updateCokeRunPreview);
   $('coke-run-actual').addEventListener('input',updateCokeRunPreview);
   $('coke-run-submit').addEventListener('click',submitCokeRun);
-  $('coke-reconcile-submit')?.addEventListener('click',reconcileExistingCokeBricks);
   APP.querySelectorAll('[data-coke-confirm]').forEach(button=>button.addEventListener('click',()=>confirmCokeBags(button.dataset.cokeConfirm)));
   updateCokeRunPreview();
 }
@@ -157,27 +145,10 @@ async function submitCokeRun(){
   if(!actor())return;
   const estimate=(bricks*9)+'–'+(bricks*12);
   const msg='Hand in '+bricks+' Coke brick(s)?\n\nEstimated output: '+estimate+' bags (9–12 per brick).\n'+
-    (actualRaw?'ACTUAL bags counted: '+actual+' (added to confirmed stock).':'Actual bags NOT counted yet: estimate only, stock NOT increased.')+
-    '\n\n$500 crew pay will be recorded as OWED (not paid yet).\nPowdered Milk / Brick ingredients will not be deducted automatically.';
+    (actualRaw?'ACTUAL bags counted: '+actual+' (added to confirmed stock).':'Brick goes into chest stock now. Estimated bag stock increases by 9–12 per brick; counted bags stay unchanged.')+
+    '\n\n$500 crew pay will be recorded as OWED (not paid yet).\nBricks are automatically added to chest stock. Powdered Milk is tracked separately.';
   if(!confirm(msg))return;
   await send('production',{product:'coke',batches:1,bricksHandedIn:bricks,made:actual,ingredients:[],payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
-}
-
-async function reconcileExistingCokeBricks(){
-  const bricks=Number($('coke-reconcile-bricks')?.value||0);
-  const available=Math.floor(cokeEstimateInfo().bricksInInventory);
-  if(!Number.isInteger(bricks)||bricks<1||bricks>available||bricks>83333){
-    notify('Enter a whole number of bricks already handed in, up to '+fmt(available)+'.','error');return;
-  }
-  if(!actor())return;
-  const message='RECONCILE '+bricks+' ALREADY HANDED-IN COKE BRICKS?' + '\\n\\n'+
-    'Remove '+bricks+' from picked-up Brick ingredient stock.'+'\\n'+
-    'Add '+(bricks*9)+'–'+(bricks*12)+' estimated Coke bags from the historical hand-in.'+'\\n'+
-    'Do NOT create another $500 wage or change the bank.'+'\\n'+
-    'Previously used Coke bags remain deducted.'+'\\n\\n'+
-    'Only confirm if these bricks were already handed in and have NOT been recorded as a Coke Run.';
-  if(!confirm(message))return;
-  await send('reconcile-coke-bricks',{bricksHandedIn:bricks,notes:'Already handed in before the Coke Run brick tracker was introduced.'},'reconcile-coke-bricks');
 }
 
 async function confirmCokeBags(runId){
