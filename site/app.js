@@ -71,6 +71,9 @@ function cokeEstimateInfo(){
   return {...x,unconfirmedBricks:x.unconfirmedBricks||0,minBags,maxBags,
     totalBricksHandedIn:Number(x.totalBricksHandedIn??x.unconfirmedBricks??0),countedBricks:Number(x.countedBricks||0),
     bricksInInventory,potentialFromInventoryMin,potentialFromInventoryMax,
+    stockDeficitBeforeHandIn:Math.max(0,-net),
+    potentialShortfallMin:Math.max(0,-(net+minBags+potentialFromInventoryMax)),
+    potentialShortfallMax:Math.max(0,-(net+maxBags+potentialFromInventoryMin)),
     confirmedBagsInStock:Math.max(0,net),usedFromUncountedEstimate,mollyCokeBagsUsed,
     estimatedAvailableMin:Math.max(0,net+minBags),estimatedAvailableMax:Math.max(0,net+maxBags),
     estimatedShortfall:Math.max(0,-(net+maxBags)),pendingRuns:x.pendingRuns||[]};
@@ -81,11 +84,12 @@ function cokeRunPage(){
 <div class="kpis coke-kpis">
 <div class="kpi"><div class="kpi-top"><span>ALL COKE RUN BRICKS HANDED IN</span></div><strong>${fmt(c.totalBricksHandedIn)}</strong><small>${fmt(c.countedBricks)} bricks already counted • ${fmt(c.unconfirmedBricks)} still estimated</small></div>
 <div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Picked up; not automatically counted as handed in</small></div>
+<div class="kpi"><div class="kpi-top"><span>POTENTIAL BAGS FROM PICKED-UP BRICKS</span></div><strong>${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)}</strong><small>9–12 bags per brick; not handed in yet</small></div>
 <div class="kpi"><div class="kpi-top"><span>BRICKS WAITING FOR BAG COUNT</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Already handed in, not counted yet</small></div>
 <div class="kpi"><div class="kpi-top"><span>BAGS ESTIMATED FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 per uncounted brick</small></div>
 <div class="kpi"><div class="kpi-top"><span>COUNTED COKE LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Never includes uncounted estimated bags</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After production and stock usage</small></div></div><p class="panel-desc"><strong>${fmt(c.mollyCokeBagsUsed)} coke bags used for Molly</strong> (1 Coke bag = 10 Molly). ${c.usedFromUncountedEstimate?`<strong>${fmt(c.usedFromUncountedEstimate)} bags</strong> used before the uncounted brick output was confirmed. `:''}${c.estimatedShortfall?`<strong class="negative">Warning: ${fmt(c.estimatedShortfall)} bags of recorded use exceed even the high estimate.</strong>`:''}</p>
-<p class="panel-desc"><strong>Brick inventory potential: ${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} bags</strong> if all ${fmt(c.bricksInInventory)} stocked bricks are handed in. This is separate from the remaining-bags estimate above to avoid counting the same bricks twice. ${!c.unconfirmedBricks&&c.bricksInInventory?'No brick hand-ins are currently recorded in the new Coke Run system; record a hand-in below when it actually happens. ':''}</p>
+<p class="panel-desc"><strong>Potential from ${fmt(c.bricksInInventory)} picked-up bricks: ${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} Coke bags</strong> if handed in (not yet counted as available). ${c.stockDeficitBeforeHandIn?'<strong class="negative">'+fmt(c.stockDeficitBeforeHandIn)+' bags of previous Coke usage are still unaccounted for.</strong> ':''}${c.bricksInInventory&&c.potentialShortfallMin?'<strong class="negative">Those bricks alone would still leave '+fmt(c.potentialShortfallMin)+'–'+fmt(c.potentialShortfallMax)+' bags unaccounted for.</strong> ':''}${!c.unconfirmedBricks&&c.bricksInInventory?'There are currently no uncounted hand-ins recorded. ':''}</p>
 <div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Hand in Coke bricks</h2>
 <p class="panel-desc">Enter how many Coke bricks you handed in. The website will calculate the possible number of bags. If you have physically counted the bags already, enter the actual number too.</p>
 <div class="form-grid">${field('coke-run-bricks','Bricks handed in','1','number','min="1" max="83333" step="1"')}
@@ -124,9 +128,12 @@ function updateCokeRunPreview(){
   $('coke-preview-bricks').textContent=fmt(bricks);
   $('coke-run-estimate').textContent=fmt(low)+'–'+fmt(high);
   $('coke-actual-preview').textContent=actualRaw?fmt(actual)+' bags':'Not counted yet';
-  $('coke-possible-total').textContent=actualRaw
-    ?fmt(c.estimatedAvailableMin+actual)+'–'+fmt(c.estimatedAvailableMax+actual)+' bags'
-    :fmt(c.estimatedAvailableMin+low)+'–'+fmt(c.estimatedAvailableMax+high)+' bags (estimated)';
+  // Work from the raw Coke balance. A previously-clamped 0 would hide old consumption
+  // and incorrectly suggest every new brick yields bags that are still available.
+  const net=stockQty('product:coke'),rawMin=net+c.minBags+(actualRaw?actual:low),rawMax=net+c.maxBags+(actualRaw?actual:high);
+  const remaining=fmt(Math.max(0,rawMin))+'–'+fmt(Math.max(0,rawMax))+' bags';
+  const shortage=Math.max(0,-rawMax);
+  $('coke-possible-total').textContent=remaining+(shortage?' (at least '+fmt(shortage)+' used bags still unaccounted for)':'')+(actualRaw?'':' (estimate)');
 }
 async function submitCokeRun(){
   const bricks=Number($('coke-run-bricks').value),actualRaw=$('coke-run-actual').value.trim();
@@ -316,12 +323,13 @@ APP.innerHTML=page('Stock inventory','Shared finished goods and ingredient count
 <button type="button" class="button button-quiet" data-go="coke">Open Coke Run →</button></div>
 <div class="kpis">
 <div class="kpi"><div class="kpi-top"><span>ALL COKE RUN BRICKS HANDED IN</span></div><strong>${fmt(c.totalBricksHandedIn)}</strong><small>${fmt(c.countedBricks)} already counted • ${fmt(c.unconfirmedBricks)} uncounted</small></div>
-<div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Picked up; shown separately from hand-ins</small></div>
+<div class="kpi"><div class="kpi-top"><span>BRICKS IN INGREDIENT STOCK</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Picked up; not yet recorded as handed in</small></div>
+<div class="kpi"><div class="kpi-top"><span>POTENTIAL BAGS FROM PICKED-UP BRICKS</span></div><strong>${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)}</strong><small>9–12 per brick; NOT yet available Coke bags</small></div>
 <div class="kpi"><div class="kpi-top"><span>UNCOUNTED BRICKS HANDED IN</span></div><strong>${fmt(c.unconfirmedBricks)}</strong><small>Not yet converted to actual bag count</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED BAGS FROM BRICKS</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per brick</small></div>
 <div class="kpi"><div class="kpi-top"><span>COUNTED COKE LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Actual recorded bags still available</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After Molly and other recorded usage</small></div></div><p class="panel-desc"><strong>Coke used for Molly: ${fmt(c.mollyCokeBagsUsed)} bags</strong> • 1 Coke bag makes 10 Molly. ${c.usedFromUncountedEstimate?`<strong>${fmt(c.usedFromUncountedEstimate)} bags</strong> of recorded usage are deducted from uncounted brick estimates. `:''}${c.estimatedShortfall?`<strong class="negative">Warning: usage exceeds the upper estimate by ${fmt(c.estimatedShortfall)} bags.</strong>`:''}</p>
-<p class="panel-desc"><strong>${fmt(c.bricksInInventory)} picked-up bricks</strong> are in the Brick ingredient inventory (possible yield ${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} bags if handed in). They are <strong>not</strong> included in estimated Coke bags left until a Coke Run hand-in is recorded. ${!c.unconfirmedBricks&&c.bricksInInventory?'This is why your uncounted hand-in total is currently zero. ':''}Do not record a second hand-in for the same bricks.</p>
+<p class="panel-desc"><strong>${fmt(c.bricksInInventory)} picked-up bricks</strong> could produce <strong>${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} bags</strong> IF handed in. This is a potential yield, not bags you already have. ${c.stockDeficitBeforeHandIn?'<strong class="negative">Important: '+fmt(c.stockDeficitBeforeHandIn)+' Coke bags of recorded use are not covered by counted Coke stock.</strong> ':''}${c.bricksInInventory&&c.potentialShortfallMin?'<strong class="negative">Even if every stocked brick were handed in, '+fmt(c.potentialShortfallMin)+'–'+fmt(c.potentialShortfallMax)+' bags of previous usage would remain unaccounted for.</strong> ':''}Record the hand-in once through Coke Run only when it actually happens; the Brick ingredient stock is a separate record.</p>
 ${note('Important: no double counting.','One Coke bag is consumed for every 10 Molly made. Picked-up Brick stock is tracked separately from Coke Run hand-ins. Only hand-ins enter estimated Coke bags; confirming bags replaces their estimate. Coke run wages stay $500 until payout is confirmed.')}
 </section>
 <section class="card card-pad" style="margin-top:19px"><h3 class="panel-title">Stock correction / opening stock</h3><p class="panel-desc">Add existing stock once or correct an inaccurate count. Every change is logged in Discord.</p><div class="form-grid"><div class="form-group"><label class="form-label" for="stock-sku">Item</label><select id="stock-sku" class="form-select">${all.map(x=>`<option value="${esc(x.sku)}">${esc(x.name)}</option>`).join('')}</select></div>${field('stock-delta','Quantity change (+ add, − subtract)','','number','step="0.001" placeholder="e.g. 50 or -5"')}</div><div class="form-grid" style="margin-top:18px">${field('stock-reason','Reason','','text','maxlength="180"')}${field('stock-notes','Notes','','text','maxlength="400"')}</div><div class="submit-area" style="margin-top:18px"><button class="button" type="button" id="stock-submit">◫ Post stock correction</button>${identity()}</div>${note('Starting stock matters.','If materials were bought before you started logging purchases, add their starting amounts here. Negative counts flag missing earlier records.')}</section>`;$('stock-submit').addEventListener('click',submitStock);}
