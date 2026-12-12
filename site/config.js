@@ -25,12 +25,12 @@ window.MIDNIGHT_CONFIG = {
       ]
     },
     coke: {
-      // Ingredient definitions here keep Powdered Milk and Brick on the Stock Inventory list.
-      // A Coke Run report does not consume these items automatically.
-      title:"Coke Run", description:"Hand in Coke bricks (9–12 estimated bags each) • $500 per run • Powdered Milk separate in stock",yield:null,wage:500,
+      // Powdered Milk is a separate ingredient. Coke Run adds collected bricks to
+      // shared chest stock; each brick means 9–12 estimated Coke bags.
+      title:"Coke Run", description:"Bring Coke bricks back to the chest (9–12 estimated bags each) • $500 per run • Powdered Milk separate in stock",yield:null,wage:500,
       ingredients:[
         {sku:"ing:powdered_milk",name:"Powdered Milk",qty:1,cost:15},
-        {sku:"ing:brick",name:"Brick (picked up)",qty:1,cost:0}
+        {sku:"ing:brick",name:"Coke Brick (in chest)",qty:1,cost:0}
       ]
     },
     molly: {
