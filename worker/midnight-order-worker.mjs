@@ -258,10 +258,14 @@ async function mo2Production(env,body,origin){
   const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),
     product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',
     notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label'),
-    ...(cokeRun?{bricksHandedIn,estimatedBagsMin:bricksHandedIn*9,estimatedBagsMax:bricksHandedIn*12,confirmedBags:made||null}:{})};
-  const moves=[...items.map(x=>({sku:x.sku,delta:-x.quantity})),...(made?[{sku:'product:'+p,delta:made}]:[])];
+    ...(cokeRun?{bricksHandedIn,brickStockAdded:made===0,estimatedBagsMin:bricksHandedIn*9,estimatedBagsMax:bricksHandedIn*12,confirmedBags:made||null}:{})};
+  // Coke Run deposits the brick in the shared chest. That brick's 9–12 possible bags
+  // are estimated directly from ing:brick stock, not added as invented confirmed bags.
+  const moves=[...items.map(x=>({sku:x.sku,delta:-x.quantity})),
+    ...(cokeRun&&made===0?[{sku:'ing:brick',delta:bricksHandedIn}]:[]),
+    ...(made?[{sku:'product:'+p,delta:made}]:[])];
   const desc=cokeRun
-    ? `**Bricks handed in:** ${bricksHandedIn}\n**Estimated output:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} Coke bags (9–12 per brick)\n**Actual bags counted:** ${made||'NOT YET COUNTED'}\n${made?'The confirmed bag count has been added to finished Coke stock.':'This is an ESTIMATE ONLY. No uncounted bags were added to confirmed stock.'}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk and Brick remain separately tracked; no automatic ingredient deduction.`
+    ? `**Bricks handed in:** ${bricksHandedIn}\n**Estimated output:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} Coke bags (9–12 per brick)\n**Actual bags counted:** ${made||'NOT YET COUNTED'}\n${made?'The confirmed bag count has been added to finished Coke stock.':'The brick is stored in chest inventory and immediately adds 9–12 estimated bags per brick, not a confirmed bag count.'}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk remains separate; uncounted Coke Run bricks are added to shared chest stock automatically.`
     : `${mo2ItemLines(items)}\n\n**Batches:** ${batches} • **Made:** ${made}\n**Ingredient value:** ${mo2Money(total)} • **Cost/item:** ${mo2Money(Math.round(total/made))}\n**Work payment owed:** ${mo2Money(wage)} (not yet deducted from bank)`;
   const embed=mo2Receipt(cokeRun?'COKE BRICKS HANDED IN':`${MO2_PRODUCTS[p].toUpperCase()} BATCH MADE`,d,
     `No bank deduction • wage ${wage?'pending':'N/A'}`,mo2StockDescription(moves),desc);
@@ -333,14 +337,19 @@ async function mo7ConfirmCokeBags(env,body,origin){
      WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND details_json=?)`).bind(runId,actualBags,runId,JSON.stringify(next));
   const update=env.DB.prepare('UPDATE mo_events SET quantity=?,details_json=? WHERE id=? AND details_json=?')
     .bind(actualBags,JSON.stringify(next),runId,record.details_json);
+  // Once actual bags replace the estimate, this run's brick must leave chest stock.
+  // Update its original stock move rather than adding a second move with the same key.
+  const chestMove=d.brickStockAdded===true?env.DB.prepare(`UPDATE mo_stock_moves SET delta=0
+    WHERE event_id=? AND sku='ing:brick' AND delta=?`).bind(runId,d.bricksHandedIn):null;
   let results;
-  try{results=await env.DB.batch([update,move]);}
+  try{results=await env.DB.batch([update,move,...(chestMove?[chestMove]:[])]);}
   catch(error){
     const latest=await env.DB.prepare('SELECT details_json FROM mo_events WHERE id=?').bind(runId).first();
     if(latest?.details_json){const updated=JSON.parse(latest.details_json);if(updated.confirmedBags===actualBags)return json({ok:true,recorded:false,unchanged:true,alreadyProcessed:true,reportId:runId,bankDeltaCents:0,discordPosted:false},200,origin);}
     throw error;
   }
-  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,'This Coke run was already confirmed. Refresh and try again.',409);
+  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1&&(!chestMove||results[2]?.meta?.changes===1),
+    'This Coke run was already confirmed or the brick stock changed. Refresh and try again.',409);
   const embed=mo2Receipt('COKE BAGS COUNTED • ESTIMATE CLOSED',
     {id:runId,actor,relatedId:runId,notes:''},'No bank change',mo2StockDescription([{sku:'product:coke',delta:actualBags}]),
     `**Bricks handed in:** ${d.bricksHandedIn}\n**Earlier estimate:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} bags\n**Confirmed actual Coke bags:** ${actualBags}\n**Count confirmed by:** ${md(actor)}\nThe estimate is replaced with counted Coke stock. No second crew wage was created.`);
@@ -583,23 +592,37 @@ async function mo2State(env,origin){
   const unconfirmedBricks=Number(brickTotals?.unconfirmedBricks)||0;
   const totalBricksHandedIn=Number(brickTotals?.totalBricks)||0;
   const countedBricks=Number(brickTotals?.countedBricks)||0;
+  // Canonical Coke chest stock, including the already-recorded 8 historical bricks.
+  const bricksInChest=Math.max(0,Math.floor(Number(stock['ing:brick'])||0));
+  // Old Coke Run reports (and historical reconciliation entries) did not add bricks
+  // to the chest ledger; include them once, separately, for backward compatibility.
+  const legacyPendingRows=await env.DB.prepare(`SELECT
+      COALESCE(SUM(CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER)),0) AS bricks
+      FROM mo_events WHERE kind='production' AND product='coke'
+        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
+        AND json_extract(details_json,'$.confirmedBags') IS NULL
+        AND COALESCE(json_extract(details_json,'$.brickStockAdded'),0)=0`).first();
+  const olderUncountedBricks=Number(legacyPendingRows?.bricks)||0;
+  const estimatedBrickCount=bricksInChest+olderUncountedBricks;
   const netCountedCoke=Number(stock['product:coke'])||0;
-  // Negative confirmed stock means Coke was used before uncounted brick output was confirmed.
-  // Apply that use to the estimated brick yield without displaying negative counted bags.
   const confirmedBagsInStock=Math.max(0,netCountedCoke);
   const usedFromUncountedEstimate=Math.max(0,-netCountedCoke);
   const mollyCokeRows=await env.DB.prepare(`SELECT COALESCE(SUM(-m.delta),0) AS used
     FROM mo_stock_moves m JOIN mo_events e ON e.id=m.event_id
     WHERE m.sku='product:coke' AND m.delta<0 AND e.kind='production' AND e.product='molly'`).first();
   const mollyCokeBagsUsed=Number(mollyCokeRows?.used)||0;
+  const grossEstimatedMin=estimatedBrickCount*9;
+  const grossEstimatedMax=estimatedBrickCount*12;
   const cokeEstimate={
     unconfirmedBricks,unconfirmedRuns:Number(brickTotals?.runs)||0,
-    totalBricksHandedIn,countedBricks,
-    minBags:unconfirmedBricks*9,maxBags:unconfirmedBricks*12,
+    totalBricksHandedIn,countedBricks,bricksInChest,olderUncountedBricks,
+    estimatedBrickCount,estimatedBagsInStockMin:grossEstimatedMin,
+    estimatedBagsInStockMax:grossEstimatedMax,
+    minBags:grossEstimatedMin,maxBags:grossEstimatedMax,
     confirmedBagsInStock,usedFromUncountedEstimate,mollyCokeBagsUsed,
-    estimatedAvailableMin:Math.max(0,netCountedCoke+unconfirmedBricks*9),
-    estimatedAvailableMax:Math.max(0,netCountedCoke+unconfirmedBricks*12),
-    estimatedShortfall:Math.max(0,-(netCountedCoke+unconfirmedBricks*12)),
+    estimatedAvailableMin:Math.max(0,netCountedCoke+grossEstimatedMin),
+    estimatedAvailableMax:Math.max(0,netCountedCoke+grossEstimatedMax),
+    estimatedShortfall:Math.max(0,-(netCountedCoke+grossEstimatedMax)),
     pendingRuns:(pendingBrickRows.results||[]).map(row=>{
       const d=JSON.parse(row.details_json||'{}');
       return {id:row.id,actor:row.actor,bricksHandedIn:d.bricksHandedIn,minBags:d.estimatedBagsMin,maxBags:d.estimatedBagsMax,createdAt:row.created_at};
