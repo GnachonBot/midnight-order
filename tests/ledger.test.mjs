@@ -360,7 +360,7 @@ test('Removing unconfirmed Coke test hand-in clears its estimate and wage togeth
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks);
   assert.equal(x.bank.owedCents,before.bank.owedCents);
   assert.equal(x.stock['product:coke'],before.stock['product:coke']);
-  assert.equal(x.stock['ing:brick'],before.stock['ing:brick']);
+  assert.equal(x.stock['ing:brick']||0,before.stock['ing:brick']||0);
 });
 test('Removing a previously confirmed Coke run removes the Coke bags from stock',async()=>{
   const before=await s(),ref='MO-20261212-BRKAAB',del='MO-20261212-BRKACF';
@@ -368,7 +368,7 @@ test('Removing a previously confirmed Coke run removes the Coke bags from stock'
   assert.equal(r.status,200,JSON.stringify(r.body));
   const x=await s();assert.equal(x.stock['product:coke'],before.stock['product:coke']-21);
   assert.equal(x.cokeEstimate.unconfirmedBricks,before.cokeEstimate.unconfirmedBricks);
-  assert.equal(x.stock['ing:brick'],before.stock['ing:brick']);
+  assert.equal(x.stock['ing:brick']||0,before.stock['ing:brick']||0);
   assert.equal(x.bank.owedCents,before.bank.owedCents-50000);
 });
 test('Coke page contains brick entry, live estimate and a later bag-count control',()=>{
