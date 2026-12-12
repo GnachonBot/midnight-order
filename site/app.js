@@ -72,8 +72,8 @@ function cokeEstimateInfo(){
     totalBricksHandedIn:Number(x.totalBricksHandedIn??x.unconfirmedBricks??0),countedBricks:Number(x.countedBricks||0),
     bricksInInventory,potentialFromInventoryMin,potentialFromInventoryMax,
     stockDeficitBeforeHandIn:Math.max(0,-net),
-    potentialShortfallMin:Math.max(0,-(net+minBags+potentialFromInventoryMax)),
-    potentialShortfallMax:Math.max(0,-(net+maxBags+potentialFromInventoryMin)),
+    potentialShortfallMin:Math.max(0,-(net+maxBags+potentialFromInventoryMax)),
+    potentialShortfallMax:Math.max(0,-(net+minBags+potentialFromInventoryMin)),
     confirmedBagsInStock:Math.max(0,net),usedFromUncountedEstimate,mollyCokeBagsUsed,
     estimatedAvailableMin:Math.max(0,net+minBags),estimatedAvailableMax:Math.max(0,net+maxBags),
     estimatedShortfall:Math.max(0,-(net+maxBags)),pendingRuns:x.pendingRuns||[]};
