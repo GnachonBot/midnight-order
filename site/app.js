@@ -117,11 +117,11 @@ function paymentCard(e){
   const paid=e.paymentStatus==='paid',incoming=e.direction==='in';
   const detail=paid?('Confirmed by '+(e.settledBy||'original reporter')+' • '+date(e.settledAt||e.createdAt))
     :(incoming?'MEMBER STILL NEEDS TO PAY US':'WE STILL NEED TO PAY THIS MEMBER');
-  return \`<div class="payment-entry \${paid?'payment-entry-complete':'payment-entry-due'}">
-    <div class="payment-entry-main"><div class="payment-entry-name">\${rpName(e.person)} <strong class="payment-entry-amount">\${cash(e.amountCents)}</strong></div>
-    \${receiptStatus(e)}<small>\${esc(jobName(e))} • \${esc(e.id)}</small><small>\${esc(detail)}</small></div>
-    <button type="button" class="small-link payment-choose" data-pay-ref="\${esc(e.id)}">\${paid?'View / correct':'Confirm payment →'}</button>
-  </div>\`;
+  return `<div class="payment-entry ${paid?'payment-entry-complete':'payment-entry-due'}">
+    <div class="payment-entry-main"><div class="payment-entry-name">${rpName(e.person)} <strong class="payment-entry-amount">${cash(e.amountCents)}</strong></div>
+    ${receiptStatus(e)}<small>${esc(jobName(e))} • ${esc(e.id)}</small><small>${esc(detail)}</small></div>
+    <button type="button" class="small-link payment-choose" data-pay-ref="${esc(e.id)}">${paid?'View / correct':'Confirm payment →'}</button>
+  </div>`;
 }
 function paymentPage(){
   const all=receiptItems(),weOwe=all.filter(e=>e.direction==='out'&&e.paymentStatus!=='paid'),
@@ -129,39 +129,39 @@ function paymentPage(){
   complete=all.filter(e=>e.paymentStatus==='paid');
   const summary=S.remote.bank||{};
   APP.innerHTML=page('Who is Paid?','See WHO has been paid, WHO still needs paying and whether bank cash has actually moved.','TREASURY / CLEAR PAYMENTS')+offline()+
-  \`<div class="kpis">
-  <div class="kpi"><div class="kpi-top"><span>JOINT BANK BALANCE</span></div><strong>\${cash(summary.balanceCents)}</strong><small>Recorded cash, settled transactions only</small></div>
-  <div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY</span></div><strong class="negative">\${cash(summary.owedCents)}</strong><small>Money not yet sent to members</small></div>
-  <div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span></div><strong class="negative">\${cash(summary.receivableCents)}</strong><small>Money not yet received</small></div>
-  <div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span></div><strong class="positive">\${fmt(complete.length)}</strong><small>Paid receipts visible in this list</small></div></div>
+  `<div class="kpis">
+  <div class="kpi"><div class="kpi-top"><span>JOINT BANK BALANCE</span></div><strong>${cash(summary.balanceCents)}</strong><small>Recorded cash, settled transactions only</small></div>
+  <div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY</span></div><strong class="negative">${cash(summary.owedCents)}</strong><small>Money not yet sent to members</small></div>
+  <div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span></div><strong class="negative">${cash(summary.receivableCents)}</strong><small>Money not yet received</small></div>
+  <div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span></div><strong class="positive">${fmt(complete.length)}</strong><small>Paid receipts visible in this list</small></div></div>
   <div class="grid-two payment-board">
     <section class="card card-pad"><h3 class="panel-title">1. WE NEED TO PAY MEMBERS</h3><p class="panel-desc">The group owes these people money. Their name is in bold. Do not mark paid until the money has really been sent.</p>
-    <div class="payment-stack">\${weOwe.length?weOwe.map(paymentCard).join(''):'<div class="empty">✓ Nobody is waiting to be paid.</div>'}</div>
+    <div class="payment-stack">${weOwe.length?weOwe.map(paymentCard).join(''):'<div class="empty">✓ Nobody is waiting to be paid.</div>'}</div>
     <div class="sep"></div><h3 class="panel-title">2. MEMBERS NEED TO PAY US</h3><p class="panel-desc">These members have NOT paid their sales yet. The bank has NOT received this money.</p>
-    <div class="payment-stack">\${oweUs.length?oweUs.map(paymentCard).join(''):'<div class="empty">✓ Nobody owes the group money.</div>'}</div></section>
+    <div class="payment-stack">${oweUs.length?oweUs.map(paymentCard).join(''):'<div class="empty">✓ Nobody owes the group money.</div>'}</div></section>
     <aside class="card card-pad payment-confirm-panel" id="payment-confirm-panel">
       <h3 class="panel-title">3. CONFIRM OR CORRECT PAYMENT</h3>
       <p class="panel-desc">Pick a receipt from the lists, or paste its reference. Confirm AFTER the RP bank payment has happened.</p>
       <div class="form-group"><label class="form-label" for="pay-ref">Original receipt reference</label><input id="pay-ref" class="form-input mono" placeholder="MO-YYYYMMDD-XXXXXX" maxlength="32" list="pay-options"></div>
-      <datalist id="pay-options">\${all.map(e=>\`<option value="\${esc(e.id)}">\${esc(e.person)} • \${cash(e.amountCents)} • \${e.paymentStatus==='paid'?'PAID':'NOT PAID'}</option>\`).join('')}</datalist>
+      <datalist id="pay-options">${all.map(e=>`<option value="${esc(e.id)}">${esc(e.person)} • ${cash(e.amountCents)} • ${e.paymentStatus==='paid'?'PAID':'NOT PAID'}</option>`).join('')}</datalist>
       <div class="payment-target-box"><span>WHO IS BEING PAID / PAYING?</span><div id="pay-person" class="payment-target-name">Choose a receipt</div>
         <div id="pay-current-status" class="payment-current-status">No receipt selected.</div>
         <small id="pay-confirmed-by">Select a receipt to see the payment details.</small></div>
       <div class="form-group" style="margin-top:16px"><label class="form-label">What has ACTUALLY happened to the money?</label>
       <div class="payment-toggle vertical"><label><input type="radio" name="pay-status" value="paid" checked> ✓ PAID • Money has been sent / received</label>
       <label><input type="radio" name="pay-status" value="unpaid"> ✕ NOT PAID • Payment has not happened / reverse mistake</label></div></div>
-      <div class="form-group" style="margin-top:16px">\${field('pay-notes','Payment note (optional)','','text','maxlength="400"')}</div>
+      <div class="form-group" style="margin-top:16px">${field('pay-notes','Payment note (optional)','','text','maxlength="400"')}</div>
       <div class="payment-effect"><div class="summary-line"><span>Receipt amount</span><strong id="pay-preview">—</strong></div>
       <div class="summary-line"><span>Money direction</span><strong id="pay-direction">—</strong></div>
       <div class="summary-line"><span>BANK CHANGE IF CONFIRMED</span><strong id="pay-change">—</strong></div>
       <div class="summary-total"><span>BANK AFTER CONFIRMATION</span><strong id="pay-after">—</strong></div>
       <small id="pay-hint">Choose a receipt to see the exact bank effect.</small></div>
-      <div class="submit-area"><button type="button" class="button full" id="pay-submit" disabled>Choose a receipt first</button>\${identity()}</div>
-      \${note('Never double-count money.','Mark Paid only once the in-game transfer really happened. If a payment was marked Paid by mistake, choose Not Paid to reverse its recorded bank change. No money is transferred by this website.')}
+      <div class="submit-area"><button type="button" class="button full" id="pay-submit" disabled>Choose a receipt first</button>${identity()}</div>
+      ${note('Never double-count money.','Mark Paid only once the in-game transfer really happened. If a payment was marked Paid by mistake, choose Not Paid to reverse its recorded bank change. No money is transferred by this website.')}
     </aside></div>
     <section class="card card-pad" style="margin-top:20px"><div class="history-tools"><h3 class="panel-title">4. ALREADY PAID / COMPLETED</h3><button class="button button-quiet" id="payments-refresh">↻ Refresh payments</button></div>
     <p class="panel-desc">These receipts are settled. The name, amount, who confirmed it and date are shown clearly. They no longer appear on the unpaid lists.</p>
-    <div class="payment-grid-complete">\${complete.length?complete.map(paymentCard).join(''):'<div class="empty">No payments have been confirmed yet.</div>'}</div></section>\`;
+    <div class="payment-grid-complete">${complete.length?complete.map(paymentCard).join(''):'<div class="empty">No payments have been confirmed yet.</div>'}</div></section>`;
   $('pay-ref').addEventListener('input',payPreview);
   APP.querySelectorAll('[name="pay-status"]').forEach(input=>input.addEventListener('change',payPreview));
   $('pay-submit').addEventListener('click',submitPayment);
@@ -209,10 +209,10 @@ async function submitPayment(){
   const status=APP.querySelector('[name="pay-status"]:checked').value;
   if(status===e.paymentStatus){notify('Already '+status+'. No bank change needed.');return;}
   const sign=e.direction==='in'?1:-1,delta=sign*(status==='paid'?e.amountCents:0)-sign*(e.paymentStatus==='paid'?e.amountCents:0);
-  const msg='PAYMENT CONFIRMATION\\n\\nMember: '+e.person+'\\nReceipt: '+e.id+'\\nAmount: '+cash(e.amountCents)+
-    '\\nCurrent: '+(e.paymentStatus==='paid'?'PAID':'NOT PAID')+'\\nChange to: '+status.toUpperCase()+
-    '\\nBank movement: '+signed(delta)+'\\nBank after: '+cash((S.remote.bank?.balanceCents||0)+delta)+
-    '\\n\\nOnly confirm if the in-game money was actually '+(status==='paid'?(e.direction==='in'?'RECEIVED':'SENT'):'NOT PAID / the earlier paid entry was wrong')+'.';
+  const msg='PAYMENT CONFIRMATION\n\nMember: '+e.person+'\nReceipt: '+e.id+'\nAmount: '+cash(e.amountCents)+
+    '\nCurrent: '+(e.paymentStatus==='paid'?'PAID':'NOT PAID')+'\nChange to: '+status.toUpperCase()+
+    '\nBank movement: '+signed(delta)+'\nBank after: '+cash((S.remote.bank?.balanceCents||0)+delta)+
+    '\n\nOnly confirm if the in-game money was actually '+(status==='paid'?(e.direction==='in'?'RECEIVED':'SENT'):'NOT PAID / the earlier paid entry was wrong')+'.';
   if(!confirm(msg))return;
   await send('payment',{reportId:id,paymentStatus:status,notes:$('pay-notes').value},'payment-'+id);
 }
