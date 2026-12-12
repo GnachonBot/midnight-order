@@ -242,23 +242,59 @@ async function mo2Commit(env,d,moves,embed,origin){
   return json({ok:true,recorded:true,reportId:d.id,discordPosted:sent,bankDeltaCents:d.bankDelta||0,stockUpdated:moves.length>0},200,origin);
 }
 async function mo2Production(env,body,origin){
-  const p=mo2Product(body.product),batches=integer(body.batches,'Batches completed'),made=integer(body.made,'Items made');
-  if(MO2_FIXED_YIELD[p])assert(made===batches*MO2_FIXED_YIELD[p],`Each ${MO2_PRODUCTS[p]} batch produces ${MO2_FIXED_YIELD[p]} items`);
-  // Coke runs log finished Coke and pay $500; Powdered Milk and Brick remain separately tracked stock.
+  const p=mo2Product(body.product),batches=integer(body.batches,'Batches completed');
   const cokeRun=p==='coke';
-  if(cokeRun)assert(batches===1,'One Coke run per report. Enter the total Coke received.');
-  if(cokeRun)assert(Array.isArray(body.ingredients)&&body.ingredients.length===0,'Coke runs no longer use ingredient rows. Refresh the site.');
+  const bricksHandedIn=cokeRun?integer(body.bricksHandedIn,'Coke bricks handed in'):0;
+  if(cokeRun)assert(bricksHandedIn<=83333,'Enter no more than 83,333 bricks per run');
+  const made=cokeRun?(body.made===0?0:integer(body.made,'Confirmed Coke bags')):integer(body.made,'Items made');
+  if(MO2_FIXED_YIELD[p])assert(made===batches*MO2_FIXED_YIELD[p],`Each ${MO2_PRODUCTS[p]} batch produces ${MO2_FIXED_YIELD[p]} items`);
+  // Coke bricks give between 9 and 12 bags; never treat estimated output as confirmed stock.
+  if(cokeRun)assert(batches===1,'One Coke run per report. Enter the bricks handed in.');
+  if(cokeRun)assert(Array.isArray(body.ingredients)&&body.ingredients.length===0,'Coke runs do not use ingredient rows. Refresh the site.');
   const {items,total}=cokeRun?{items:[],total:0}:mo2Rows(body.ingredients,MO2_RECIPES[p]);
   if(!cokeRun)assert(items.length===MO2_RECIPES[p].length,'The complete recipe is required');
   const wage=p==='coke'?MO2_WAGES.coke:MO2_WAGES[p]*batches;
-  const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label')};
-  const moves=[...items.map(x=>({sku:x.sku,delta:-x.quantity})),{sku:'product:'+p,delta:made}];
+  const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),
+    product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',
+    notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label'),
+    ...(cokeRun?{bricksHandedIn,estimatedBagsMin:bricksHandedIn*9,estimatedBagsMax:bricksHandedIn*12,confirmedBags:made||null}:{})};
+  const moves=[...items.map(x=>({sku:x.sku,delta:-x.quantity})),...(made?[{sku:'product:'+p,delta:made}]:[])];
   const desc=cokeRun
-    ? `**Coke run completed**\n**Coke collected:** ${made}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk and Brick stay in tracked inventory; this report does not consume them.`
+    ? `**Bricks handed in:** ${bricksHandedIn}\n**Estimated output:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} Coke bags (9–12 per brick)\n**Actual bags counted:** ${made||'NOT YET COUNTED'}\n${made?'The confirmed bag count has been added to finished Coke stock.':'This is an ESTIMATE ONLY. No uncounted bags were added to confirmed stock.'}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk and Brick remain separately tracked; no automatic ingredient deduction.`
     : `${mo2ItemLines(items)}\n\n**Batches:** ${batches} • **Made:** ${made}\n**Ingredient value:** ${mo2Money(total)} • **Cost/item:** ${mo2Money(Math.round(total/made))}\n**Work payment owed:** ${mo2Money(wage)} (not yet deducted from bank)`;
-  const embed=mo2Receipt(cokeRun?'COKE RUN COMPLETED':`${MO2_PRODUCTS[p].toUpperCase()} BATCH MADE`,d,`No bank deduction • wage ${wage?'pending':'N/A'}`,mo2StockDescription(moves),desc);
+  const embed=mo2Receipt(cokeRun?'COKE BRICKS HANDED IN':`${MO2_PRODUCTS[p].toUpperCase()} BATCH MADE`,d,
+    `No bank deduction • wage ${wage?'pending':'N/A'}`,mo2StockDescription(moves),desc);
   embed.description=(embed.description||'')+`\n\n**Crew pay owed to:** ${md(d.payee)} • **${mo2Money(wage)}**`;
   return mo2Commit(env,d,moves,embed,origin);
+}
+async function mo7ConfirmCokeBags(env,body,origin){
+  const runId=ref(body.runId),actor=name(body.actor),actualBags=integer(body.actualBags,'Actual Coke bags');
+  const record=await env.DB.prepare("SELECT id,actor,details_json,quantity FROM mo_events WHERE id=? AND kind='production' AND product='coke'").bind(runId).first();
+  assert(record,'Coke run not found. Refresh the page.',404);
+  const d=JSON.parse(record.details_json||'{}');
+  assert(Number.isInteger(d.bricksHandedIn)&&d.bricksHandedIn>0,'Only the new brick estimate reports can be confirmed.',422);
+  if(d.confirmedBags!==null&&d.confirmedBags!==undefined){
+    if(Number(d.confirmedBags)===actualBags)return json({ok:true,recorded:false,unchanged:true,alreadyProcessed:true,reportId:runId,bankDeltaCents:0,discordPosted:false},200,origin);
+    assert(false,'Bags already confirmed for this run. Use a stock correction if an actual count changes.',409);
+  }
+  const next={...d,made:actualBags,quantity:actualBags,confirmedBags:actualBags,confirmedBy:actor,confirmedAt:new Date().toISOString()};
+  const move=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta) SELECT ?,'product:coke',?
+     WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND details_json=?)`).bind(runId,actualBags,runId,JSON.stringify(next));
+  const update=env.DB.prepare('UPDATE mo_events SET quantity=?,details_json=? WHERE id=? AND details_json=?')
+    .bind(actualBags,JSON.stringify(next),runId,record.details_json);
+  let results;
+  try{results=await env.DB.batch([update,move]);}
+  catch(error){
+    const latest=await env.DB.prepare('SELECT details_json FROM mo_events WHERE id=?').bind(runId).first();
+    if(latest?.details_json){const updated=JSON.parse(latest.details_json);if(updated.confirmedBags===actualBags)return json({ok:true,recorded:false,unchanged:true,alreadyProcessed:true,reportId:runId,bankDeltaCents:0,discordPosted:false},200,origin);}
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,'This Coke run was already confirmed. Refresh and try again.',409);
+  const embed=mo2Receipt('COKE BAGS COUNTED • ESTIMATE CLOSED',
+    {id:runId,actor,relatedId:runId,notes:''},'No bank change',mo2StockDescription([{sku:'product:coke',delta:actualBags}]),
+    `**Bricks handed in:** ${d.bricksHandedIn}\n**Earlier estimate:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} bags\n**Confirmed actual Coke bags:** ${actualBags}\n**Count confirmed by:** ${md(actor)}\nThe estimate is replaced with counted Coke stock. No second crew wage was created.`);
+  const sent=await postDiscord(env,embed);
+  return json({ok:true,recorded:true,reportId:runId,discordPosted:sent,confirmedBags:actualBags,bankDeltaCents:0},200,origin);
 }
 async function mo2Supplies(env,body,origin){
   const {items,total}=mo2Rows(body.items),status=mo2Status(body.paymentStatus);
@@ -548,7 +584,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -567,6 +603,7 @@ export default {
       if(path==="/api/v2/stock")return await mo2Stock(env,body,origin);
       if(path==="/api/v2/d-collect")return await mo3CollectD(env,body,origin);
       if(path==="/api/v2/delete")return await mo4DeleteReport(env,body,origin);
+      if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
       if(path==="/api/production")return await handleProduction(env,body,origin);
       if(path==="/api/withdrawal")return await handleWithdrawal(env,body,origin);
       if(path==="/api/payment")return await handlePayment(env,body,origin);
