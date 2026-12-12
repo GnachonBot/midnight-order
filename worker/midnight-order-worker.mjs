@@ -513,12 +513,38 @@ async function mo2State(env,origin){
       settledBy:r.payment_status==='paid'?(r.last_status==='paid'?r.last_by:r.actor):'',
       settledAt:r.payment_status==='paid'?(r.last_status==='paid'?r.last_at:r.created_at):''};
   });
+  // Uncounted handed-in bricks remain an estimate, never a single invented stock number.
+  // Aggregate from the database rather than the 200 most recent events to avoid losing older runs.
+  const brickTotals=await env.DB.prepare(`SELECT
+      COALESCE(SUM(CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER)),0) AS bricks,
+      COUNT(*) AS runs
+      FROM mo_events WHERE kind='production' AND product='coke'
+        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
+        AND json_extract(details_json,'$.confirmedBags') IS NULL`).first();
+  const pendingBrickRows=await env.DB.prepare(`SELECT id,actor,details_json,created_at FROM mo_events
+      WHERE kind='production' AND product='coke'
+        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
+        AND json_extract(details_json,'$.confirmedBags') IS NULL
+      ORDER BY created_at DESC,id DESC LIMIT 100`).all();
+  const unconfirmedBricks=Number(brickTotals?.bricks)||0;
+  const confirmedBagsInStock=Number(stock['product:coke'])||0;
+  const cokeEstimate={
+    unconfirmedBricks,unconfirmedRuns:Number(brickTotals?.runs)||0,
+    minBags:unconfirmedBricks*9,maxBags:unconfirmedBricks*12,
+    confirmedBagsInStock,
+    estimatedAvailableMin:confirmedBagsInStock+unconfirmedBricks*9,
+    estimatedAvailableMax:confirmedBagsInStock+unconfirmedBricks*12,
+    pendingRuns:(pendingBrickRows.results||[]).map(row=>{
+      const d=JSON.parse(row.details_json||'{}');
+      return {id:row.id,actor:row.actor,bricksHandedIn:d.bricksHandedIn,minBags:d.estimatedBagsMin,maxBags:d.estimatedBagsMax,createdAt:row.created_at};
+    })
+  };
   const legacy=await env.DB.prepare('SELECT id,type,product,actor,action,quantity,movement,total_cents,payment_status,related_id,created_at FROM reports ORDER BY created_at DESC LIMIT 50').all();
   const dRows=await env.DB.prepare('SELECT id,actor,collected_at,due_at,reminded_at,discord_status FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 50').all();
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:6,dCollection:collections[0]||null,dCollections:collections,stock,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
 }
 
 
