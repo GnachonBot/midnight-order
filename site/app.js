@@ -45,7 +45,7 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
+function jobName(e){if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='payment')paymentPage();else historyPage();
@@ -78,6 +78,18 @@ function cokeEstimateInfo(){
     estimatedAvailableMin:Math.max(0,net+minBags),estimatedAvailableMax:Math.max(0,net+maxBags),
     estimatedShortfall:Math.max(0,-(net+maxBags)),pendingRuns:x.pendingRuns||[]};
 }
+
+function historicBrickBox(c){
+  if(!c.bricksInInventory)return '';
+  return `<section class="card card-pad" style="margin-top:20px">
+<h2 class="panel-title">Already handed in? Reconcile existing bricks</h2>
+<p class="panel-desc"><strong>${fmt(c.bricksInInventory)} bricks</strong> are still listed as picked-up ingredients. If these were <strong>already handed in</strong>, transfer them into the 9–12 bag estimate instead of recording another Coke Run. This removes them from ingredient stock, preserves earlier Molly usage and creates <strong>NO extra $500 wage</strong> or bank charge.</p>
+<div class="form-grid">${field('coke-reconcile-bricks','Bricks already handed in',c.bricksInInventory,'number','min="1" max="'+Math.min(83333,Math.floor(c.bricksInInventory))+'" step="1"')}</div>
+<div class="submit-area" style="margin-top:14px"><button type="button" class="button" id="coke-reconcile-submit">✓ Mark existing bricks handed in • NO new wage</button></div>
+${note('Historical correction, not a new run.','Only use this for bricks already handed in that have not been recorded as a Coke Run. The brick inventory and 9–12 bag estimate will update together. If the actual bags are known, confirm them afterwards.')}
+</section>`;
+}
+
 function cokeRunPage(){
   const c=cokeEstimateInfo();
   APP.innerHTML=page('Coke Run','Hand in Coke bricks and see how many bags they may make: 9–12 per brick. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
@@ -90,6 +102,7 @@ function cokeRunPage(){
 <div class="kpi"><div class="kpi-top"><span>COUNTED COKE LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Never includes uncounted estimated bags</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After production and stock usage</small></div></div><p class="panel-desc"><strong>${fmt(c.mollyCokeBagsUsed)} coke bags used for Molly</strong> (1 Coke bag = 10 Molly). ${c.usedFromUncountedEstimate?`<strong>${fmt(c.usedFromUncountedEstimate)} bags</strong> used before the uncounted brick output was confirmed. `:''}${c.estimatedShortfall?`<strong class="negative">Warning: ${fmt(c.estimatedShortfall)} bags of recorded use exceed even the high estimate.</strong>`:''}</p>
 <p class="panel-desc"><strong>Potential from ${fmt(c.bricksInInventory)} picked-up bricks: ${fmt(c.potentialFromInventoryMin)}–${fmt(c.potentialFromInventoryMax)} Coke bags</strong> if handed in (not yet counted as available). ${c.stockDeficitBeforeHandIn?'<strong class="negative">'+fmt(c.stockDeficitBeforeHandIn)+' bags of previous Coke usage are still unaccounted for.</strong> ':''}${c.bricksInInventory&&c.potentialShortfallMin?'<strong class="negative">Those bricks alone would still leave '+fmt(c.potentialShortfallMin)+'–'+fmt(c.potentialShortfallMax)+' bags unaccounted for.</strong> ':''}${!c.unconfirmedBricks&&c.bricksInInventory?'There are currently no uncounted hand-ins recorded. ':''}</p>
+${historicBrickBox(c)}
 <div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Hand in Coke bricks</h2>
 <p class="panel-desc">Enter how many Coke bricks you handed in. The website will calculate the possible number of bags. If you have physically counted the bags already, enter the actual number too.</p>
 <div class="form-grid">${field('coke-run-bricks','Bricks handed in','1','number','min="1" max="83333" step="1"')}
@@ -117,6 +130,7 @@ ${note('Estimate, not a confirmed count.','One brick makes an estimated 9–12 b
   $('coke-run-bricks').addEventListener('input',updateCokeRunPreview);
   $('coke-run-actual').addEventListener('input',updateCokeRunPreview);
   $('coke-run-submit').addEventListener('click',submitCokeRun);
+  $('coke-reconcile-submit')?.addEventListener('click',reconcileExistingCokeBricks);
   APP.querySelectorAll('[data-coke-confirm]').forEach(button=>button.addEventListener('click',()=>confirmCokeBags(button.dataset.cokeConfirm)));
   updateCokeRunPreview();
 }
@@ -148,6 +162,24 @@ async function submitCokeRun(){
   if(!confirm(msg))return;
   await send('production',{product:'coke',batches:1,bricksHandedIn:bricks,made:actual,ingredients:[],payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
 }
+
+async function reconcileExistingCokeBricks(){
+  const bricks=Number($('coke-reconcile-bricks')?.value||0);
+  const available=Math.floor(cokeEstimateInfo().bricksInInventory);
+  if(!Number.isInteger(bricks)||bricks<1||bricks>available||bricks>83333){
+    notify('Enter a whole number of bricks already handed in, up to '+fmt(available)+'.','error');return;
+  }
+  if(!actor())return;
+  const message='RECONCILE '+bricks+' ALREADY HANDED-IN COKE BRICKS?' + '\\n\\n'+
+    'Remove '+bricks+' from picked-up Brick ingredient stock.'+'\\n'+
+    'Add '+(bricks*9)+'–'+(bricks*12)+' estimated Coke bags from the historical hand-in.'+'\\n'+
+    'Do NOT create another $500 wage or change the bank.'+'\\n'+
+    'Previously used Coke bags remain deducted.'+'\\n\\n'+
+    'Only confirm if these bricks were already handed in and have NOT been recorded as a Coke Run.';
+  if(!confirm(message))return;
+  await send('reconcile-coke-bricks',{bricksHandedIn:bricks,notes:'Already handed in before the Coke Run brick tracker was introduced.'},'reconcile-coke-bricks');
+}
+
 async function confirmCokeBags(runId){
   const input=$('coke-count-'+runId),actual=Number(input?.value||0);
   if(!Number.isInteger(actual)||actual<1||actual>1000000){notify('Enter the ACTUAL whole number of Coke bags counted.','error');input?.focus();return;}
