@@ -267,7 +267,28 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify('ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');await refresh(true);open(S.view,false);}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
-async function refresh(redraw=false){if(!S.connected)return;const r=await api('state');S.remote=r;if(redraw)open(S.view,false);else if(S.view==='dashboard'||S.view==='stock'||S.view==='activity'||S.view==='dcollect')open(S.view,false);else if(S.view==='bank'){const el=$('bank-current');if(el)el.textContent=curBalance();}}
+async function refresh(redraw=false){
+  if(!S.connected)return;
+  const r=await api('state');S.remote=r;
+  if(redraw){open(S.view,false);return;}
+  if(['dashboard','stock','activity','dcollect'].includes(S.view)){open(S.view,false);return;}
+  const focused=document.activeElement;
+  const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
+  if(S.view==='payment'){
+    if(editing){payPreview();return;}
+    const ref=$('pay-ref')?.value||'',noteValue=$('pay-notes')?.value||'';
+    const choice=APP.querySelector('[name="pay-status"]:checked')?.value||'paid';
+    paymentPage();$('pay-ref').value=ref;$('pay-notes').value=noteValue;
+    const radio=APP.querySelector('[name="pay-status"][value="'+choice+'"]');if(radio)radio.checked=true;
+    payPreview();return;
+  }
+  if(S.view==='bank'){
+    if(editing){const current=$('bank-current');if(current)current.textContent=curBalance();return;}
+    const oldValues={amount:$('bank-amount')?.value||'',reason:$('bank-reason')?.value||'',notes:$('bank-notes')?.value||'',action:$('bank-action')?.value||'deposit'};
+    bankPage();
+    $('bank-amount').value=oldValues.amount;$('bank-reason').value=oldValues.reason;$('bank-notes').value=oldValues.notes;$('bank-action').value=oldValues.action;
+  }
+}
 async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await api('state');S.connected=r.version>=6;S.remote=r;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V6 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
 function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();setInterval(()=>{if(S.connected&&!S.busy&&document.visibilityState==='visible')refresh().catch(()=>{});},30000);window.addEventListener('focus',()=>{if(S.connected&&!S.busy)refresh().catch(()=>{});});}
 init();
