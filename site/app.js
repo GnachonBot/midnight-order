@@ -335,7 +335,8 @@ async function refresh(redraw=false){
   if(!S.connected)return;
   const r=await api('state');S.remote=r;
   if(redraw){open(S.view,false);return;}
-  if(['dashboard','stock','activity','dcollect','coke'].includes(S.view)){open(S.view,false);return;}
+  if(['dashboard','stock','activity','dcollect'].includes(S.view)){open(S.view,false);return;}
+  if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
   if(S.view==='payment'){
