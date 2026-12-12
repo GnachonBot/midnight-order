@@ -24,3 +24,40 @@
 .delete-link{color:#e6a0ab!important;margin-left:10px;border:1px solid #8d4655;border-radius:5px;padding:4px 7px!important;background:#3a2029!important;white-space:nowrap}
 .delete-link:hover,.delete-link:focus-visible{background:#672e3a!important;color:#fff!important;border-color:#f0b3bf}
 .delete-link:disabled{opacity:.45;cursor:not-allowed}
+
+/* V6: clear member payments and highly legible RP identities. */
+.rp-name{display:inline-block;font-weight:900!important;color:#f4ddff!important;letter-spacing:.02em;font-size:1.04em;text-shadow:0 0 9px rgba(171,113,210,.18)}
+.identity-field input{font-weight:900!important;color:#f5d8ff}
+.bank-reporter{display:block;opacity:.85;margin-top:3px}
+.money-pill{display:inline-block;border:1px solid transparent;border-radius:7px;padding:5px 8px;font-size:10px;line-height:1.35;font-weight:900;letter-spacing:.035em;white-space:normal}
+.money-pill.money-in{color:#a8f3c4;background:#163e2b;border-color:#398460}
+.money-pill.money-out{color:#a8e5ff;background:#16394a;border-color:#417b9e}
+.money-pill.money-await-in{color:#ffd6a0;background:#503313;border-color:#a87829}
+.money-pill.money-await-out{color:#ffc7c7;background:#492128;border-color:#b96370}
+.money-pill.money-reversed{color:#f9c98a;background:#453020;border-color:#9a754d}
+.money-pill.money-manual{color:#dfcbef;background:#30233b;border-color:#6b5680}
+.payment-board{align-items:start;margin-top:20px}
+.payment-stack{display:grid;gap:9px;margin-top:14px}
+.payment-entry{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;border:1px solid #493754;border-radius:11px;background:#1d1724}
+.payment-entry-complete{background:#18231e;border-color:#385846}
+.payment-entry-main{display:flex;flex-direction:column;gap:5px;min-width:0}
+.payment-entry-main small,.payment-entry small{font-size:11px;color:#bfaecc;display:block}
+.payment-entry-name{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:15px}
+.payment-entry-amount{font-weight:900;color:#f8e8ff}
+.payment-choose{flex-shrink:0;border:1px solid #805b9b;border-radius:8px;padding:9px 12px!important;background:#352341!important;font-size:12px!important}
+.payment-choose:hover{background:#4c305f!important;color:#fff}
+.payment-grid-complete{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.payment-target-box{padding:16px;margin-top:15px;background:#241a2c;border:1px solid #76558a;border-radius:12px;display:flex;flex-direction:column;gap:8px}
+.payment-target-box>span{font-size:10px;letter-spacing:.08em;color:#cba7e1;font-weight:800}
+.payment-target-name{font-weight:900;font-size:22px;line-height:1.2;color:#f4ddff}
+.payment-current-status{margin-top:4px}
+.payment-target-box small{font-size:11px;color:#c5adc9}
+.payment-effect{background:#1a1420;border:1px solid #604276;border-radius:10px;padding:14px;margin-top:18px;display:flex;flex-direction:column;gap:9px}
+.payment-effect .summary-total{margin:10px -4px 0;padding:15px 4px 8px}
+.payment-effect small{color:#c6b4d1}
+.payment-confirm-panel{scroll-margin-top:100px}
+#pay-submit:disabled{opacity:.48;cursor:not-allowed}
+#pay-change.negative{color:#ffb3c1}
+#pay-change.positive{color:#9df2b4}
+@media(max-width:1050px){.payment-grid-complete{grid-template-columns:1fr}}
+@media(max-width:650px){.payment-entry{flex-direction:column;align-items:stretch}.payment-choose{width:100%}.payment-target-name{font-size:19px}.money-pill{font-size:9px}}
