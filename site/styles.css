@@ -98,3 +98,9 @@
 @media(max-width:1000px){.earnings-stage{grid-template-columns:1fr 1fr}.earnings-breakdown{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:20px}.earnings-breakdown>span{gap:6px}}
 @media(max-width:550px){.earnings-stage{grid-template-columns:1fr;gap:18px;padding:20px 15px}.earnings-breakdown{grid-column:auto;flex-direction:column;gap:8px}.earnings-heading{align-items:center}.earnings-bottom{align-items:flex-start;flex-direction:column}.earnings-controls{align-self:flex-end}.earnings-person{font-size:25px}.earnings-earned{font-size:31px}}
 @media(prefers-reduced-motion:reduce){.earnings-animate{animation:none}}
+
+/* Five equal dashboard totals; other screens keep their existing KPI grids. */
+.overview-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1480px){.overview-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:990px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
