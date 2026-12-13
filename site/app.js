@@ -64,7 +64,7 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
+function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
@@ -175,14 +175,14 @@ function inventoryReadinessMarkup(){
   const r=S.remote.readiness,enabled=S.remote.capabilities?.discordOverview===true;
   const control='<button type="button" class="button" data-discord-overview '+(enabled?'':'disabled')+
     '>📣 Send full stock & bank overview to Discord</button>';
-  if(!r)return '<section class="card card-pad inventory-watch" style="margin-top:19px">'+
+  if(!r)return '<section class="card card-pad inventory-watch" id="inventory-readiness-panel" style="margin-top:19px">'+
     '<h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 20 METH</h3>'+
     '<p class="panel-desc">Deploy the latest Cloudflare Worker to calculate the 500 Molly and 20 Meth ingredient reserves, send low-stock alerts and unlock the Discord overview.</p>'+control+'</section>';
   const shortages=r.shortages||[];
   const rows=shortages.map(x=>'<div class="inventory-watch-row"><div><strong>'+esc(x.label)+
     '</strong><small>'+esc(x.scope)+'</small></div><span class="negative">'+
     fmt(x.have)+' / '+fmt(x.need)+' • short '+fmt(x.missing)+'</span></div>').join('');
-  return '<section class="card card-pad inventory-watch" style="margin-top:19px">'+
+  return '<section class="card card-pad inventory-watch" id="inventory-readiness-panel" style="margin-top:19px">'+
     '<div class="history-tools"><div><h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 20 METH BAGS</h3>'+
     '<p class="panel-desc">50 Molly batches (500 pills), plus enough Meth ingredients for two batches (24 bags). Meth already in stock counts toward the Molly target.</p></div>'+
     control+'</div>'+
@@ -253,6 +253,8 @@ function cokeRunPage(){
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per uncounted brick; includes chest stock</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After recorded Molly and other bag usage</small></div>
 <div class="kpi"><div class="kpi-top"><span>COUNTED COKE BAGS LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Confirmed counted bags, not brick estimates</small></div>
+<div class="kpi"><div class="kpi-top"><span>10-BAG PLANNING ESTIMATE LEFT</span></div><strong>${fmt(c.tenBagsRemaining)}</strong><small>After recorded use; 10 estimated bags per brick</small></div>
+<div class="kpi"><div class="kpi-top"><span>BRICKS APPROXIMATELY USED</span></div><strong>${fmt(c.brickEquivalentsUsed)}</strong><small>One estimated brick per 10 bags used; no double deduction</small></div>
 </div>
 <p class="panel-desc"><strong>${fmt(c.mollyCokeBagsUsed)} Coke bags used for Molly</strong> (1 bag makes 10 Molly). ${c.olderUncountedBricks?'<strong>'+fmt(c.olderUncountedBricks)+' older uncounted Coke Run bricks</strong> are included in the estimate alongside chest inventory. ':''}${c.estimatedShortfall?'<strong class="negative">Older recorded Coke usage exceeds the high estimate by '+fmt(c.estimatedShortfall)+' bags. Check earlier stock records; this does not mean your chest bricks have disappeared.</strong> ':''}</p>
 <div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Record bricks left in chest</h2>
@@ -628,6 +630,8 @@ function stockPage(){
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong id="stock-coke-gross">${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per brick; not confirmed bags</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong id="stock-coke-remain">${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After Molly and other recorded use</small></div>
 <div class="kpi"><div class="kpi-top"><span>COUNTED COKE BAGS LEFT</span></div><strong id="stock-coke-counted">${fmt(c.confirmedBagsInStock)}</strong><small>Counted bags, separate from the brick estimate</small></div>
+<div class="kpi"><div class="kpi-top"><span>COKE BAGS LEFT • 10 PER BRICK</span></div><strong id="stock-coke-ten">${fmt(c.tenBagsRemaining)}</strong><small>Planning estimate after Molly usage</small></div>
+<div class="kpi"><div class="kpi-top"><span>BRICK EQUIVALENTS USED</span></div><strong id="stock-brick-used">${fmt(c.brickEquivalentsUsed)}</strong><small>Approx. 10 Coke bags per estimated brick</small></div>
 <div class="kpi"><div class="kpi-top"><span>COKE BAGS USED FOR MOLLY</span></div><strong id="stock-coke-molly">${fmt(c.mollyCokeBagsUsed)}</strong><small>1 Coke bag makes 10 Molly</small></div>
 <div class="kpi"><div class="kpi-top"><span>OLDER UNCOUNTED COKE RUN BRICKS</span></div><strong id="stock-coke-older">${fmt(c.olderUncountedBricks)}</strong><small>Older uncounted runs, included once</small></div>
 </div>
@@ -740,10 +744,13 @@ function syncStockLive(){
     'stock-coke-remain':fmt(c.estimatedAvailableMin)+'–'+fmt(c.estimatedAvailableMax),
     'stock-coke-counted':fmt(c.confirmedBagsInStock),
     'stock-coke-molly':fmt(c.mollyCokeBagsUsed),
-    'stock-coke-older':fmt(c.olderUncountedBricks)
+    'stock-coke-older':fmt(c.olderUncountedBricks),
+    'stock-coke-ten':fmt(c.tenBagsRemaining),
+    'stock-brick-used':fmt(c.brickEquivalentsUsed)
   };
   for(const [id,value] of Object.entries(byId))if($(id))$(id).textContent=value;
   if($('stock-coke-summary'))$('stock-coke-summary').innerHTML=stockCokeSummary(c);
+  const watch=$('inventory-readiness-panel');if(watch)watch.outerHTML=inventoryReadinessMarkup();
   updateStockPreview();
 }
 async function submitStock(){
