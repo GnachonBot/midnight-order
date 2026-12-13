@@ -66,19 +66,19 @@ test('D collection announces immediately, stored due exactly 5 hours later',asyn
 });
 test('Cron sends one due reminder and not an early or repeated one',async()=>{
   const before=posted.length;
-  await worker.scheduled({cron:'* * * * *'},env,{waitUntil(){}});
+  await worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
   assert.equal(posted.length,before);
   db.prepare('UPDATE mo_d_collections SET due_at=? WHERE id=?').run(new Date(Date.now()-61000).toISOString(),id(18));
-  await worker.scheduled({cron:'* * * * *'},env,{waitUntil(){}});
+  await worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
   assert.equal(posted.length,before+1);assert.match(posted.at(-1).embeds[0].title,/D COLLECTION DUE/);
   assert.ok((await s()).dCollection.remindedAt);
-  await worker.scheduled({cron:'* * * * *'},env,{waitUntil(){}});
+  await worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
   assert.equal(posted.length,before+1);
 });
 test('Collecting D again resets the countdown without stale reminder',async()=>{
   const r=await call('/api/v2/d-collect',{id:id(19),actor:'Second Collector',notes:''});assert.equal(r.status,200);
   const x=await s();assert.equal(x.dCollection.id,id(19));assert.equal(x.dCollections.length,2);assert.equal(x.dCollection.remindedAt,null);
-  const n=posted.length;await worker.scheduled({cron:'* * * * *'},env,{waitUntil(){}});
+  const n=posted.length;await worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
   assert.equal(posted.length,n);
 });
 
@@ -202,7 +202,7 @@ test('Delete a D collection test entry without resurrecting a stale five-hour re
   assert.equal(x.dCollection?.id,id(18));
   assert.equal(x.bank.balanceCents,original.bank.balanceCents);
   const count=posted.length;
-  await worker.scheduled({cron:'* * * * *'},env,{waitUntil(){}});
+  await worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
   assert.equal(posted.length,count);
 });
 test('Delete old Midnight Order production from legacy reports and remove its legacy stock',async()=>{
@@ -1069,4 +1069,47 @@ test('Meth reserve alerts distinguish physically stocked 100 bags from craftable
     assert.equal(Boolean(shortage),Math.max(0,state.stock[sku]||0)<needed);
     if(shortage)assert.equal(shortage.need,needed);
   }
+});
+
+test('Cloudflare saver: alerts read only inventory, not full receipt/bank/earnings history',async()=>{
+  const queries=[];
+  const tracking={
+    ...env,
+    DB:{
+      ...DB,
+      prepare(sql){queries.push(sql);return DB.prepare(sql);},
+      batch(stmts){return DB.batch(stmts);}
+    }
+  };
+  await worker.scheduled({cron:'*/10 * * * *'},tracking,{waitUntil(){}});
+  assert.ok(queries.some(q=>q.includes('FROM mo_stock_moves GROUP BY sku')),
+    'Stock reads still run for the low-stock alerts');
+  assert.ok(queries.some(q=>q.includes('FROM mo_inventory_alert_state')),
+    'Checks the alert signature');
+  assert.equal(queries.some(q=>q.includes('FROM mo_events ORDER BY created_at DESC')),false,
+    'Should not load the 200 newest reports');
+  assert.equal(queries.some(q=>q.includes('WITH earned_events')),false,
+    'Should not recalculate crew earnings on Cron');
+  assert.equal(queries.some(q=>q.includes('GROUP BY LOWER(person)')),false,
+    'Should not group every member earning on Cron');
+  assert.equal(queries.some(q=>q.includes('FROM mo_events o') && q.includes('last_status')),false,
+    'Should not load payment receipts on Cron');
+  assert.equal(queries.some(q=>q.includes('FROM mo_events') && q.includes('SUM(bank_delta_cents)')),false,
+    'Should not scan bank movements for a stock alert');
+});
+test('Cloudflare saver: browser auto-refresh is five minutes and stays quiet on tab focus',()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.match(app,/const LIVE_REFRESH_MS=5\*60\*1000/);
+  assert.match(app,/Date\.now\(\)-lastStateRefresh>=LIVE_REFRESH_MS/);
+  assert.match(app,/stateRequest/);
+  assert.match(app,/async function loadState/);
+  assert.doesNotMatch(app,/\,30000\);window\.addEventListener\('focus'/);
+  assert.match(html,/id="refresh-now"/);
+});
+test('Cloudflare saver: ten-minute Cron documented and old minute Cron skips D1 most of the time',async()=>{
+  const code=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
+  assert.match(code,/controller\?\.cron==='\\* \\* \\* \\* \\*'/);
+  assert.match(code,/getUTCMinutes\(\)%10!==0/);
+  assert.match(code,/moLoadAlertReadiness/);
 });
