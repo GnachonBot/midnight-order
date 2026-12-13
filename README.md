@@ -11,11 +11,37 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Reduce Cloudflare daily usage (December 2026)
+
+To avoid hitting the free Workers/D1 daily caps, the website now fetches shared stock,
+bank, receipts and earnings **once every five minutes per visible tab**, rather than
+every 30 seconds. Returning to an already-fresh tab does not trigger another
+request. A **Refresh** button in the website header gives an optional immediate
+read. Saving a report, payment, or stock count still happens **immediately** and
+reloads the latest totals.
+
+Automatic alerts and D-collection reminders should be scheduled every **10
+minutes**. In Cloudflare **Workers & Pages → icy-rose-receipts → Settings →
+Triggers → Cron Triggers**, **replace** the old `* * * * *` with
+`*/10 * * * *`. Do not leave both enabled. Until changed, the updated Worker
+skips database work on 9 out of 10 of the old minute-based Cron events, but
+those scheduled invocations can still count against the Workers request limit.
+Stock-related submissions still check low inventory immediately. The backup
+Cron check now queries just the inventory balances and pending Coke bricks
+instead of reloading every wage, receipt, and bank event.
+
+**Trade-off:** background warnings and 5-hour D-collection reminders may be
+around 10 minutes later, and open pages can display figures up to five minutes
+old until refreshed. These settings reduce request and D1 usage significantly;
+they cannot guarantee the account will never reach a daily cap if many other
+services use it. View account-specific Workers Requests and D1 Rows Read metrics
+in Cloudflare to identify the actual limiting quota.
+
 ## Discord inventory overview + automatic low-stock alerts (December 2026)
 
 The Overview and Stock Inventory pages now include a **Send full stock & bank overview to Discord** button. It sends one Discord embed with the current bank balance, total bank income/outgoings, unpaid wages and reimbursements, money owed to the group, all products and ingredients, chest Coke bricks, 9–12 bag range, **10-bags-per-brick planning estimate**, and readiness for 500 Molly and a minimum of 100 Meth bags. Sending an overview is audited as a **zero-value** event and never moves stock, bank cash or payments.
 
-**Automatic alerts:** The Worker sends a Discord warning when one or more watched inventory items first drop below target. Alerts are based on the **set of low item names**, not every quantity change, so making more Molly while the same ingredients remain low will not spam Discord. When an item recovers above target, the Worker sends a recovery update. The alert checkpoint is automatically created in existing Cloudflare D1; there is **no database reset**. Checks run after stock-affecting entries (production, purchases, sales, manual stock corrections, actual Coke bag counts, report deletions) and from the existing **every-minute Cron Trigger** for D collection reminders. If you have not already configured Cron, see [SETUP_GUIDE.md](SETUP_GUIDE.md).
+**Automatic alerts:** The Worker sends a Discord warning when one or more watched inventory items first drop below target. Alerts are based on the **set of low item names**, not every quantity change, so making more Molly while the same ingredients remain low will not spam Discord. When an item recovers above target, the Worker sends a recovery update. The alert checkpoint is automatically created in existing Cloudflare D1; there is **no database reset**. Checks run after stock-affecting entries (production, purchases, sales, manual stock corrections, actual Coke bag counts, report deletions) and from a **ten-minute Cron Trigger** shared with D collection reminders. If you have not already configured Cron, see [SETUP_GUIDE.md](SETUP_GUIDE.md).
 
 **Stock reserve targets:**
 
@@ -25,7 +51,7 @@ The Overview and Stock Inventory pages now include a **Send full stock & bank ov
 
 **Historical records:** Existing negative Coke bag usage still subtracts from estimates; new code does not wipe this history or invent stock to hide an old shortfall. Reconcile older missing receipts or establish a verified physical count if historical records predate this ledger.
 
-Deploy the latest `worker/midnight-order-worker.mjs` to your existing Cloudflare Worker to enable the overview and alerts. The website only enables the Discord overview button when the live Worker advertises support. Cloudflare D1, the Discord webhook, bank ledger, payments and earlier reports remain in place.
+Deploy the latest `worker/midnight-order-worker.mjs` to your existing Cloudflare Worker to enable the overview and alerts, and use the ten-minute Cron schedule above. The website only enables the Discord overview button when the live Worker advertises support. Cloudflare D1, the Discord webhook, bank ledger, payments and earlier reports remain in place.
 
 ## Exact stock corrections and smoother inventory editing
 
