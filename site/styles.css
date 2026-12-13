@@ -104,3 +104,12 @@
 @media(max-width:1480px){.overview-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:990px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* RP name aliases: preferred display with the entered name retained for audit. */
+.rp-name-original{display:inline-block;color:#aa92ba;font-size:10px;font-weight:600;margin-left:6px;letter-spacing:0}
+.member-alias-grid{display:grid;gap:10px;margin-top:16px}
+.member-alias-row{display:flex;align-items:center;justify-content:space-between;gap:20px;background:#1c1724;border:1px solid #554264;border-radius:12px;padding:13px 16px}
+.member-alias-row strong{display:block;color:#f2daff;font-weight:900;font-size:15px}
+.member-alias-row small{display:block;color:#bdaaca;margin-top:5px;font-size:12px}
+.member-alias-row .alias-remove{flex-shrink:0;border-color:#965e79;color:#f2c3d5}
+@media(max-width:480px){.member-alias-row{align-items:flex-start;flex-direction:column}.member-alias-row .alias-remove{align-self:flex-end}}
