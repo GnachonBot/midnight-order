@@ -361,13 +361,32 @@ async function moSendDiscordOverview(env,body,origin){
   return result;
 }
 // Low alerts are change-based, not sent again for every consumed item.
+// Use only the inventory tables during alerts: the full state API also scans
+// payment history, all earnings, receipts, bank records and event history.
+async function moLoadAlertReadiness(env){
+  const [newRows,legacyRows,oldBricks]=await Promise.all([
+    env.DB.prepare("SELECT sku,COALESCE(SUM(delta),0) AS qty FROM mo_stock_moves GROUP BY sku").all(),
+    env.DB.prepare("SELECT product,COALESCE(SUM(movement),0) AS qty FROM reports WHERE type IN ('production','withdrawal') GROUP BY product").all(),
+    env.DB.prepare(`SELECT COALESCE(SUM(CAST(json_extract(details_json,'$.bricksHandedIn') AS INTEGER)),0) AS bricks
+      FROM mo_events WHERE kind='production' AND product='coke'
+        AND json_extract(details_json,'$.bricksHandedIn') IS NOT NULL
+        AND json_extract(details_json,'$.confirmedBags') IS NULL
+        AND COALESCE(json_extract(details_json,'$.brickStockAdded'),0)=0`).first()
+  ]);
+  const stock={};
+  for(const row of newRows.results||[])stock[row.sku]=Number(row.qty)||0;
+  for(const row of legacyRows.results||[]){
+    const sku='product:'+row.product;
+    stock[sku]=(stock[sku]||0)+(Number(row.qty)||0);
+  }
+  return moInventoryReadiness(stock,Number(oldBricks?.bricks)||0);
+}
 // A persistent checkpoint is created automatically on the existing D1 database.
 async function moCheckInventoryAlerts(env){
   if(!env.DB||!env.DISCORD_WEBHOOK_URL)return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (id INTEGER PRIMARY KEY CHECK(id=1),signature TEXT NOT NULL DEFAULT '[]',checked_at TEXT,posted_at TEXT)").run();
   await env.DB.prepare("INSERT OR IGNORE INTO mo_inventory_alert_state(id,signature) VALUES(1,'[]')").run();
-  const stateResponse=await mo2State(env,''),snapshot=await stateResponse.json();
-  const r=snapshot.readiness;
+  const r=await moLoadAlertReadiness(env);
   const keys=r.shortages.map(x=>x.key).sort(),next=JSON.stringify(keys);
   const previous=await env.DB.prepare('SELECT signature FROM mo_inventory_alert_state WHERE id=1').first();
   const oldSignature=previous?.signature||'[]';
@@ -1211,6 +1230,10 @@ export default {
     }
   },
   async scheduled(controller,env,ctx){
+    // If the previous every-minute Cron is still configured, only query D1
+    // on ten-minute UTC marks. Change Cloudflare Cron to */10 * * * *
+    // to also avoid the other nine scheduled Worker invocations.
+    if(controller?.cron==='* * * * *' && new Date().getUTCMinutes()%10!==0)return;
     const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env)]);
     if(ctx?.waitUntil)ctx.waitUntil(task);
     const settled=await task;
