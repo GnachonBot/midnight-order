@@ -241,6 +241,57 @@ async function mo2Commit(env,d,moves,embed,origin){
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
   return json({ok:true,recorded:true,reportId:d.id,discordPosted:sent,bankDeltaCents:d.bankDelta||0,stockUpdated:moves.length>0},200,origin);
 }
+
+const MO_DEFAULT_MEMBER_ALIASES=[
+  {alias:'Frost',canonical:'Roman Frost'},
+  {alias:'Tink',canonical:'Tinkerbell Dexter'}
+];
+// Aliases are audited in the existing D1 ledger; no schema change required.
+const moNameKey=raw=>String(raw||'').trim().replace(/\s+/g,' ').toLowerCase();
+async function moMemberAliasMap(env){
+  const map=new Map(MO_DEFAULT_MEMBER_ALIASES.map(x=>[moNameKey(x.alias),x.canonical]));
+  const rows=await env.DB.prepare("SELECT action,details_json FROM mo_events WHERE kind='stock' AND action IN ('member_alias_set','member_alias_remove') ORDER BY rowid ASC").all();
+  for(const r of rows.results||[]){
+    const d=JSON.parse(r.details_json||'{}'),key=moNameKey(d.alias);
+    if(!key)continue;
+    if(r.action==='member_alias_remove')map.delete(key);
+    else if(r.action==='member_alias_set'&&String(d.canonical||'').trim())map.set(key,String(d.canonical).trim().replace(/\s+/g,' '));
+  }
+  return map;
+}
+function moAliasDisplay(raw,map){
+  let current=String(raw||'').trim().replace(/\s+/g,' ');
+  const visited=new Set();
+  for(let i=0;i<8;i++){
+    const key=moNameKey(current);
+    if(visited.has(key))break;
+    visited.add(key);
+    const next=map.get(key);
+    if(!next)break;
+    current=next;
+  }
+  return current||'Member not recorded';
+}
+async function moMemberAliasChange(env,body,origin){
+  const actor=name(body.actor),action=body.action;
+  assert(action==='set'||action==='remove','Choose Link name or Remove alias');
+  const alias=name(body.alias).replace(/\s+/g,' ');
+  const canonical=action==='set'?name(body.canonical).replace(/\s+/g,' '):'';
+  assert(alias.length<=50&&canonical.length<=50,'Member names must not exceed 50 characters');
+  assert(action!=='set'||moNameKey(alias)!==moNameKey(canonical),'Use two different names to link a nickname');
+  const existing=await moMemberAliasMap(env),aliasKey=moNameKey(alias);
+  assert(action!=='set'||moNameKey(moAliasDisplay(canonical,existing))!==aliasKey,'This link would create an alias loop');
+  assert(action!=='remove'||existing.has(aliasKey),'This alias is not linked',409);
+  const d={id:mo2NewId(body.id),kind:'stock',actor,action:'member_alias_'+action,alias,canonical,
+    quantity:0,amountCents:0,bankDelta:0,status:'na',
+    notes:mo2Text(body.notes,200,'Alias note')};
+  const details=action==='set'
+    ?'**Nickname:** '+md(alias)+'\n**Preferred member name:** '+md(canonical)+'\nOld receipts keep their original names. Only the display and earnings grouping change.'
+    :'**Nickname unlinked:** '+md(alias)+'\nHistorical receipts remain unchanged.';
+  const embed=mo2Receipt(action==='set'?'MEMBER NICKNAME LINKED':'MEMBER NICKNAME UNLINKED',d,'No bank or stock change','',details);
+  return mo2Commit(env,d,[],embed,origin);
+}
+
 async function mo2Production(env,body,origin){
   const p=mo2Product(body.product),batches=integer(body.batches,'Batches completed');
   const cokeRun=p==='coke';
@@ -661,21 +712,35 @@ async function mo2State(env,origin){
   FROM earned_events
   GROUP BY LOWER(person)
   ORDER BY earned DESC, person COLLATE NOCASE`).all();
-  const memberEarnings=(earningsRows.results||[]).map(row=>({
-    person:String(row.person||'Member not recorded'),
-    jobs:Number(row.jobs)||0,salesCount:Number(row.salesCount)||0,
-    earnedCents:Number(row.earned)||0,wagesCents:Number(row.wages)||0,
-    salesCents:Number(row.sales)||0,
-    paidCents:Number(row.paid)||0,owedCents:Number(row.owed)||0,
-    salesReceivedCents:Number(row.salesReceived)||0,
-    salesOwedCents:Number(row.salesOwed)||0
-  }));
+
+  const aliasMap=await moMemberAliasMap(env);
+  const memberAliases=[...aliasMap.entries()].map(([key,canonical])=>({alias:key,canonical}))
+    .sort((a,b)=>a.alias.localeCompare(b.alias));
+  const canonicalEarnings=new Map();
+  for(const row of earningsRows.results||[]){
+    const person=moAliasDisplay(row.person,aliasMap);
+    const key=moNameKey(person);
+    const prior=canonicalEarnings.get(key)||{person,jobs:0,salesCount:0,earnedCents:0,
+      wagesCents:0,salesCents:0,paidCents:0,owedCents:0,salesReceivedCents:0,salesOwedCents:0};
+    prior.jobs+=Number(row.jobs)||0;
+    prior.salesCount+=Number(row.salesCount)||0;
+    prior.earnedCents+=Number(row.earned)||0;
+    prior.wagesCents+=Number(row.wages)||0;
+    prior.salesCents+=Number(row.sales)||0;
+    prior.paidCents+=Number(row.paid)||0;
+    prior.owedCents+=Number(row.owed)||0;
+    prior.salesReceivedCents+=Number(row.salesReceived)||0;
+    prior.salesOwedCents+=Number(row.salesOwed)||0;
+    canonicalEarnings.set(key,prior);
+  }
+  const memberEarnings=[...canonicalEarnings.values()].sort((a,b)=>
+    b.earnedCents-a.earnedCents||a.person.localeCompare(b.person));
   const legacy=await env.DB.prepare('SELECT id,type,product,actor,action,quantity,movement,total_cents,payment_status,related_id,created_at FROM reports ORDER BY created_at DESC LIMIT 50').all();
   const dRows=await env.DB.prepare('SELECT id,actor,collected_at,due_at,reminded_at,discord_status FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 50').all();
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,memberEarnings,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -741,7 +806,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -762,6 +827,7 @@ export default {
       if(path==="/api/v2/delete")return await mo4DeleteReport(env,body,origin);
       if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
       if(path==="/api/v2/reconcile-coke-bricks")return await mo8ReconcileHandedInBricks(env,body,origin);
+      if(path==="/api/v2/member-alias")return await moMemberAliasChange(env,body,origin);
       if(path==="/api/production")return await handleProduction(env,body,origin);
       if(path==="/api/withdrawal")return await handleWithdrawal(env,body,origin);
       if(path==="/api/payment")return await handlePayment(env,body,origin);
