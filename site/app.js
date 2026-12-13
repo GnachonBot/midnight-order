@@ -3,11 +3,11 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',activity:'Report history'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',activity:'Report history',names:'Member names & nicknames'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
-const S={name:old.name||'',refs:old.refs||{},view:'dashboard',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
+const S={name:old.name||'',refs:old.refs||{},view:'dashboard',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,memberAliases:[],cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
 const worker=String(CFG.workerUrl||'').replace(/\/+$/g,'').trim();
 let earningsTimer=null,earningsIndex=0;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -34,7 +34,25 @@ const page=(heading,sub,eyebrow='MIDNIGHT ORDER / OPERATIONS')=>`<div class="pag
 const curBalance=()=>cash(S.remote.bank?.balanceCents);
 const signed=n=>(n>=0?'+':'−')+cash(Math.abs(n));
 function offline(){return S.connected?'':note('Cloudflare update needed.','The new finance and stock pages will post to Discord after the updated Worker is deployed and the new D1 SQL has been run. Calculators remain available.','warning');}
-const rpName=(value,fallback='Not recorded')=>`<strong class="rp-name">${esc(String(value||'').trim()||fallback)}</strong>`;
+const aliasKey=value=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+function memberPreferredName(value){
+  const original=String(value||'').trim().replace(/\s+/g,' ');
+  const aliases=S.remote.memberAliases||[],seen=new Set();
+  let preferred=original;
+  for(let i=0;i<8;i++){
+    const key=aliasKey(preferred);
+    if(seen.has(key))break;
+    seen.add(key);
+    const hit=aliases.find(x=>aliasKey(x.alias)===key);
+    if(!hit)break;
+    preferred=String(hit.canonical||preferred).trim();
+  }
+  return preferred||original;
+}
+const rpName=(value,fallback='Not recorded')=>{
+  const original=String(value||'').trim()||fallback,preferred=memberPreferredName(original);
+  return `<strong class="rp-name">${esc(preferred)}</strong>${aliasKey(original)!==aliasKey(preferred)?`<small class="rp-name-original">entered as ${esc(original)}</small>`:''}`;
+};
 const receiptItems=()=>S.remote.paymentLedger||[];
 const receiptDirection=e=>e?.direction||((e?.kind==='withdrawal'||(e?.kind==='molly_buy'&&e?.action==='sale')||e?.details?.direction==='in')?'in':'out');
 const receiptPerson=e=>e?.person||e?.details?.person||(e?.kind==='payment'&&e?.relatedId?receiptItems().find(x=>x.id===e.relatedId)?.person:null)||(receiptDirection(e)==='in'?(e?.details?.source||e?.details?.recipient||'Buyer not recorded'):(e?.details?.payee||e?.actor||'Member not recorded'));
@@ -46,13 +64,55 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
+function jobName(e){if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='payment')paymentPage();else historyPage();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
+
+function memberNamesPage(){
+  const aliases=S.remote.memberAliases||[];
+  APP.innerHTML=page('Member names & nicknames','Link different RP names to one preferred name on earnings and payment displays.','MEMBERS / NAME LINKS')+offline()+`
+<section class="card card-pad">
+<h2 class="panel-title">LINK A NICKNAME TO A MEMBER</h2>
+<p class="panel-desc">People can keep typing either version on reports. Linking names combines their earnings under the preferred name, but <strong>never rewrites past receipts, stock or bank transactions</strong>.</p>
+<div class="form-grid">
+${field('alias-nickname','Nickname or older RP name','Frost','text','maxlength="50"')}
+${field('alias-canonical','Preferred full RP name','Roman Frost','text','maxlength="50"')}
+</div>
+<div class="submit-area" style="margin-top:16px"><button type="button" id="alias-save" class="button">✓ Link these names together</button></div>
+${note('Shared names, audit trail.','Changes are shared across the website and posted to Discord. The original typed name stays visible beside the preferred name on payment records. There is no login, so only trusted members should manage these links.')}
+</section>
+<section class="card card-pad" style="margin-top:18px">
+<h2 class="panel-title">CURRENT LINKED NICKNAMES</h2>
+<p class="panel-desc">Every nickname below is counted under its preferred name on the rotating earnings display. You can remove a link if two names turn out to be different people.</p>
+<div class="member-alias-grid">
+${aliases.length?aliases.map(x=>`<div class="member-alias-row"><div><strong>${esc(x.canonical)}</strong><small>${esc(x.alias)} → ${esc(x.canonical)}</small></div><button class="button button-quiet alias-remove" type="button" data-alias-remove="${esc(x.alias)}">Unlink</button></div>`).join(''):'<div class="empty">No nicknames are linked yet.</div>'}
+</div></section>`;
+  $('alias-save').addEventListener('click',submitMemberAlias);
+}
+async function submitMemberAlias(){
+  const alias=$('alias-nickname').value.trim().replace(/\s+/g,' ');
+  const canonical=$('alias-canonical').value.trim().replace(/\s+/g,' ');
+  if(alias.length<2||canonical.length<2||aliasKey(alias)===aliasKey(canonical)){
+    notify('Enter two different names, at least 2 characters each.','error');return;
+  }
+  if(!actor())return;
+  if(!confirm('LINK THESE RP NAMES?\\n\\n'+alias+' → '+canonical+'\\n\\n'+
+    'All wages and Molly sales recorded under either name will appear together.\\n'+
+    'Old receipts, bank totals and stock will NOT be changed.\\n'+
+    'This action is recorded in Discord.'))return;
+  await send('member-alias',{action:'set',alias,canonical},'alias-set-'+aliasKey(alias));
+}
+async function removeMemberAlias(alias){
+  if(!actor())return;
+  const canonical=(S.remote.memberAliases||[]).find(x=>aliasKey(x.alias)===aliasKey(alias))?.canonical||'';
+  if(!confirm('UNLINK NICKNAME?\\n\\n'+alias+' → '+canonical+'\\n\\n'+
+    'Older receipts will be preserved. Future earnings displays will separate this nickname.'))return;
+  await send('member-alias',{action:'remove',alias},'alias-remove-'+aliasKey(alias));
+}
 function earningsMarkup(){
   const members=S.remote.memberEarnings;
   if(!Array.isArray(members))return `<section class="card card-pad earnings-showcase"><h3 class="panel-title">CREW EARNINGS • MEMBER SPOTLIGHT</h3><p class="panel-desc">Deploy the latest Cloudflare Worker to show member wages plus Molly sale income recorded for the group, with paid and outstanding amounts separated.</p></section>`;
@@ -66,7 +126,7 @@ function earningsMarkup(){
 <div class="earnings-breakdown"><span>WAGES EARNED <strong id="earnings-wages">${cash(m.wagesCents)}</strong></span><span>WAGES PAID <strong id="earnings-paid">${cash(m.paidCents)}</strong></span><span>WAGES OWED <strong id="earnings-owed">${cash(m.owedCents)}</strong></span><span>MOLLY SALES <strong id="earnings-sales">${cash(m.salesCents)}</strong></span><span>SALE MONEY RECEIVED <strong id="earnings-sales-received">${cash(m.salesReceivedCents)}</strong></span><span>SALE MONEY OWED <strong id="earnings-sales-owed">${cash(m.salesOwedCents)}</strong></span><span>JOBS <strong id="earnings-jobs">${fmt(m.jobs)}</strong></span></div>
 </div>
 <div class="earnings-bottom"><p class="earnings-explainer">Total generated includes crew wages and Molly sales for the group. Sales are group income, NOT personal pay. Unpaid sale money is not yet in the bank; reimbursements are excluded.</p>
-<div class="earnings-controls"><button type="button" id="earnings-prev" class="button button-quiet" aria-label="Previous crew member">←</button><button type="button" id="earnings-next" class="button button-quiet" aria-label="Next crew member">→</button></div></div>
+<div class="earnings-controls"><button type="button" class="button button-quiet" data-go="names">Manage names</button><button type="button" id="earnings-prev" class="button button-quiet" aria-label="Previous crew member">←</button><button type="button" id="earnings-next" class="button button-quiet" aria-label="Next crew member">→</button></div></div>
 </section>`;
 }
 function activateEarningsRotator(){
@@ -420,7 +480,7 @@ async function refresh(redraw=false){
   if(!S.connected)return;
   const r=await api('state');S.remote=r;
   if(redraw){open(S.view,false);return;}
-  if(['dashboard','stock','activity','dcollect'].includes(S.view)){open(S.view,false);return;}
+  if(['dashboard','stock','activity','dcollect','names'].includes(S.view)){open(S.view,false);return;}
   if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
@@ -440,5 +500,5 @@ async function refresh(redraw=false){
   }
 }
 async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await api('state');S.connected=r.version>=7;S.remote=r;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
-function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();setInterval(()=>{if(S.connected&&!S.busy&&document.visibilityState==='visible')refresh().catch(()=>{});},30000);window.addEventListener('focus',()=>{if(S.connected&&!S.busy)refresh().catch(()=>{});});}
+function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();setInterval(()=>{if(S.connected&&!S.busy&&document.visibilityState==='visible')refresh().catch(()=>{});},30000);window.addEventListener('focus',()=>{if(S.connected&&!S.busy)refresh().catch(()=>{});});}
 init();
