@@ -652,3 +652,129 @@ test('Member nicknames UI keeps the original typed RP name and offers a shared l
   assert.match(app,/function removeMemberAlias/);
   assert.match(html,/data-view="names"/);
 });
+
+test('Money audit reads complete bank totals independently from paid receipts and leaves the ledger untouched',async()=>{
+  const before=await s();
+  const response=await call('/api/v2/money-audit');
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  const a=response.body;
+  assert.equal(a.ok,true);
+  assert.equal(a.readOnly,true);
+  assert.equal(a.summary.bankBalanceCents,before.bank.balanceCents);
+  assert.equal(a.summary.totalMoneyInCents-before.bank.inCents,0);
+  assert.equal(a.summary.totalMoneyOutCents-before.bank.outCents,0);
+  assert.equal(a.summary.expectedBalanceCents,before.bank.balanceCents);
+  assert.equal(a.summary.differenceCents,0);
+  assert.equal(a.summary.receiptMismatchCount,0);
+  assert.equal(a.summary.unpaidIncomeCents,before.bank.receivableCents);
+  assert.equal(a.summary.unpaidExpenseCents,before.bank.owedCents);
+  const after=await s();
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.events.length,before.events.length);
+});
+test('Money audit checks an unpaid $5,000 Molly sale before and after bank payment confirmation',async()=>{
+  const before=await call('/api/v2/money-audit'),old=before.body.summary;
+  const saleId='MO-20261213-AUDIAA';
+  let response=await call('/api/v2/molly-buy',{
+    id:saleId,actor:'Carmen Seller',seller:'Carmen Seller',source:'Frost',
+    quantity:50,paymentStatus:'unpaid',notes:'Audit example $5,000 sale'
+  });
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  let audit=(await call('/api/v2/money-audit')).body;
+  assert.equal(audit.summary.bankBalanceCents,old.bankBalanceCents);
+  assert.equal(audit.summary.unpaidIncomeCents,old.unpaidIncomeCents+500000);
+  assert.equal(audit.summary.unpaidIncomeCount,old.unpaidIncomeCount+1);
+  assert.ok(audit.outstanding.find(x=>x.id===saleId&&x.amountCents===500000));
+  assert.equal(audit.summary.receiptMismatchCount,0);
+  response=await call('/api/v2/payment',{
+    id:'PC-20261213-AUDIAB',actor:'Money Checker',reportId:saleId,
+    paymentStatus:'paid',notes:'Actual payment received'
+  });
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  audit=(await call('/api/v2/money-audit')).body;
+  assert.equal(audit.summary.bankBalanceCents,old.bankBalanceCents+500000);
+  assert.equal(audit.summary.expectedBalanceCents,old.expectedBalanceCents+500000);
+  assert.equal(audit.summary.unpaidIncomeCents,old.unpaidIncomeCents);
+  assert.equal(audit.summary.mollyReceivedCents,old.mollyReceivedCents+500000);
+  assert.equal(audit.summary.receiptMismatchCount,0);
+  assert.ok(audit.movements.find(x=>x.relatedId===saleId&&x.deltaCents===500000));
+  response=await call('/api/v2/payment',{
+    id:'PC-20261213-AUDIAC',actor:'Money Checker',reportId:saleId,
+    paymentStatus:'unpaid',notes:'Payment mistakenly marked as received'
+  });
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  audit=(await call('/api/v2/money-audit')).body;
+  assert.equal(audit.summary.bankBalanceCents,old.bankBalanceCents);
+  assert.equal(audit.summary.unpaidIncomeCents,old.unpaidIncomeCents+500000);
+  assert.equal(audit.summary.receiptMismatchCount,0);
+  assert.ok(audit.movements.find(x=>x.relatedId===saleId&&x.deltaCents===-500000));
+});
+test('Money audit detects a marked PAID receipt with a missing bank movement',async()=>{
+  const reportId='MO-20261213-AUDIAD';
+  const paid=await call('/api/v2/molly-buy',{
+    id:reportId,actor:'Auditor',seller:'Auditor',source:'Buyer RP',
+    quantity:1,paymentStatus:'paid',notes:'Detection test'
+  });
+  assert.equal(paid.status,200,JSON.stringify(paid.body));
+  const dbRow=db.prepare('SELECT bank_delta_cents FROM mo_events WHERE id=?').get(reportId);
+  try {
+    db.prepare('UPDATE mo_events SET bank_delta_cents=0 WHERE id=?').run(reportId);
+    const audit=(await call('/api/v2/money-audit')).body;
+    assert.ok(audit.summary.receiptMismatchCount>=1);
+    assert.equal(audit.mismatches.find(x=>x.id===reportId)?.actualMovedCents,0);
+    assert.equal(audit.mismatches.find(x=>x.id===reportId)?.expectedMovedCents,10000);
+    assert.equal(audit.summary.differenceCents,-10000);
+  }finally{
+    db.prepare('UPDATE mo_events SET bank_delta_cents=? WHERE id=?').run(dbRow.bank_delta_cents,reportId);
+  }
+  assert.equal((await call('/api/v2/money-audit')).body.summary.receiptMismatchCount,0);
+});
+test('Money audit makes manual bank resets and separate legacy paid receipts visible',async()=>{
+  const before=(await call('/api/v2/money-audit')).body.summary;
+  let r=await call('/api/v2/bank',{id:'MO-20261213-AUDIAE',actor:'Auditor',action:'set',
+    amount:12500,expectedBalanceCents:before.bankBalanceCents,
+    reason:'In-game bank balance checked',notes:'Audit test'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=(await call('/api/v2/money-audit')).body;
+  assert.equal(after.summary.bankBalanceCents,1250000);
+  assert.equal(after.summary.expectedBalanceCents,1250000);
+  assert.equal(after.summary.differenceCents,0);
+  assert.equal(after.summary.manualBankResetCount,before.manualBankResetCount+1);
+  assert.ok(after.movements.find(x=>x.id==='MO-20261213-AUDIAE'&&x.kind==='bank'));
+  assert.ok('legacyPaidSalesCount' in after.summary);
+  assert.ok('legacyPaidSalesValueCents' in after.summary);
+});
+test('Money audit paginates beyond recent-event limits and preserves full running balance',async()=>{
+  const before=(await call('/api/v2/money-audit')).body.summary;
+  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const suffix=n=>{
+    let str='';for(let i=0;i<6;i++){str=chars[n%chars.length]+str;n=Math.floor(n/chars.length);}return str;
+  };
+  for(let i=0;i<155;i++){
+    const id='MO-20261213-'+suffix(i+2500);
+    const r=await call('/api/v2/bank',{id,actor:'Audit Page Tester',action:'deposit',
+      amount:1,reason:'Audit pagination '+i,notes:''});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+  }
+  const first=(await call('/api/v2/money-audit?page=0')).body;
+  const second=(await call('/api/v2/money-audit?page=1')).body;
+  assert.equal(first.movements.length,150);
+  assert.ok(second.movements.length>0);
+  assert.ok(first.movements[0].sequence>second.movements[0].sequence);
+  assert.equal(first.summary.bankBalanceCents,before.bankBalanceCents+15500);
+  assert.equal(second.summary.bankBalanceCents,first.summary.bankBalanceCents);
+  const oldestOnFirst=first.movements.at(-1);
+  assert.equal(oldestOnFirst.balanceAfterCents-oldestOnFirst.deltaCents,
+    second.movements[0].balanceAfterCents);
+});
+test('Money audit UI exposes actual bank comparison and copy snapshot without editing payment records',()=>{
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  assert.match(html,/data-view="audit"/);
+  assert.match(app,/function moneyAuditPage/);
+  assert.match(app,/money-audit\?page=/);
+  assert.match(app,/Current actual in-game bank balance/);
+  assert.match(app,/audit-copy/);
+  assert.match(app,/PAYMENTS WITH INCORRECT BANK MOVEMENTS/);
+  assert.match(app,/FULL LEDGER MONEY CHECK/);
+});
