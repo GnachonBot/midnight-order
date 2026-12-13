@@ -383,7 +383,8 @@ function payPreview(){
   const incoming=e.direction==='in',paid=e.paymentStatus==='paid',goingPaid=choice==='paid';
   const sign=incoming?1:-1;
   const delta=sign*(goingPaid?e.amountCents:0)-sign*(paid?e.amountCents:0);
-  set('pay-person',e.person);
+  const preferred=memberPreferredName(e.person);
+  set('pay-person',aliasKey(preferred)===aliasKey(e.person)?e.person:preferred+' (entered as '+e.person+')');
   $('pay-person').className='payment-target-name rp-name';
   $('pay-current-status').innerHTML=receiptStatus(e);
   set('pay-confirmed-by',paid?'Already marked paid • confirmed by '+(e.settledBy||e.actor)+' • '+date(e.settledAt||e.createdAt):'NOT PAID • waiting since '+date(e.createdAt));
