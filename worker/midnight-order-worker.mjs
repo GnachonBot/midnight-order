@@ -232,6 +232,170 @@ function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.
 function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${x.sku.replace(/^(ing|product):/,'')}`).join(' • ').slice(0,1024);}
 async function mo2Existing(env,id){return env.DB.prepare('SELECT id,discord_status FROM mo_events WHERE id=?').bind(id).first();}
 function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:id,alreadyProcessed:true,discordPosted:x.discord_status==='posted'},200,origin);}
+
+// The group's RP planning rules: one Molly batch makes 10 pills and uses
+// 1 Meth bag + 1 Pill Bottle + 1 Coke bag. A Coke brick is budgeted at 10
+// bags (actual 9–12); every tenth bag used consumes one *estimated* brick
+// equivalent. Physical chest brick records are NOT silently changed.
+const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=20,MO_COKE_PLANNING_YIELD=10;
+const MO_SKU_LABELS={
+  'product:meth':'Meth Bags','product:weed':'Weed','product:molly':'Molly Pills',
+  'product:coke':'Counted Coke Bags','ing:brick':'Coke Bricks (chest)',
+  'ing:preservative':'Preservative','ing:bulk_gelatin':'Bulk Gelatin',
+  'ing:caffeine_pills':'Caffeine Pills','ing:baggie':'Baggies',
+  'ing:vacuum_seal':'Vacuum Seals','ing:pill_bottle':'Pill Bottles',
+  'ing:powdered_milk':'Powdered Milk','ing:water':'Water',
+  'ing:plant_nutrition':'Plant Nutrition'
+};
+function moInventoryReadiness(stock,olderUncountedBricks=0){
+  const raw=sku=>Number(stock[sku])||0;
+  const have=sku=>Math.max(0,raw(sku));
+  const bricks=Math.max(0,Math.floor(raw('ing:brick')))+Math.max(0,Math.floor(olderUncountedBricks));
+  const cokeRaw=raw('product:coke');
+  const cokePlan=Math.max(0,MO_COKE_PLANNING_YIELD*bricks+cokeRaw);
+  const cokeMin=Math.max(0,9*bricks+cokeRaw),cokeMax=Math.max(0,12*bricks+cokeRaw);
+  // Negative counted Coke includes all old usage; subtract it exactly ONCE.
+  const estimatedUse=Math.max(0,-cokeRaw);
+  const consumedBrickEquivalents=Math.floor(Math.min(estimatedUse,bricks*10)/10);
+  const partialBrickBags=Math.min(estimatedUse,bricks*10)%10;
+  const batchesFor20=Math.ceil(MO_TARGET_METH_BAGS/12);
+  const methReady=have('product:meth'),methShort=Math.max(0,50-methReady);
+  const batchesForMolly=Math.ceil(methShort/12);
+  const reserveBatches=Math.max(batchesFor20,batchesForMolly);
+  const methRecipe=[
+    {sku:'ing:preservative',perBatch:3},
+    {sku:'ing:bulk_gelatin',perBatch:3},
+    {sku:'ing:caffeine_pills',perBatch:5},
+    {sku:'ing:baggie',perBatch:1},
+    {sku:'ing:vacuum_seal',perBatch:1}
+  ];
+  const craftBatches=Math.min(...methRecipe.map(r=>Math.floor(have(r.sku)/r.perBatch)));
+  const craftableMeth=methReady+craftBatches*12;
+  const neededMollyBatches=MO_TARGET_MOLLY/10;
+  const shortages=[];
+  const add=(key,label,h,need,scope)=>{
+    if(h+0.00001<need)shortages.push({key,label,have:h,need,missing:Number((need-h).toFixed(3)),scope});
+  };
+  add('ing:pill_bottle','Pill Bottles',have('ing:pill_bottle'),neededMollyBatches,'500 Molly');
+  add('estimated:coke','Estimated Coke Bags (10 per brick)',cokePlan,neededMollyBatches,'500 Molly');
+  add('potential:meth','Meth Bags in stock + craftable',craftableMeth,neededMollyBatches,'500 Molly');
+  for(const item of methRecipe){
+    const needed=item.perBatch*reserveBatches;
+    add(item.sku,MO_SKU_LABELS[item.sku],have(item.sku),needed,
+      batchesForMolly>batchesFor20?'Meth ingredients for 500 Molly':'Ingredients for 20 Meth bags');
+  }
+  const possibleMollyPills=10*Math.floor(Math.min(
+    have('ing:pill_bottle'),cokePlan,craftableMeth));
+  return {
+    mollyTargetPills:MO_TARGET_MOLLY,mollyBatchesRequired:neededMollyBatches,
+    methTargetBags:MO_TARGET_METH_BAGS,methBatchesRequired:batchesFor20,
+    methBatchesNeededFor500Molly:batchesForMolly,
+    methIngredientReserveBatches:reserveBatches,
+    availableMethBags:methReady,craftableMethBags:craftableMeth,
+    readyMollyPills:possibleMollyPills,
+    estimatedCokeBagsTen:cokePlan,estimatedCokeBagsMin:cokeMin,
+    estimatedCokeBagsMax:cokeMax,estimatedBricks:bricks,
+    brickEquivalentsUsed:consumedBrickEquivalents,
+    bagsIntoCurrentBrick:partialBrickBags,
+    uncoveredHistoricalCokeBags:Math.max(0,-(cokeRaw+10*bricks)),
+    shortages,readyFor500Molly:possibleMollyPills>=500,
+    readyFor20Meth:craftBatches>=batchesFor20
+  };
+}
+const moOverviewMoney=amount=>mo2Money(Number(amount)||0);
+function moInventoryOverviewEmbed(s,actor){
+  const r=s.readiness,b=s.bank,stock=s.stock,c=s.cokeEstimate;
+  const list=skus=>skus.map(sku=>'• '+(MO_SKU_LABELS[sku]||sku)+': **'+
+    Number(stock[sku]||0).toLocaleString('en-US',{maximumFractionDigits:3})+'**').join('\n');
+  const products=['product:meth','product:weed','product:molly','product:coke'];
+  const ingredients=['ing:preservative','ing:bulk_gelatin','ing:caffeine_pills',
+    'ing:baggie','ing:vacuum_seal','ing:pill_bottle','ing:powdered_milk',
+    'ing:brick','ing:water','ing:plant_nutrition'];
+  const cdesc='• Chest: **'+c.bricksInChest+' bricks** + '+c.olderUncountedBricks+
+    ' older uncounted run bricks\n• Estimated gross: **'+r.estimatedBricks*9+'–'+
+    r.estimatedBricks*12+' bags**\n• After recorded usage: **'+
+    r.estimatedCokeBagsMin+'–'+r.estimatedCokeBagsMax+' bags**\n'+
+    '• **10-bag planning estimate: '+r.estimatedCokeBagsTen+' bags**\n'+
+    '• Approximately **'+r.brickEquivalentsUsed+
+    ' brick-equivalents used** (10 bags each), plus '+r.bagsIntoCurrentBrick+
+    ' bags into the next one.\n• Molly has used '+c.mollyCokeBagsUsed+
+    ' Coke bags (already deducted once).';
+  const finance='• Joint bank recorded: **'+moOverviewMoney(b.balanceCents)+
+    '**\n• Total money in: '+moOverviewMoney(b.inCents)+
+    '\n• Total money out: '+moOverviewMoney(b.outCents)+
+    '\n• Group owes members: **'+moOverviewMoney(b.owedCents)+
+    '**\n• Members owe group: **'+moOverviewMoney(b.receivableCents)+'**';
+  const readiness='• 500 Molly: **'+r.readyMollyPills+
+    ' potentially craftable pills** from the recorded ingredient ledger.\n'+
+    '• Meth reserve: **'+r.craftableMethBags+
+    ' bags possible** including '+r.availableMethBags+
+    ' already in stock.\n'+
+    '• '+(r.shortages.length?('LOW STOCK: '+r.shortages.length+
+      ' ingredient / supply targets below minimum.'):'All tracked ingredient targets met.')+
+    (r.shortages.length?'\n'+r.shortages.map(x=>'  ⚠ '+x.label+': '+
+      x.have+' / '+x.need+' (need '+x.missing+')').join('\n'):'');
+  return baseEmbed('📦 MIDNIGHT ORDER • COMPLETE STOCK & BANK OVERVIEW',0x9260c8,[
+    F('Shared stock • finished products',list(products)),
+    F('Ingredients and chest',list(ingredients)),
+    F('Coke bags • 9–12 actual / 10 planned',cdesc),
+    F('Bank and money owed',finance),
+    F('Production readiness • stock alerts',readiness),
+    F('Requested by',md(actor))
+  ],'Live self-reported RP snapshot. No payments, bank balances or stock counts were changed. '+new Date().toISOString());
+}
+async function moSendDiscordOverview(env,body,origin){
+  const actor=name(body.actor),id=mo2NewId(body.id);
+  const old=await mo2Existing(env,id);
+  if(old)return mo2Duplicate(old,id,origin);
+  const snapshot=await mo2State(env,origin),s=await snapshot.json();
+  const d={id,kind:'stock',actor,action:'discord_overview',quantity:0,
+    amountCents:0,bankDelta:0,status:'na',notes:''};
+  const embed=moInventoryOverviewEmbed(s,actor);
+  const result=await mo2Commit(env,d,[],embed,origin);
+  return result;
+}
+// Low alerts are change-based, not sent again for every consumed item.
+// A persistent checkpoint is created automatically on the existing D1 database.
+async function moCheckInventoryAlerts(env){
+  if(!env.DB||!env.DISCORD_WEBHOOK_URL)return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (id INTEGER PRIMARY KEY CHECK(id=1),signature TEXT NOT NULL DEFAULT '[]',checked_at TEXT,posted_at TEXT)").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO mo_inventory_alert_state(id,signature) VALUES(1,'[]')").run();
+  const stateResponse=await mo2State(env,''),snapshot=await stateResponse.json();
+  const r=snapshot.readiness;
+  const keys=r.shortages.map(x=>x.key).sort(),next=JSON.stringify(keys);
+  const previous=await env.DB.prepare('SELECT signature FROM mo_inventory_alert_state WHERE id=1').first();
+  const oldSignature=previous?.signature||'[]';
+  if(next===oldSignature)return;
+  const prior=JSON.parse(oldSignature);
+  const entering=keys.filter(x=>!prior.includes(x));
+  const recovering=prior.filter(x=>!keys.includes(x));
+  // Atomic claim stops two simultaneous form submissions creating twin alerts.
+  const result=await env.DB.prepare('UPDATE mo_inventory_alert_state SET signature=?,checked_at=? WHERE id=1 AND signature=?')
+    .bind(next,new Date().toISOString(),oldSignature).run();
+  if(result.meta?.changes!==1)return;
+  const lines=[
+    ...(entering.length?['**NEW LOW STOCK / REORDER:**',...r.shortages.filter(x=>entering.includes(x.key))
+      .map(x=>'• '+x.label+': **'+x.have+' / '+x.need+'** (short '+x.missing+
+        ') — '+x.scope)]:[]),
+    ...(recovering.length?['**BACK ABOVE TARGET:**',...recovering.map(x=>'• '+(MO_SKU_LABELS[x]||x))]:[])
+  ];
+  const embed=baseEmbed(entering.length?'⚠️ MIDNIGHT ORDER • INGREDIENTS RUNNING LOW':
+    '✅ MIDNIGHT ORDER • STOCK LEVEL RECOVERED',entering.length?0xe0a95d:0x4ba877,[
+      F('Ready for 500 Molly',r.readyFor500Molly?'YES':'NO',true),
+      F('Ready to make 20 Meth bags',r.readyFor20Meth?'YES':'NO',true),
+      F('Coke planning bags • 10/brick',String(r.estimatedCokeBagsTen),true)
+    ],(lines.join('\n')||'Ingredient thresholds changed').slice(0,3700)+
+      '\n\nTargets: 50 Molly batches, plus ingredients for two Meth batches (24 bags). 10 Coke bags per brick is an estimate, not a physical count.');
+  let sent=false;
+  try{sent=await postDiscord(env,embed);}
+  finally{
+    if(sent)await env.DB.prepare('UPDATE mo_inventory_alert_state SET posted_at=? WHERE id=1 AND signature=?')
+      .bind(new Date().toISOString(),next).run();
+    else await env.DB.prepare('UPDATE mo_inventory_alert_state SET signature=? WHERE id=1 AND signature=?')
+      .bind(oldSignature,next).run();
+  }
+}
+
 async function mo2Commit(env,d,moves,embed,origin){
   const old=await mo2Existing(env,d.id);if(old)return mo2Duplicate(old,d.id,origin);
   const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product||'',d.actor,d.action||'',d.quantity||0,d.amountCents||0,d.bankDelta||0,d.status||'na',d.relatedId||null,JSON.stringify(d));
