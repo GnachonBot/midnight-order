@@ -3,11 +3,11 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',activity:'Report history',names:'Member names & nicknames'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
-const S={name:old.name||'',refs:old.refs||{},view:'dashboard',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,memberAliases:[],cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
+const S={name:old.name||'',refs:old.refs||{},view:'dashboard',auditPage:0,auditData:null,auditActual:'',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,memberAliases:[],cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
 const worker=String(CFG.workerUrl||'').replace(/\/+$/g,'').trim();
 let earningsTimer=null,earningsIndex=0;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -67,7 +67,7 @@ function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({pai
 function jobName(e){if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
@@ -423,6 +423,105 @@ function bankStatus(e){
   }
   if(isPaymentReceipt(e))return receiptStatus(e);
   return '<span class="money-pill money-manual">MANUAL BANK ENTRY</span>';
+}
+
+function auditMoneyType(e){
+  if(e.kind==='payment')return 'Payment confirmation / correction';
+  if(e.kind==='molly_buy'&&e.action==='sale')return 'Molly sale';
+  if(e.kind==='production')return 'Crew wage payout';
+  if(e.kind==='supplies')return 'Supply reimbursement';
+  if(e.kind==='withdrawal'&&e.action==='sell')return (e.product||'Other')+' sale';
+  if(e.kind==='bank')return 'Manual bank '+(e.action||'');
+  return (e.kind||'Record')+' '+(e.action||'');
+}
+function moneyAuditPage(){
+  APP.innerHTML=page('Money audit','Check every settled receipt, manual adjustment and bank movement against the ledger.','TREASURY / READ-ONLY AUDIT')+offline()+`
+<section class="card card-pad"><h2 class="panel-title">CHECK THE MISSING $5,000</h2>
+<p class="panel-desc">This audit does <strong>not</strong> change any payment, stock or bank record. Enter the amount you can see in the actual GTA bank and compare it with the website. A PAID receipt is still self-reported: the site cannot confirm money physically moved in-game.</p>
+<div class="form-grid">${field('audit-real-bank','Current actual in-game bank balance ($)',S.auditActual,'number','step="0.01" min="0" placeholder="Type the in-game balance"')}</div>
+<div id="audit-variance" class="audit-variance">Enter the actual bank amount to see the difference.</div>
+</section>
+<section class="card card-pad" id="audit-results" style="margin-top:18px"><div class="loading"><div class="loading-ring"></div>Checking every ledger receipt and bank movement…</div></section>`;
+  $('audit-real-bank').addEventListener('input',()=>{S.auditActual=$('audit-real-bank').value;updateMoneyAuditVariance();});
+  if(!S.connected){$('audit-results').innerHTML=note('Cloudflare update needed.','Deploy the latest Worker and ensure the connection status is online before checking the money records.','warning');return;}
+  const pageNum=S.auditPage||0;
+  void api('money-audit?page='+pageNum).then(data=>{
+    if(S.view!=='audit'||S.auditPage!==pageNum)return;
+    S.auditData=data;
+    drawMoneyAudit(data);
+  }).catch(error=>{
+    if(S.view==='audit')$('audit-results').innerHTML=note('Money audit unavailable.',esc(error.message)+'. Deploy the latest Worker to enable the read-only audit.','warning');
+  });
+}
+function updateMoneyAuditVariance(){
+  const field=$('audit-real-bank'),out=$('audit-variance'),d=S.auditData;
+  if(!field||!out)return;
+  const raw=field.value.trim();
+  if(!raw){out.textContent='Enter the actual bank amount to see the difference.';return;}
+  const actual=Number(raw);
+  if(!Number.isFinite(actual)||actual<0||Math.abs(actual*100-Math.round(actual*100))>.0001){out.textContent='Enter a valid bank balance in dollars and cents.';return;}
+  if(!d){out.textContent='Checking the website bank first…';return;}
+  const difference=Math.round(actual*100)-d.summary.bankBalanceCents;
+  out.innerHTML=difference===0?
+    '<strong class="positive">Bank balances match.</strong> Recorded website bank: '+cash(d.summary.bankBalanceCents):
+    '<strong class="negative">'+cash(Math.abs(difference))+' '+(difference<0?'LESS in GTA than on the website':'MORE in GTA than on the website')+'.</strong> Check the movement history below; this difference alone cannot identify which receipt is wrong.';
+}
+function drawMoneyAudit(data){
+  const s=data.summary,anomalies=data.mismatches||[],unpaid=data.outstanding||[],moves=data.movements||[];
+  const intact=s.differenceCents===0&&s.receiptMismatchCount===0;
+  const nonzero=s.unpaidIncomeCents||s.unpaidExpenseCents;
+  const summaryTable=`<div class="audit-totals">
+<div class="kpi"><div class="kpi-top"><span>RECORDED BANK BALANCE</span></div><strong>${cash(s.bankBalanceCents)}</strong><small>Actual event movements summed</small></div>
+<div class="kpi"><div class="kpi-top"><span>INDEPENDENTLY EXPECTED</span></div><strong>${cash(s.expectedBalanceCents)}</strong><small>Paid receipts + manual bank adjustments</small></div>
+<div class="kpi"><div class="kpi-top"><span>MONEY RECEIVED</span></div><strong>${cash(s.totalMoneyInCents)}</strong><small>All positive recorded bank movements</small></div>
+<div class="kpi"><div class="kpi-top"><span>MONEY SENT</span></div><strong>${cash(s.totalMoneyOutCents)}</strong><small>All negative recorded bank movements</small></div>
+</div>`;
+  const fmtRow=(a,b)=>`<div class="summary-line"><span>${a}</span><strong>${cash(b)}</strong></div>`;
+  const noRecord=esc('There are no records in this section.');
+  $('audit-results').innerHTML=`
+<div class="history-tools"><h2 class="panel-title">FULL LEDGER MONEY CHECK</h2>
+<button type="button" class="button button-quiet" id="audit-copy">Copy audit snapshot</button></div>
+<div class="notice ${intact?'':'warning'}"><strong>${intact?'Recorded receipt arithmetic matches.':'RECORDING MISMATCH FOUND.'}</strong>
+${intact?'The combined bank movements reconcile with the marked paid receipts and manual bank adjustments. This does NOT prove the in-game money has actually arrived.':'A receipt or bank movement does not match its payment status. See the mismatches below before changing any money records.'}</div>
+${summaryTable}
+<div class="grid-two audit-details" style="margin-top:18px">
+<section class="card card-pad"><h3 class="panel-title">MONEY IN / MONEY STILL OWED</h3>
+${fmtRow('Paid Molly sales received',s.mollyReceivedCents)}
+${fmtRow('Paid other product sales',s.otherSalesReceivedCents)}
+${fmtRow('Unpaid sales / members owe us',s.unpaidIncomeCents)}
+<p class="panel-desc">Unpaid member receipts: ${fmt(s.unpaidIncomeCount)}. Molly sales are only credited to the bank once they are marked PAID.</p></section>
+<section class="card card-pad"><h3 class="panel-title">MONEY OUT / MANUAL ADJUSTMENTS</h3>
+${fmtRow('Crew wages actually paid',s.wagesPaidCents)}
+${fmtRow('Supplies actually reimbursed',s.suppliesPaidCents)}
+${fmtRow('Unpaid wages / supplies owed',s.unpaidExpenseCents)}
+${fmtRow('Manual deposits, withdrawals and bank resets (net)',s.manualBankNetCents)}
+<p class="panel-desc">Bank balance resets: <strong>${fmt(s.manualBankResetCount)}</strong>. Each reset can move the displayed balance and should be checked against the real bank.</p></section></div>
+${s.legacyPaidSalesCount?`<div class="notice warning" style="margin-top:16px"><strong>OLDER SALES TO REVIEW:</strong> ${fmt(s.legacyPaidSalesCount)} legacy sales totaling ${cash(s.legacyPaidSalesValueCents)} are stored in the old reports table, outside the newer joint bank ledger. This value might already be included in a manual opening balance; do NOT add it again without checking.</div>`:''}
+<div class="notice" style="margin-top:16px"><strong>Check receipt status:</strong> ${fmt(s.unpaidIncomeCount)} money-in receipts marked NOT PAID/PENDING (${cash(s.unpaidIncomeCents)}) and ${fmt(s.unpaidExpenseCount)} money-out receipts still owed (${cash(s.unpaidExpenseCents)}). ${nonzero?'These are listed below.':'There are no outstanding receipts in the current main ledger.'}</div>
+<section class="audit-subsection"><h3 class="panel-title">UNPAID / PENDING RECEIPTS</h3>
+<div class="history-table-wrap"><table class="history-table"><thead><tr><th>PERSON</th><th>TYPE</th><th>STATUS</th><th>AMOUNT</th><th>REFERENCE</th></tr></thead><tbody>
+${unpaid.length?unpaid.map(e=>`<tr><td>${rpName(e.person)}</td><td>${esc(e.direction==='in'?'Owes group':'Group owes member')}</td><td>${esc(e.paymentStatus)}</td><td>${cash(e.amountCents)}</td><td class="mono">${esc(e.id)}</td></tr>`).join(''):`<tr><td colspan="5" class="empty">No unpaid receipts recorded.</td></tr>`}
+</tbody></table></div>${unpaid.length>=250?'<p class="panel-desc">Showing the newest 250 unpaid receipts. Totals above cover all recorded receipts.</p>':''}</section>
+${anomalies.length?`<section class="audit-subsection"><h3 class="panel-title">PAYMENTS WITH INCORRECT BANK MOVEMENTS</h3>
+<div class="history-table-wrap"><table class="history-table"><thead><tr><th>REFERENCE</th><th>STATUS</th><th>EXPECTED BANK CHANGE</th><th>ACTUAL BANK CHANGE</th></tr></thead><tbody>
+${anomalies.map(e=>`<tr><td class="mono">${esc(e.id)}</td><td>${esc(e.paymentStatus)}</td><td>${signed(e.expectedMovedCents)}</td><td class="negative">${signed(e.actualMovedCents)}</td></tr>`).join('')}</tbody></table></div></section>`:''}
+<section class="audit-subsection"><div class="history-tools"><h3 class="panel-title">EVERY BANK MOVEMENT • PAGE ${fmt(data.page+1)}</h3><div class="form-actions">
+<button type="button" class="button button-quiet" id="audit-newer" ${data.page===0?'disabled':''}>← Newer</button>
+<button type="button" class="button button-quiet" id="audit-older" ${moves.length<data.pageSize?'disabled':''}>Older →</button></div></div>
+<p class="panel-desc">This list shows all deposits, payouts, reversals and exact-bank adjustments, 150 per page. The balance after each entry includes every earlier record, not just this page.</p>
+<div class="history-table-wrap"><table class="history-table"><thead><tr><th>WHEN / REFERENCE</th><th>ACTIVITY</th><th>WHO</th><th>BANK CHANGE</th><th>BALANCE AFTER</th></tr></thead><tbody>
+${moves.length?moves.map(e=>`<tr><td><small>${esc(date(e.createdAt))}</small><div class="mono">${esc(e.id)}</div>${e.relatedId?`<small>Related: ${esc(e.relatedId)}</small>`:''}</td>
+<td>${esc(auditMoneyType(e))}${e.reason?`<small>${esc(e.reason)}</small>`:''}</td><td>${rpName(e.person)}</td><td class="${e.deltaCents>=0?'positive':'negative'}">${signed(e.deltaCents)}</td><td>${cash(e.balanceAfterCents)}</td></tr>`).join(''):`<tr><td colspan="5" class="empty">${noRecord}</td></tr>`}
+</tbody></table></div></section>
+<p class="panel-desc">Only ledger records are checked. Compare the actual game bank balance, Discord payment messages and member receipts before deciding the cause of a missing amount. No bank or payment edits are made here.</p>`;
+  $('audit-copy').addEventListener('click',async()=>{
+    const snapshot={checkedAt:new Date().toISOString(),readOnly:true,summary:s,unpaidReceipts:unpaid,mismatches:anomalies,moneyMovementsThisPage:moves};
+    try{await navigator.clipboard.writeText(JSON.stringify(snapshot,null,2));notify('Money audit copied. Paste it here for review.','success');}
+    catch{notify('Could not copy automatically; take screenshots of the audit page instead.','error');}
+  });
+  $('audit-newer').addEventListener('click',()=>{if(S.auditPage>0){S.auditPage--;moneyAuditPage();}});
+  $('audit-older').addEventListener('click',()=>{if(moves.length===data.pageSize){S.auditPage++;moneyAuditPage();}});
+  updateMoneyAuditVariance();
 }
 function bankRows(){return (S.remote.events||[]).filter(e=>e.bankDeltaCents!==0||(e.kind==='bank'&&e.action==='set'));}
 function dCollectPage(){const last=S.remote.dCollection;const due=last?new Date(last.dueAt):null;const overdue=!!last&&!last.remindedAt&&due.getTime()<=Date.now();const reminder=last?.remindedAt?'Five-hour reminder sent':overdue?'D is due NOW':last?'Waiting for five-hour reminder':'No collection recorded yet';
