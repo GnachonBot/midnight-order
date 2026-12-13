@@ -73,16 +73,18 @@ function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsT
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
 
 function memberNamesPage(){
-  const aliases=S.remote.memberAliases||[];
+  const ready=Array.isArray(S.remote.memberAliases);
+  const aliases=ready?S.remote.memberAliases:[];
   APP.innerHTML=page('Member names & nicknames','Link different RP names to one preferred name on earnings and payment displays.','MEMBERS / NAME LINKS')+offline()+`
 <section class="card card-pad">
 <h2 class="panel-title">LINK A NICKNAME TO A MEMBER</h2>
 <p class="panel-desc">People can keep typing either version on reports. Linking names combines their earnings under the preferred name, but <strong>never rewrites past receipts, stock or bank transactions</strong>.</p>
+${ready?'':note('Cloudflare update needed.','Deploy the latest Worker code to load the shared nickname links and enable edits. The previous Worker will not support this page.','warning')}
 <div class="form-grid">
 ${field('alias-nickname','Nickname or older RP name','Frost','text','maxlength="50"')}
 ${field('alias-canonical','Preferred full RP name','Roman Frost','text','maxlength="50"')}
 </div>
-<div class="submit-area" style="margin-top:16px"><button type="button" id="alias-save" class="button">✓ Link these names together</button></div>
+<div class="submit-area" style="margin-top:16px"><button type="button" id="alias-save" class="button" ${ready?'':'disabled'}>✓ Link these names together</button></div>
 ${note('Shared names, audit trail.','Changes are shared across the website and posted to Discord. The original typed name stays visible beside the preferred name on payment records. There is no login, so only trusted members should manage these links.')}
 </section>
 <section class="card card-pad" style="margin-top:18px">
@@ -94,6 +96,7 @@ ${aliases.length?aliases.map(x=>`<div class="member-alias-row"><div><strong>${es
   $('alias-save').addEventListener('click',submitMemberAlias);
 }
 async function submitMemberAlias(){
+  if(!Array.isArray(S.remote.memberAliases)){notify('Deploy the latest Cloudflare Worker first.','error');return;}
   const alias=$('alias-nickname').value.trim().replace(/\s+/g,' ');
   const canonical=$('alias-canonical').value.trim().replace(/\s+/g,' ');
   if(alias.length<2||canonical.length<2||aliasKey(alias)===aliasKey(canonical)){
