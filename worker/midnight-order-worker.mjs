@@ -384,11 +384,20 @@ async function moLoadAlertReadiness(env){
 // A persistent checkpoint is created automatically on the existing D1 database.
 async function moCheckInventoryAlerts(env){
   if(!env.DB||!env.DISCORD_WEBHOOK_URL)return;
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (id INTEGER PRIMARY KEY CHECK(id=1),signature TEXT NOT NULL DEFAULT '[]',checked_at TEXT,posted_at TEXT)").run();
-  await env.DB.prepare("INSERT OR IGNORE INTO mo_inventory_alert_state(id,signature) VALUES(1,'[]')").run();
+  // The checkpoint already exists after setup. Avoid a CREATE and an INSERT
+  // on every scheduled invocation; initialize it only for older databases.
+  let previous;
+  try{previous=await env.DB.prepare('SELECT signature FROM mo_inventory_alert_state WHERE id=1').first();}
+  catch(error){
+    if(!/no such table/i.test(String(error)))throw error;
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (id INTEGER PRIMARY KEY CHECK(id=1),signature TEXT NOT NULL DEFAULT '[]',checked_at TEXT,posted_at TEXT)").run();
+  }
+  if(!previous){
+    await env.DB.prepare("INSERT OR IGNORE INTO mo_inventory_alert_state(id,signature) VALUES(1,'[]')").run();
+    previous=await env.DB.prepare('SELECT signature FROM mo_inventory_alert_state WHERE id=1').first();
+  }
   const r=await moLoadAlertReadiness(env);
   const keys=r.shortages.map(x=>x.key).sort(),next=JSON.stringify(keys);
-  const previous=await env.DB.prepare('SELECT signature FROM mo_inventory_alert_state WHERE id=1').first();
   const oldSignature=previous?.signature||'[]';
   if(next===oldSignature)return;
   const prior=JSON.parse(oldSignature);
