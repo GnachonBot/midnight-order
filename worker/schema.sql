@@ -64,3 +64,13 @@ CREATE TABLE IF NOT EXISTS mo_d_collections (
   discord_status TEXT NOT NULL DEFAULT 'pending'
 );
 CREATE INDEX IF NOT EXISTS idx_mo_d_collections_recent ON mo_d_collections(collected_at DESC, id DESC);
+
+-- Inventory alert checkpoint: prevents duplicate Discord warnings for the same low items.
+-- Also created automatically by the Worker when first checking alerts, so old D1
+-- databases do NOT need to be reset or manually migrated.
+CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  signature TEXT NOT NULL DEFAULT '[]',
+  checked_at TEXT,
+  posted_at TEXT
+);
