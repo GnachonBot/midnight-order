@@ -477,6 +477,71 @@ async function mo2Stock(env,body,origin){
   const d={id:mo2NewId(body.id),kind:'stock',actor:name(body.actor),product:sku.startsWith('product:')?sku.slice(8):'',sku,quantity:delta,delta,amountCents:0,bankDelta:0,status:'na',reason:mo2Text(body.reason,180,'Reason',true),notes:mo2Text(body.notes,400,'Notes')};
   return mo2Commit(env,d,[{sku,delta}],mo2Receipt('STOCK CORRECTION',d,'No bank movement',mo2StockDescription([{sku,delta}]),`**Reason:** ${md(d.reason)}`),origin);
 }
+
+/* Set a physically counted exact stock quantity using a conditional ledger delta.
+   This keeps every prior receipt and prevents a stale browser from overwriting
+   stock changed by another person since the last refresh. */
+async function mo2SetExactStock(env,body,origin){
+  const sku=mo2Sku(body.sku),actor=name(body.actor);
+  const exact=mo2Count(body.exactQuantity,'Exact stock quantity',true);
+  const expected=body.expectedQuantity;
+  assert(typeof expected==='number'&&Number.isFinite(expected)&&Math.abs(expected)<=1000000&&
+    Math.abs(expected*1000-Math.round(expected*1000))<.00001,
+    'Refresh stock before setting an exact quantity',409);
+  if(sku.startsWith('product:')||sku==='ing:brick')
+    assert(Number.isInteger(exact),'Finished products and chest bricks must be whole numbers');
+  const reason=mo2Text(body.reason,180,'Reason for stock count',true);
+  const notes=mo2Text(body.notes,400,'Notes');
+  const product=sku.startsWith('product:')?sku.slice(8):null;
+  const currentSql=`COALESCE((SELECT SUM(delta) FROM mo_stock_moves WHERE sku=?),0)
+    +COALESCE((SELECT SUM(movement) FROM reports
+      WHERE product=? AND type IN ('production','withdrawal')),0)`;
+  const currentRow=await env.DB.prepare('SELECT '+currentSql+' AS quantity').bind(sku,product).first();
+  const current=Number((Number(currentRow?.quantity)||0).toFixed(3));
+  assert(current===expected,'Stock changed since this page was loaded. Refresh to see the new amount before trying again.',409);
+  const delta=Number((exact-current).toFixed(3));
+  assert(Math.abs(delta)<=1000000,'Stock correction is too large');
+  if(delta===0)return json({ok:true,recorded:false,unchanged:true,sku,exactQuantity:exact,
+    previousQuantity:current,stockDelta:0,discordPosted:false},200,origin);
+  const d={id:mo2NewId(body.id),kind:'stock',product:product||'',actor,action:'set_exact',
+    sku,quantity:delta,delta,previousQuantity:current,exactQuantity:exact,
+    amountCents:0,bankDelta:0,status:'na',reason,notes};
+  const old=await mo2Existing(env,d.id);
+  if(old)return mo2Duplicate(old,d.id,origin);
+  const insertSql=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ROUND(('+currentSql+')*1000)=?');
+  const insert=env.DB.prepare(insertSql).bind(
+    d.id,d.kind,d.product,d.actor,d.action,d.quantity,0,0,d.status,null,
+    JSON.stringify(d),sku,product,Math.round(expected*1000));
+  const move=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+    SELECT ?,?,? WHERE EXISTS
+      (SELECT 1 FROM mo_events WHERE id=? AND kind='stock' AND action='set_exact')`)
+    .bind(d.id,sku,delta,d.id);
+  let results;
+  try{results=await env.DB.batch([insert,move]);}
+  catch(error){const duplicate=await mo2Existing(env,d.id);
+    if(duplicate)return mo2Duplicate(duplicate,d.id,origin);
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,
+    'Stock changed while saving. Refresh and review the amount before trying again.',409);
+  const details='**SKU:** '+md(sku)+
+    '\\n**Previous recorded quantity:** '+current+
+    '\\n**Exact physical quantity:** '+exact+
+    '\\n**Adjustment:** '+(delta>0?'+':'')+delta+
+    '\\n**Reason:** '+md(reason)+
+    '\\nExisting receipts and production history remain intact.'+
+    (sku==='ing:brick'?'\\nChest brick count affects the 9–12 bag estimate; no new Coke Run wage is added.':'')+
+    (sku==='product:coke'?'\\nThis is COUNTED Coke bags only; bricks in the chest remain estimated separately.':'');
+  const embed=mo2Receipt('STOCK • EXACT PHYSICAL COUNT',d,'No bank movement',
+    mo2StockDescription([{sku,delta}]),details);
+  const sent=await postDiscord(env,embed);
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?')
+    .bind(sent?'posted':'failed',d.id).run();
+  return json({ok:true,recorded:true,reportId:d.id,sku,previousQuantity:current,
+    exactQuantity:exact,stockDelta:delta,bankDeltaCents:0,discordPosted:sent},200,origin);
+}
+
 function mo2BankSign(k){return k==='withdrawal'?1:-1;}
 async function mo2Payment(env,body,origin){
   const d={id:ref(body.id,'PC'),kind:'payment',actor:name(body.actor),relatedId:ref(body.reportId),status:body.paymentStatus,notes:mo2Text(body.notes,400,'Notes')};
@@ -929,7 +994,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -948,6 +1013,7 @@ export default {
       if(path==="/api/v2/payment")return await mo2Payment(env,body,origin);
       if(path==="/api/v2/bank")return await mo2Bank(env,body,origin);
       if(path==="/api/v2/stock")return await mo2Stock(env,body,origin);
+      if(path==="/api/v2/stock-set")return await mo2SetExactStock(env,body,origin);
       if(path==="/api/v2/d-collect")return await mo3CollectD(env,body,origin);
       if(path==="/api/v2/delete")return await mo4DeleteReport(env,body,origin);
       if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
