@@ -370,9 +370,9 @@ async function mo2MollyBuy(env,body,origin){
   const quantity=integer(body.quantity,'Molly pill quantity'),status=mo2Status(body.paymentStatus);
   const total=quantity*MO2_MOLLY_BUY_CENTS;
   assert(total<=MO2_MAX_COST,'Molly sale value too large');
-  const d={id:mo2NewId(body.id),kind:'molly_buy',actor:name(body.actor),product:'molly',action:'sale',quantity,unitCents:MO2_MOLLY_BUY_CENTS,amountCents:total,bankDelta:status==='paid'?total:0,status,source:mo2Text(body.source,80,'Member buying Molly',true),notes:mo2Text(body.notes,400,'Notes')};
+  const d={id:mo2NewId(body.id),kind:'molly_buy',actor:name(body.actor),product:'molly',action:'sale',quantity,unitCents:MO2_MOLLY_BUY_CENTS,amountCents:total,bankDelta:status==='paid'?total:0,status,source:mo2Text(body.source,80,'Member buying Molly',true),seller:mo2Text(body.seller||body.actor,80,'Member who made the sale',true),notes:mo2Text(body.notes,400,'Notes')};
   const moves=[{sku:'product:molly',delta:-quantity}];
-  const desc=`**${quantity} Molly pills × $100 = ${mo2Money(total)}**\nSold FROM shared group stock to a member.\n${d.source?'**Member buying:** '+md(d.source):''}\n${status==='paid'?'**Payment received and added to the joint bank.**':'**Payment still owed to the group.**'}`;
+  const desc=`**${quantity} Molly pills × $100 = ${mo2Money(total)}**\nSold FROM shared group stock to a member.\n**Sale recorded for:** ${md(d.seller)}\n${d.source?'**Member buying:** '+md(d.source):''}\n${status==='paid'?'**Payment received and added to the joint bank.**':'**Payment still owed to the group.**'}`;
   return mo2Commit(env,d,moves,mo2Receipt('MOLLY SOLD TO MEMBER • $100 EACH',d,status.toUpperCase()+' '+(d.bankDelta?mo2Signed(d.bankDelta):'• money owed TO group'),mo2StockDescription(moves),desc),origin);
 }
 async function mo2Withdrawal(env,body,origin){
@@ -628,23 +628,47 @@ async function mo2State(env,origin){
       return {id:row.id,actor:row.actor,bricksHandedIn:d.bricksHandedIn,minBags:d.estimatedBagsMin,maxBags:d.estimatedBagsMax,createdAt:row.created_at};
     })
   };
-  // Crew earnings are wages for completed production/Coke Run reports only.
-  // Reimbursements and sales are not earnings. Group on the payee, not the reporter.
-  // Aggregate over ALL active reports, rather than the limited activity history.
-  const earningsRows=await env.DB.prepare(`SELECT
-      COALESCE(NULLIF(TRIM(json_extract(details_json,'$.payee')),''),actor) AS person,
-      COUNT(*) AS jobs,
-      COALESCE(SUM(amount_cents),0) AS earned,
-      COALESCE(SUM(CASE WHEN payment_status='paid' THEN amount_cents ELSE 0 END),0) AS paid,
-      COALESCE(SUM(CASE WHEN payment_status IN ('pending','unpaid') THEN amount_cents ELSE 0 END),0) AS owed
-    FROM mo_events
-    WHERE kind='production' AND amount_cents>0
-    GROUP BY LOWER(COALESCE(NULLIF(TRIM(json_extract(details_json,'$.payee')),''),actor))
-    ORDER BY earned DESC, person COLLATE NOCASE`).all();
+  // Earnings spotlight: wages plus Molly sales generated for the group.
+  // Wages are assigned to their payee, sales to the seller (old reports use actor).
+  // Buyers are NEVER counted as earning the money they spent.
+  // Keep incoming sale receipts separate from outgoing crew wage payments.
+  // Aggregate across the full active ledger, not just recent report history.
+  const earningsRows=await env.DB.prepare(`WITH earned_events AS (
+    SELECT COALESCE(NULLIF(TRIM(json_extract(details_json,'$.payee')),''),actor) AS person,
+      amount_cents AS wages, 0 AS sales, 1 AS jobs, 0 AS sales_count,
+      CASE WHEN payment_status='paid' THEN amount_cents ELSE 0 END AS wage_paid,
+      CASE WHEN payment_status IN ('pending','unpaid') THEN amount_cents ELSE 0 END AS wage_owed,
+      0 AS sales_received, 0 AS sales_owed
+    FROM mo_events WHERE kind='production' AND amount_cents>0
+    UNION ALL
+    SELECT COALESCE(NULLIF(TRIM(json_extract(details_json,'$.seller')),''),actor) AS person,
+      0 AS wages, amount_cents AS sales, 0 AS jobs, 1 AS sales_count,
+      0 AS wage_paid, 0 AS wage_owed,
+      CASE WHEN payment_status='paid' THEN amount_cents ELSE 0 END AS sales_received,
+      CASE WHEN payment_status IN ('pending','unpaid') THEN amount_cents ELSE 0 END AS sales_owed
+    FROM mo_events WHERE amount_cents>0 AND
+       ((kind='molly_buy' AND action='sale')
+        OR (kind='withdrawal' AND product='molly' AND action='sell'))
+  )
+  SELECT person, SUM(jobs) AS jobs, SUM(sales_count) AS salesCount,
+    COALESCE(SUM(wages+sales),0) AS earned,
+    COALESCE(SUM(wages),0) AS wages,
+    COALESCE(SUM(sales),0) AS sales,
+    COALESCE(SUM(wage_paid),0) AS paid,
+    COALESCE(SUM(wage_owed),0) AS owed,
+    COALESCE(SUM(sales_received),0) AS salesReceived,
+    COALESCE(SUM(sales_owed),0) AS salesOwed
+  FROM earned_events
+  GROUP BY LOWER(person)
+  ORDER BY earned DESC, person COLLATE NOCASE`).all();
   const memberEarnings=(earningsRows.results||[]).map(row=>({
-    person:String(row.person||'Member not recorded'),jobs:Number(row.jobs)||0,
-    earnedCents:Number(row.earned)||0,paidCents:Number(row.paid)||0,
-    owedCents:Number(row.owed)||0
+    person:String(row.person||'Member not recorded'),
+    jobs:Number(row.jobs)||0,salesCount:Number(row.salesCount)||0,
+    earnedCents:Number(row.earned)||0,wagesCents:Number(row.wages)||0,
+    salesCents:Number(row.sales)||0,
+    paidCents:Number(row.paid)||0,owedCents:Number(row.owed)||0,
+    salesReceivedCents:Number(row.salesReceived)||0,
+    salesOwedCents:Number(row.salesOwed)||0
   }));
   const legacy=await env.DB.prepare('SELECT id,type,product,actor,action,quantity,movement,total_cents,payment_status,related_id,created_at FROM reports ORDER BY created_at DESC LIMIT 50').all();
   const dRows=await env.DB.prepare('SELECT id,actor,collected_at,due_at,reminded_at,discord_status FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 50').all();
