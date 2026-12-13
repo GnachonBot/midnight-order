@@ -11,6 +11,46 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Exact stock corrections and smoother inventory editing
+
+The **Stock Inventory** page now supports three clear actions: **Add stock**,
+**Remove stock**, and **Set exact amount counted**. Each inventory row also has
+a **Set exact** shortcut.
+
+For example, if the website says 50 Molly pills but there are really 37,
+select **Molly Pill → Set exact amount counted → 37**. The website creates an
+auditable **-13 Molly** stock movement. It does **not** delete the old production
+or sale receipts, reset earnings, or change the bank. Zero is a valid exact
+count. Products and chest bricks require whole units; ingredients can use up to
+three decimal places.
+
+The browser displays the existing stock, target quantity, and computed adjustment
+**before** confirmation. Every actual correction gets a Discord receipt.
+Chest Coke bricks contribute 9–12 **estimated** Coke bags apiece; correcting the
+number of bricks updates this estimate without creating another Coke Run wage.
+The exact Coke Bag item instead adjusts **counted** bags, not the chest-brick
+estimate. Do not use Set exact to erase historical usage unless you have
+verified the physical count and understand the adjustment.
+
+The new `POST /api/v2/stock-set` endpoint checks that the current
+stock (including stock from the original legacy reports) still matches the
+quantity shown in the browser. If another user changes it first, the server
+returns a conflict so the operator can refresh and review the value.
+A repeated request ID doesn't make a second correction. No schema changes
+are required.
+
+The Stock Inventory page now updates displayed counts in place during automatic
+refreshes, instead of rebuilding the form and clearing quantities or reasons.
+**Set exact amount** is only enabled after the latest Cloudflare Worker reports
+`capabilities.stockExact` in `/api/v2/state`. Add and Remove stock still use
+the existing API. On the Joint Bank page, a separate **Set exact bank amount**
+shortcut now opens the existing audited exact-bank adjustment, with the old and
+new balances and the net difference displayed before saving.
+
+Important: **Bank and stock exact counts are different.** For stock, use the
+inventory's physical unit count; for the bank, use the real RP bank amount.
+Neither operation confirms a payment or automatically transfers in-game money.
+
 ## Read-only Money Audit — tracing missing cash (December 2026)
 
 Use **Treasury & Reports → Money audit / Missing cash** to compare the recorded website balance with what the group actually sees in the GTA RP joint bank. Enter the **current in-game bank balance** (in dollars). The difference is calculated locally; no real bank amount is saved and no payment or stock record is modified.
