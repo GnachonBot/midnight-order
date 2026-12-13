@@ -718,7 +718,10 @@ async function mo2State(env,origin){
     .sort((a,b)=>a.alias.localeCompare(b.alias));
   const canonicalEarnings=new Map();
   for(const row of earningsRows.results||[]){
-    const person=moAliasDisplay(row.person,aliasMap);
+    let person=moAliasDisplay(row.person,aliasMap);
+    // Prefer the chosen full spelling even if an older receipt used lowercase.
+    const officialNames=new Map([...aliasMap.values()].map(v=>[moNameKey(v),v]));
+    person=officialNames.get(moNameKey(person))||person;
     const key=moNameKey(person);
     const prior=canonicalEarnings.get(key)||{person,jobs:0,salesCount:0,earnedCents:0,
       wagesCents:0,salesCents:0,paidCents:0,owedCents:0,salesReceivedCents:0,salesOwedCents:0};
