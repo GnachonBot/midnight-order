@@ -890,3 +890,154 @@ test('Stock correction interface offers Add Remove Set Exact and protects input 
   assert.match(app,/bank-quick-exact/);
   assert.match(app,/function updateBankPreview/);
 });
+
+test('500 Molly and 20 Meth thresholds use the real recipes and 10-bag Coke planning',async()=>{
+  const state=await s(),r=state.readiness;
+  assert.ok(r,'Readiness is returned from state for the website and Discord');
+  assert.equal(r.mollyTargetPills,500);
+  assert.equal(r.mollyBatchesRequired,50);
+  assert.equal(r.methTargetBags,20);
+  assert.equal(r.methBatchesRequired,2); // 2 batches make 24 Meth bags
+  assert.equal(r.estimatedCokeBagsTen,
+    Math.max(0,(state.cokeEstimate.estimatedBrickCount*10)+(state.stock['product:coke']||0)));
+  assert.equal(r.estimatedCokeBagsMin,state.cokeEstimate.estimatedAvailableMin);
+  assert.equal(r.estimatedCokeBagsMax,state.cokeEstimate.estimatedAvailableMax);
+  assert.ok(Array.isArray(r.shortages));
+  assert.equal(state.cokeEstimate.estimatedBagsAtTen,r.estimatedCokeBagsTen);
+  assert.equal(state.capabilities.discordOverview,true);
+  assert.equal(state.capabilities.inventoryAlerts,true);
+});
+test('Low ingredient warnings post to Discord once per shortage category and resume when recovered',async()=>{
+  // Make every threshold healthy first using *stock* corrections only, not wages.
+  const target={
+    'product:meth':50,'ing:pill_bottle':50,'product:coke':50,
+    'ing:preservative':6,'ing:bulk_gelatin':6,'ing:caffeine_pills':10,
+    'ing:baggie':2,'ing:vacuum_seal':2
+  };
+  const ids='RSTAAA RSTAAB RSTAAC RSTAAD RSTAAE RSTAAF RSTAAG RSTAAH'.split(' ');
+  let n=0;
+  for(const [sku,quantity] of Object.entries(target)){
+    const before=await s();
+    const previous=before.stock[sku]||0;
+    const result=await call('/api/v2/stock-set',{
+      id:'MO-20261213-'+ids[n++],actor:'Store Checker',
+      sku,exactQuantity:quantity,expectedQuantity:previous,
+      reason:'Set stock for ingredient alert regression test',notes:''
+    });
+    assert.equal(result.status,200,JSON.stringify(result.body));
+  }
+  let state=await s();
+  assert.equal(state.readiness.readyFor500Molly,true);
+  assert.equal(state.readiness.readyFor20Meth,true);
+  assert.equal(state.readiness.shortages.length,0);
+  const alertCount=()=>posted.filter(x=>/INGREDIENTS RUNNING LOW/.test(x.embeds[0]?.title||'')).length;
+  const earlierAlerts=alertCount();
+  // Pill bottles at exactly 50: one Molly batch makes them 49.
+  let result=await call('/api/v2/production',{
+    id:'MO-20261213-RSTAJA',actor:'Molly Monitor',product:'molly',batches:1,made:10,
+    ingredients:[ingred('product:meth','Meth Bag',1,0),
+      ingred('ing:pill_bottle','Pill Bottle',1,8),ingred('product:coke','Coke Bag',1,0)],
+    notes:'',batchLabel:'Low alert test'
+  });
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  state=await s();
+  assert.ok(state.readiness.shortages.some(x=>x.key==='ing:pill_bottle'));
+  assert.equal(alertCount(),earlierAlerts+1);
+  let latestAlert=posted.filter(x=>/INGREDIENTS RUNNING LOW/.test(x.embeds[0]?.title||'')).at(-1);
+  assert.match(latestAlert.embeds[0].description,/Pill Bottles/);
+  assert.equal(posted.at(-1).embeds[0].title.includes('MOLLY BATCH'),true);
+  result=await call('/api/v2/production',{
+    id:'MO-20261213-RSTAJB',actor:'Molly Monitor',product:'molly',batches:1,made:10,
+    ingredients:[ingred('product:meth','Meth Bag',1,0),
+      ingred('ing:pill_bottle','Pill Bottle',1,8),ingred('product:coke','Coke Bag',1,0)],
+    notes:'',batchLabel:'Repeat no-spam test'
+  });
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(alertCount(),earlierAlerts+1,'No repeated low alert while same category remains low');
+  // Restoring the pill count sends a recovery notification, not another low.
+  state=await s();
+  result=await call('/api/v2/stock-set',{
+    id:'MO-20261213-RSTAJC',actor:'Store Checker',sku:'ing:pill_bottle',
+    exactQuantity:50,expectedQuantity:state.stock['ing:pill_bottle'],
+    reason:'Replenished pill bottles',notes:''
+  });
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(alertCount(),earlierAlerts+1);
+  assert.ok(posted.some(x=>/STOCK LEVEL RECOVERED/.test(x.embeds[0]?.title||'')));
+});
+test('10 Coke bags from bricks consume roughly one brick-equivalent without deducting stock twice',async()=>{
+  let state=await s();
+  const setup=[
+    ['product:coke',0,'APPAAA'],
+    ['ing:brick',2,'APP AAB'.replaceAll(' ','')],
+    ['product:meth',50,'APPAAC'],
+    ['ing:pill_bottle',50,'APPAAD']
+  ];
+  for(const [sku,exactQuantity,suffix] of setup){
+    state=await s();
+    const result=await call('/api/v2/stock-set',{
+      id:'MO-20261213-'+suffix,actor:'Estimator',sku,
+      exactQuantity,expectedQuantity:state.stock[sku]||0,
+      reason:'Estimation regression test stock recount',notes:''
+    });
+    assert.equal(result.status,200,JSON.stringify(result.body));
+  }
+  const before=await s(),starting=before.readiness.estimatedCokeBagsTen;
+  assert.ok(starting>=20,'Two chest bricks represent at least 20 planning bags');
+  assert.equal(before.stock['product:coke'],0);
+  for(let i=0;i<10;i++){
+    const suffix='APB'+String(i).padStart(3,'0');
+    const r=await call('/api/v2/production',{
+      id:'MO-20261213-'+suffix,actor:'Molly Producer',product:'molly',batches:1,made:10,
+      ingredients:[ingred('product:meth','Meth Bag',1,0),
+        ingred('ing:pill_bottle','Pill Bottle',1,8),ingred('product:coke','Coke Bag',1,0)],
+      notes:'',batchLabel:'Estimated Coke ten bags test'
+    });
+    assert.equal(r.status,200,JSON.stringify(r.body));
+  }
+  const after=await s();
+  assert.equal(after.stock['ing:brick'],2,'Physical chest brick ledger is never silently modified');
+  assert.equal(after.stock['product:coke'],-10,'Ten Molly batches use ten Coke bags once');
+  assert.equal(after.readiness.estimatedCokeBagsTen,starting-10);
+  assert.equal(after.readiness.brickEquivalentsUsed,1);
+  assert.equal(after.readiness.bagsIntoCurrentBrick,0);
+  assert.equal(after.cokeEstimate.estimatedBagsAtTen,starting-10);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents+100000);
+});
+test('Send full Discord stock and money overview without modifying any inventory or money',async()=>{
+  const before=await s(),count=posted.length,body={
+    id:'MO-20261213-OVERVA',actor:'Treasurer Crew'
+  };
+  let r=await call('/api/v2/discord-overview',body);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.discordPosted,true);
+  assert.equal(posted.length,count+1);
+  const embed=posted.at(-1).embeds[0];
+  assert.match(embed.title,/COMPLETE STOCK & BANK OVERVIEW/);
+  const fields=embed.fields.map(x=>x.name).join(' ');
+  assert.match(fields,/Shared stock/);
+  assert.match(fields,/Ingredients and chest/);
+  assert.match(fields,/Coke bags/);
+  assert.match(fields,/Bank and money owed/);
+  assert.match(fields,/Production readiness/);
+  assert.match(embed.fields.find(x=>x.name.includes('Coke bags')).value,/10-bag planning estimate/);
+  const after=await s();
+  assert.deepEqual(after.stock,before.stock);
+  assert.deepEqual(after.bank,before.bank);
+  assert.equal(after.readiness.estimatedCokeBagsTen,before.readiness.estimatedCokeBagsTen);
+  r=await call('/api/v2/discord-overview',body);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.alreadyProcessed,true);
+  assert.equal(posted.length,count+1);
+});
+test('Discord alert and overview controls are visible on Overview and Stock Inventory',()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  assert.match(app,/INGREDIENT SAFETY STOCK.*500 MOLLY.*20 METH/);
+  assert.match(app,/data-discord-overview/);
+  assert.match(app,/function sendDiscordOverview/);
+  assert.match(app,/inventoryReadinessMarkup/);
+  assert.match(app,/brickEquivalentsUsed/);
+  assert.match(app,/estimatedCokeBagsTen/);
+  assert.match(app,/product==='molly'.*Estimated Coke is included/);
+});
