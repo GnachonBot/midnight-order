@@ -11,6 +11,25 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Read-only Money Audit — tracing missing cash (December 2026)
+
+Use **Treasury & Reports → Money audit / Missing cash** to compare the recorded website balance with what the group actually sees in the GTA RP joint bank. Enter the **current in-game bank balance** (in dollars). The difference is calculated locally; no real bank amount is saved and no payment or stock record is modified.
+
+The audit uses `GET /api/v2/money-audit?page=N` and reports:
+
+- Full event-bank balance vs an **independently reconstructed balance** from every receipt's current PAID/NOT PAID status, plus manual bank changes.
+- All PAID Molly sales, other sales, paid wages, paid ingredient reimbursements, and manual bank adjustments. Money in and money out are separate. **Total generated** on the earnings spotlight is *not* the joint bank balance: it also includes unpaid sales and production wages.
+- All outstanding member sales and unpaid wages/supplies, not just those visible in the recent report history.
+- **Receipts marked PAID but with an incorrect bank movement**, e.g. an amount marked paid but missing its corresponding credit, or an unexpected extra credit. The endpoint checks each original receipt against its linked confirmation/correction events.
+- Every bank movement, in batches of 150, with the amount and the recorded running balance after it. Manual **Set exact bank balance** records are shown, even if they change $0.
+- Legacy paid sales from the original `reports` table, which are **not automatically added to the new bank ledger**; some may already be represented by an opening-bank adjustment, so don't add them again without verifying.
+
+Use **Copy audit snapshot** on this page to share the summary, outstanding receipts, mismatches, and current 150-movement page for investigation. The export includes RP names and payment references; share only with trusted members. A balanced website ledger still **cannot prove an in-game transfer happened**: the records are self-reported. Compare the actual bank balance, actual game transfers, and Discord receipts for a real cash reconciliation.
+
+A $5,000 discrepancy could be an unmarked 50-pill Molly sale at $100 per pill, an incorrect manual balance reset, a group of smaller missing receipts, or an unrecorded in-game movement. Do not reset the bank or relabel payments based on the difference alone.
+
+This is a read-only feature and requires the latest Cloudflare Worker (no D1 schema migrations, bank resets, or record deletions).
+
 ## Linking RP nicknames without duplicating member earnings
 
 Some crew use a short name on one report and a full name on another. By default, the
