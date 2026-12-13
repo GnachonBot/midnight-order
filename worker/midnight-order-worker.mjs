@@ -526,13 +526,13 @@ async function mo2SetExactStock(env,body,origin){
   assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,
     'Stock changed while saving. Refresh and review the amount before trying again.',409);
   const details='**SKU:** '+md(sku)+
-    '\\n**Previous recorded quantity:** '+current+
-    '\\n**Exact physical quantity:** '+exact+
-    '\\n**Adjustment:** '+(delta>0?'+':'')+delta+
-    '\\n**Reason:** '+md(reason)+
-    '\\nExisting receipts and production history remain intact.'+
-    (sku==='ing:brick'?'\\nChest brick count affects the 9–12 bag estimate; no new Coke Run wage is added.':'')+
-    (sku==='product:coke'?'\\nThis is COUNTED Coke bags only; bricks in the chest remain estimated separately.':'');
+    '\n**Previous recorded quantity:** '+current+
+    '\n**Exact physical quantity:** '+exact+
+    '\n**Adjustment:** '+(delta>0?'+':'')+delta+
+    '\n**Reason:** '+md(reason)+
+    '\nExisting receipts and production history remain intact.'+
+    (sku==='ing:brick'?'\nChest brick count affects the 9–12 bag estimate; no new Coke Run wage is added.':'')+
+    (sku==='product:coke'?'\nThis is COUNTED Coke bags only; bricks in the chest remain estimated separately.':'');
   const embed=mo2Receipt('STOCK • EXACT PHYSICAL COUNT',d,'No bank movement',
     mo2StockDescription([{sku,delta}]),details);
   const sent=await postDiscord(env,embed);
