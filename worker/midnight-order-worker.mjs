@@ -261,7 +261,9 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
   const batchesFor20=Math.ceil(MO_TARGET_METH_BAGS/12);
   const methReady=have('product:meth'),methShort=Math.max(0,50-methReady);
   const batchesForMolly=Math.ceil(methShort/12);
-  const reserveBatches=Math.max(batchesFor20,batchesForMolly);
+  // Keep enough Meth ingredients for the 500-Molly shortfall AND a separate
+  // 20-bag Meth production reserve (two batches yielding 24 bags).
+  const reserveBatches=batchesFor20+batchesForMolly;
   const methRecipe=[
     {sku:'ing:preservative',perBatch:3},
     {sku:'ing:bulk_gelatin',perBatch:3},
@@ -282,7 +284,7 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
   for(const item of methRecipe){
     const needed=item.perBatch*reserveBatches;
     add(item.sku,MO_SKU_LABELS[item.sku],have(item.sku),needed,
-      batchesForMolly>batchesFor20?'Meth ingredients for 500 Molly':'Ingredients for 20 Meth bags');
+      batchesForMolly>0?'500 Molly + 20 Meth reserve':'Ingredients for 20 Meth bags');
   }
   const possibleMollyPills=10*Math.floor(Math.min(
     have('ing:pill_bottle'),cokePlan,craftableMeth));
@@ -298,7 +300,8 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
     brickEquivalentsUsed:consumedBrickEquivalents,
     bagsIntoCurrentBrick:partialBrickBags,
     uncoveredHistoricalCokeBags:Math.max(0,-(cokeRaw+10*bricks)),
-    shortages,readyFor500Molly:possibleMollyPills>=500,
+    shortages,bothTargetsReady:shortages.length===0,
+    readyFor500Molly:possibleMollyPills>=500,
     readyFor20Meth:craftBatches>=batchesFor20
   };
 }
