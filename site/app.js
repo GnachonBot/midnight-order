@@ -435,6 +435,7 @@ function auditMoneyType(e){
   return (e.kind||'Record')+' '+(e.action||'');
 }
 function moneyAuditPage(){
+  S.auditData=null;
   APP.innerHTML=page('Money audit','Check every settled receipt, manual adjustment and bank movement against the ledger.','TREASURY / READ-ONLY AUDIT')+offline()+`
 <section class="card card-pad"><h2 class="panel-title">CHECK THE MISSING $5,000</h2>
 <p class="panel-desc">This audit does <strong>not</strong> change any payment, stock or bank record. Enter the amount you can see in the actual GTA bank and compare it with the website. A PAID receipt is still self-reported: the site cannot confirm money physically moved in-game.</p>
