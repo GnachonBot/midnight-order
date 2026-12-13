@@ -778,3 +778,115 @@ test('Money audit UI exposes actual bank comparison and copy snapshot without ed
   assert.match(app,/PAYMENTS WITH INCORRECT BANK MOVEMENTS/);
   assert.match(app,/FULL LEDGER MONEY CHECK/);
 });
+
+test('Set Exact Stock adjusts Molly to the chosen physical count, without changing bank or past receipts',async()=>{
+  const before=await s(),original=before.stock['product:molly']||0;
+  const exact=Math.max(0,original)+37;
+  const payload={id:'MO-20261213-EXCTAA',actor:'Count RP',sku:'product:molly',
+    exactQuantity:exact,expectedQuantity:original,reason:'Physical Molly count',notes:'Chest counted'};
+  let r=await call('/api/v2/stock-set',payload);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.stockDelta,exact-original);
+  assert.equal(r.body.previousQuantity,original);
+  assert.equal(r.body.exactQuantity,exact);
+  const after=await s();
+  assert.equal(after.stock['product:molly'],exact);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  assert.equal(after.bank.receivableCents,before.bank.receivableCents);
+  const event=after.events.find(e=>e.id===payload.id);
+  assert.equal(event.action,'set_exact');
+  assert.equal(event.details.exactQuantity,exact);
+  assert.equal(event.details.previousQuantity,original);
+  assert.equal(event.details.reason,'Physical Molly count');
+  assert.match(posted.at(-1).embeds[0].title,/STOCK.*EXACT PHYSICAL COUNT/);
+  r=await call('/api/v2/stock-set',payload);
+  assert.equal(r.status,200);
+  assert.equal(r.body.alreadyProcessed,true);
+  assert.equal((await s()).stock['product:molly'],exact);
+});
+test('Exact stock correction rejects stale screen quantity without moving any stock or bank money',async()=>{
+  const before=await s();
+  const current=before.stock['product:molly'];
+  const r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAB',actor:'Count RP',
+    sku:'product:molly',expectedQuantity:current-1,exactQuantity:4,
+    reason:'Stale stock count',notes:''});
+  assert.equal(r.status,409,JSON.stringify(r.body));
+  assert.match(r.body.error,/Stock changed since/);
+  const after=await s();
+  assert.equal(after.stock['product:molly'],current);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.events.some(e=>e.id==='MO-20261213-EXCTAB'),false);
+});
+test('Exact chest brick count updates the Coke estimate with no duplicate crew wage',async()=>{
+  const before=await s();
+  const current=before.stock['ing:brick']||0,exact=current+2;
+  const r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAC',actor:'Chest Checker',
+    sku:'ing:brick',expectedQuantity:current,exactQuantity:exact,
+    reason:'Bricks physically in the chest',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s();
+  assert.equal(after.stock['ing:brick'],exact);
+  assert.equal(after.cokeEstimate.minBags,before.cokeEstimate.minBags+18);
+  assert.equal(after.cokeEstimate.maxBags,before.cokeEstimate.maxBags+24);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+});
+test('Set Exact supports zero stock and three-decimal ingredients, rejects partial pills',async()=>{
+  let before=await s();
+  let current=before.stock['ing:water']||0;
+  let r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAD',actor:'Count RP',
+    sku:'ing:water',exactQuantity:Number((current+.125).toFixed(3)),
+    expectedQuantity:current,reason:'Measured actual water',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.ok(Math.abs((await s()).stock['ing:water']-(current+.125))<.00001);
+  before=await s();current=before.stock['product:molly']||0;
+  r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAE',actor:'Count RP',
+    sku:'product:molly',exactQuantity:0,expectedQuantity:current,
+    reason:'No Molly in chest',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal((await s()).stock['product:molly'],0);
+  const eventTotal=(await s()).events.length,discordTotal=posted.length;
+  r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAF',actor:'Count RP',
+    sku:'product:molly',exactQuantity:0,expectedQuantity:0,
+    reason:'Already exact zero',notes:''});
+  assert.equal(r.status,200);
+  assert.equal(r.body.unchanged,true);
+  assert.equal((await s()).events.length,eventTotal);
+  assert.equal(posted.length,discordTotal);
+  r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAG',actor:'Count RP',
+    sku:'product:molly',exactQuantity:2.5,expectedQuantity:0,
+    reason:'Fraction of a pill',notes:''});
+  assert.equal(r.status,422);
+});
+test('Set Exact counts earlier legacy product stock as well as new ledger movements',async()=>{
+  const legacyId='MO-20261213-EXCTAH';
+  const old=await s();
+  db.prepare(`INSERT INTO reports(id,type,product,actor,action,quantity,movement,total_cents,payment_status,details_json)
+    VALUES(?, 'production','weed','Historical Crew','',4,4,0,'na','{}')`).run(legacyId);
+  const before=await s(),count=before.stock['product:weed']||0;
+  assert.equal(count,(old.stock['product:weed']||0)+4);
+  const r=await call('/api/v2/stock-set',{id:'MO-20261213-EXCTAJ',actor:'Count RP',
+    sku:'product:weed',expectedQuantity:count,exactQuantity:count+3,
+    reason:'Recount includes old record',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s();
+  assert.equal(after.stock['product:weed'],count+3);
+  assert.equal(after.events.find(e=>e.id==='MO-20261213-EXCTAJ')?.details.delta,3);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(db.prepare('SELECT movement FROM reports WHERE id=?').get(legacyId).movement,4);
+});
+test('Stock correction interface offers Add Remove Set Exact and protects input from automatic refresh',()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  assert.match(app,/Correct stock \/ set exact amount/);
+  assert.match(app,/Set exact amount counted/);
+  assert.match(app,/data-stock-set=/);
+  assert.match(app,/function stockInputValues/);
+  assert.match(app,/function syncStockLive/);
+  assert.match(app,/if\(S.view==='stock'\)\{syncStockLive\(\);return;\}/);
+  assert.match(app,/stock-set/);
+  assert.match(app,/expectedQuantity:v.current/);
+  assert.match(app,/stockExact/);
+  assert.match(app,/bank-quick-exact/);
+  assert.match(app,/function updateBankPreview/);
+});
