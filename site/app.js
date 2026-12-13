@@ -7,8 +7,9 @@ const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production'
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
-const S={name:old.name||'',refs:old.refs||{},view:'dashboard',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
+const S={name:old.name||'',refs:old.refs||{},view:'dashboard',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
 const worker=String(CFG.workerUrl||'').replace(/\/+$/g,'').trim();
+let earningsTimer=null,earningsIndex=0;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:3});
 const cash=c=>'$'+(Number(c||0)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -47,19 +48,70 @@ function receiptStatus(e){
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
 function jobName(e){if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
-function open(view,scroll=true){if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='payment')paymentPage();else historyPage();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
+function earningsMarkup(){
+  const members=S.remote.memberEarnings;
+  if(!Array.isArray(members))return `<section class="card card-pad earnings-showcase"><h3 class="panel-title">CREW EARNINGS • MEMBER SPOTLIGHT</h3><p class="panel-desc">Deploy the latest Cloudflare Worker to show each member's wages from the full ledger, including what has been paid and what is still owed.</p></section>`;
+  if(!members.length)return `<section class="card card-pad earnings-showcase"><h3 class="panel-title">CREW EARNINGS • MEMBER SPOTLIGHT</h3><p class="panel-desc">No crew wages recorded yet. When a Meth, Molly or Coke Run is logged, member earnings will appear here.</p></section>`;
+  const index=earningsIndex%members.length,m=members[index];
+  return `<section class="card card-pad earnings-showcase" id="earnings-showcase" aria-label="Rotating crew earnings">
+<div class="earnings-heading"><div><h3 class="panel-title">CREW EARNINGS • MEMBER SPOTLIGHT</h3><p class="panel-desc">Rotating through all members who earned production or Coke Run wages.</p></div><span class="earnings-count" id="earnings-count">${fmt(index+1)} / ${fmt(members.length)}</span></div>
+<div class="earnings-stage" id="earnings-stage" aria-live="off">
+<div><span class="earnings-label">CREW MEMBER</span><strong class="earnings-person" id="earnings-person">${esc(m.person)}</strong></div>
+<div class="earnings-money"><span class="earnings-label">TOTAL EARNED</span><strong class="earnings-earned" id="earnings-earned">${cash(m.earnedCents)}</strong></div>
+<div class="earnings-breakdown"><span>PAID <strong id="earnings-paid">${cash(m.paidCents)}</strong></span><span>STILL OWED <strong id="earnings-owed">${cash(m.owedCents)}</strong></span><span>JOBS <strong id="earnings-jobs">${fmt(m.jobs)}</strong></span></div>
+</div>
+<div class="earnings-bottom"><p class="earnings-explainer">Earned includes unpaid wages. Paid reflects confirmed payouts only; supply reimbursements and sales are excluded.</p>
+<div class="earnings-controls"><button type="button" id="earnings-prev" class="button button-quiet" aria-label="Previous crew member">←</button><button type="button" id="earnings-next" class="button button-quiet" aria-label="Next crew member">→</button></div></div>
+</section>`;
+}
+function activateEarningsRotator(){
+  const members=S.remote.memberEarnings;
+  if(!Array.isArray(members)||!members.length||!$('earnings-showcase'))return;
+  const section=$('earnings-showcase'),stage=$('earnings-stage');
+  const render=()=>{
+    earningsIndex=((earningsIndex%members.length)+members.length)%members.length;
+    const member=members[earningsIndex];
+    $('earnings-person').textContent=String(member.person||'Member not recorded');
+    $('earnings-earned').textContent=cash(member.earnedCents);
+    $('earnings-paid').textContent=cash(member.paidCents);
+    $('earnings-owed').textContent=cash(member.owedCents);
+    $('earnings-jobs').textContent=fmt(member.jobs);
+    $('earnings-count').textContent=fmt(earningsIndex+1)+' / '+fmt(members.length);
+  };
+  const step=n=>{earningsIndex+=n;render();};
+  $('earnings-prev').addEventListener('click',()=>step(-1));
+  $('earnings-next').addEventListener('click',()=>step(1));
+  let hover=false,focused=false;
+  section.addEventListener('mouseenter',()=>{hover=true;});
+  section.addEventListener('mouseleave',()=>{hover=false;});
+  section.addEventListener('focusin',()=>{focused=true;});
+  section.addEventListener('focusout',()=>{focused=section.contains(document.activeElement);});
+  render();
+  if(members.length>1&&!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+    earningsTimer=setInterval(()=>{
+      if(!document.hidden&&!hover&&!focused&&S.view==='dashboard'&&section.isConnected){
+        step(1);
+        stage.classList.remove('earnings-animate');
+        void stage.offsetWidth;
+        stage.classList.add('earnings-animate');
+      }
+    },5500);
+  }
+}
 function dashboard(){const b=S.remote.bank||{},events=S.remote.events||[],completed=receiptItems().filter(e=>e.paymentStatus==='paid').length;
 APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-overline">THE FAMILY / SHARED LEDGER</div><h2>EVERY BATCH.<br><span>EVERY DOLLAR.</span></h2><p>Track RP ingredient receipts, work payments, stock levels and the joint bank, with a Discord record for every movement.</p><button class="button" data-go="supplies" type="button">Create a purchase receipt <span>↗</span></button></div><img class="hero-logo" src="assets/midnight-order-logo.webp" alt="Midnight Order logo"></section>
-<div class="kpis"><div class="kpi"><div class="kpi-top"><span>JOINT BANK • RECORDED</span><span class="kpi-icon">＄</span></div><strong>${cash(b.balanceCents)}</strong><small>Changes on paid transactions only</small></div><div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY MEMBERS</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.owedCents)}</strong><small>Not yet sent • supplies and crew pay</small></div><div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.receivableCents)}</strong><small>Not yet received from members</small></div><div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span><span class="kpi-icon">✓</span></div><strong class="positive">${fmt(completed)}</strong><small>Recorded as sent or received</small></div></div>${offline()}
+<div class="kpis"><div class="kpi"><div class="kpi-top"><span>JOINT BANK • RECORDED</span><span class="kpi-icon">＄</span></div><strong>${cash(b.balanceCents)}</strong><small>Changes on paid transactions only</small></div><div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY MEMBERS</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.owedCents)}</strong><small>Not yet sent • supplies and crew pay</small></div><div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.receivableCents)}</strong><small>Not yet received from members</small></div><div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span><span class="kpi-icon">✓</span></div><strong class="positive">${fmt(completed)}</strong><small>Recorded as sent or received</small></div><div class="kpi kpi-molly-stock"><div class="kpi-top"><span>MOLLY PILLS IN STOCK</span><span class="kpi-icon">◇</span></div><strong>${fmt(stockQty('product:molly'))}</strong><small>Produced minus sold or taken out</small></div></div>${offline()}
 <section class="card card-pad coke-estimate-strip"><div><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST</h3>
 <p class="panel-desc"><strong>${fmt(cokeEstimateInfo().bricksInInventory)} bricks in chest</strong> = <strong>${fmt(cokeEstimateInfo().minBags)}–${fmt(cokeEstimateInfo().maxBags)} estimated Coke bags</strong>. Estimated remaining after recorded usage: <strong>${fmt(cokeEstimateInfo().estimatedAvailableMin)}–${fmt(cokeEstimateInfo().estimatedAvailableMax)} bags</strong>. Molly has used <strong>${fmt(cokeEstimateInfo().mollyCokeBagsUsed)} bags</strong>. ${cokeEstimateInfo().estimatedShortfall?'Some older Coke use is unaccounted for; see Stock Inventory.':''}</p></div><button class="button button-quiet" type="button" data-go="coke">Record Coke Run →</button></section>
+${earningsMarkup()}
 <div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
 ${[['meth','◧','Meth production','12 bags / batch • $388 materials • $100 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['mollybuy','◉','Buy Molly','Members buy at $100 per pill; stock decreases'],['dcollect','◷','Collect D','Notify Discord now and after five hours'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
-</div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;}
+</div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;activateEarningsRotator();}
 function cokeEstimateInfo(){
   const x=S.remote.cokeEstimate||{},net=stockQty('product:coke');
   const bricksInInventory=Math.max(0,Math.floor(stockQty('ing:brick')));
