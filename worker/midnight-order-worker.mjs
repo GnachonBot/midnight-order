@@ -401,6 +401,7 @@ async function mo2Commit(env,d,moves,embed,origin){
   const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product||'',d.actor,d.action||'',d.quantity||0,d.amountCents||0,d.bankDelta||0,d.status||'na',d.relatedId||null,JSON.stringify(d));
   const stmts=[insert,...moves.filter(x=>x.delta!==0).map(x=>env.DB.prepare(MO2_STOCK_INSERT).bind(d.id,x.sku,x.delta))];
   try{await env.DB.batch(stmts);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
+  if(moves.some(x=>Number(x.delta)!==0))try{await moCheckInventoryAlerts(env);}catch(e){console.error('Stock alert check failed',String(e));}
   const sent=await postDiscord(env,embed);
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
   return json({ok:true,recorded:true,reportId:d.id,discordPosted:sent,bankDeltaCents:d.bankDelta||0,stockUpdated:moves.length>0},200,origin);
@@ -524,6 +525,7 @@ async function mo8ReconcileHandedInBricks(env,body,origin){
   }
   assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,
     'Not enough Brick ingredient stock left. Refresh the page; these bricks may already have been reconciled.',409);
+  try{await moCheckInventoryAlerts(env);}catch(e){console.error('Coke reconcile stock alert check failed',String(e));}
   const embed=mo2Receipt('HISTORICAL COKE BRICKS • RECONCILED',d,
     'NO BANK CHANGE • NO NEW CREW WAGE',mo2StockDescription([{sku:'ing:brick',delta:-bricksHandedIn}]),
     `**Previously handed in:** ${bricksHandedIn} Coke bricks
@@ -568,6 +570,7 @@ async function mo7ConfirmCokeBags(env,body,origin){
   const embed=mo2Receipt('COKE BAGS COUNTED • ESTIMATE CLOSED',
     {id:runId,actor,relatedId:runId,notes:''},'No bank change',mo2StockDescription([{sku:'product:coke',delta:actualBags}]),
     `**Bricks handed in:** ${d.bricksHandedIn}\n**Earlier estimate:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} bags\n**Confirmed actual Coke bags:** ${actualBags}\n**Count confirmed by:** ${md(actor)}\nThe estimate is replaced with counted Coke stock. No second crew wage was created.`);
+  try{await moCheckInventoryAlerts(env);}catch(e){console.error('Coke count alert check failed',String(e));}
   const sent=await postDiscord(env,embed);
   return json({ok:true,recorded:true,reportId:runId,discordPosted:sent,confirmedBags:actualBags,bankDeltaCents:0},200,origin);
 }
@@ -697,6 +700,7 @@ async function mo2SetExactStock(env,body,origin){
     '\nExisting receipts and production history remain intact.'+
     (sku==='ing:brick'?'\nChest brick count affects the 9–12 bag estimate; no new Coke Run wage is added.':'')+
     (sku==='product:coke'?'\nThis is COUNTED Coke bags only; bricks in the chest remain estimated separately.':'');
+  try{await moCheckInventoryAlerts(env);}catch(e){console.error('Exact stock alert check failed',String(e));}
   const embed=mo2Receipt('STOCK • EXACT PHYSICAL COUNT',d,'No bank movement',
     mo2StockDescription([{sku,delta}]),details);
   const sent=await postDiscord(env,embed);
@@ -810,6 +814,7 @@ async function mo4DeleteReport(env,body,origin){
     reverseMoves.length?'**Stock effects removed:** '+mo2StockDescription(reverseMoves):'**Stock effects removed:** none',
     'The original record was removed from the active ledger; this deletion audit remains. Earlier Discord receipts are not deleted.'].join('\n');
   const audit={id:deletionId,actor,relatedId,notes:reason};
+  if(reverseMoves.length)try{await moCheckInventoryAlerts(env);}catch(e){console.error('Deletion stock alert check failed',String(e));}
   const embed=mo2Receipt('REPORT DELETED',audit,'Stock and bank recalculated','',msg);
   const sent=await postDiscord(env,embed);
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',deletionId).run();
@@ -1013,6 +1018,7 @@ async function mo2State(env,origin){
   const mollyCokeBagsUsed=Number(mollyCokeRows?.used)||0;
   const grossEstimatedMin=estimatedBrickCount*9;
   const grossEstimatedMax=estimatedBrickCount*12;
+  const readiness=moInventoryReadiness(stock,olderUncountedBricks);
   const cokeEstimate={
     unconfirmedBricks,unconfirmedRuns:Number(brickTotals?.runs)||0,
     totalBricksHandedIn,countedBricks,bricksInChest,olderUncountedBricks,
@@ -1020,6 +1026,9 @@ async function mo2State(env,origin){
     estimatedBagsInStockMax:grossEstimatedMax,
     minBags:grossEstimatedMin,maxBags:grossEstimatedMax,
     confirmedBagsInStock,usedFromUncountedEstimate,mollyCokeBagsUsed,
+    estimatedBagsAtTen:readiness.estimatedCokeBagsTen,
+    brickEquivalentsUsed:readiness.brickEquivalentsUsed,
+    bagsIntoCurrentBrick:readiness.bagsIntoCurrentBrick,
     estimatedAvailableMin:Math.max(0,netCountedCoke+grossEstimatedMin),
     estimatedAvailableMax:Math.max(0,netCountedCoke+grossEstimatedMax),
     estimatedShortfall:Math.max(0,-(netCountedCoke+grossEstimatedMax)),
@@ -1092,7 +1101,7 @@ async function mo2State(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,capabilities:{stockExact:true},memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1158,7 +1167,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -1183,6 +1192,7 @@ export default {
       if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
       if(path==="/api/v2/reconcile-coke-bricks")return await mo8ReconcileHandedInBricks(env,body,origin);
       if(path==="/api/v2/member-alias")return await moMemberAliasChange(env,body,origin);
+      if(path==="/api/v2/discord-overview")return await moSendDiscordOverview(env,body,origin);
       if(path==="/api/production")return await handleProduction(env,body,origin);
       if(path==="/api/withdrawal")return await handleWithdrawal(env,body,origin);
       if(path==="/api/payment")return await handlePayment(env,body,origin);
@@ -1194,8 +1204,9 @@ export default {
     }
   },
   async scheduled(controller,env,ctx){
-    const task=mo3SendDueReminders(env);
+    const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env)]);
     if(ctx?.waitUntil)ctx.waitUntil(task);
-    await task;
+    const settled=await task;
+    for(const result of settled)if(result.status==='rejected')console.error('Midnight Order scheduled check failed',String(result.reason));
   }
 };
