@@ -1109,7 +1109,7 @@ test('Cloudflare saver: browser auto-refresh is five minutes and stays quiet on 
 });
 test('Cloudflare saver: ten-minute Cron documented and old minute Cron skips D1 most of the time',async()=>{
   const code=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
-  assert.match(code,/controller\?\.cron==='\\* \\* \\* \\* \\*'/);
+  assert.ok(code.includes("controller?.cron==='* * * * *'"));
   assert.match(code,/getUTCMinutes\(\)%10!==0/);
   assert.match(code,/moLoadAlertReadiness/);
 });
