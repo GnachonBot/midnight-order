@@ -176,20 +176,20 @@ function inventoryReadinessMarkup(){
   const control='<button type="button" class="button" data-discord-overview '+(enabled?'':'disabled')+
     '>📣 Send full stock & bank overview to Discord</button>';
   if(!r)return '<section class="card card-pad inventory-watch" id="inventory-readiness-panel" style="margin-top:19px">'+
-    '<h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 20 METH</h3>'+
-    '<p class="panel-desc">Deploy the latest Cloudflare Worker to calculate the 500 Molly and 20 Meth ingredient reserves, send low-stock alerts and unlock the Discord overview.</p>'+control+'</section>';
+    '<h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 100 METH</h3>'+
+    '<p class="panel-desc">Deploy the latest Cloudflare Worker to calculate the 500 Molly and 100 Meth ingredient reserves, send low-stock alerts and unlock the Discord overview.</p>'+control+'</section>';
   const shortages=r.shortages||[];
   const rows=shortages.map(x=>'<div class="inventory-watch-row"><div><strong>'+esc(x.label)+
     '</strong><small>'+esc(x.scope)+'</small></div><span class="negative">'+
     fmt(x.have)+' / '+fmt(x.need)+' • short '+fmt(x.missing)+'</span></div>').join('');
   return '<section class="card card-pad inventory-watch" id="inventory-readiness-panel" style="margin-top:19px">'+
-    '<div class="history-tools"><div><h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 20 METH BAGS</h3>'+
-    '<p class="panel-desc">50 Molly batches (500 pills), plus enough Meth ingredients for two batches (24 bags). Meth already in stock counts toward the Molly target.</p></div>'+
+    '<div class="history-tools"><div><h3 class="panel-title">INGREDIENT SAFETY STOCK • 500 MOLLY + 100 METH BAGS</h3>'+
+    '<p class="panel-desc">Keep 100 finished Meth bags physically stocked, plus enough ingredients for nine more Meth batches (108 bags), and the ingredients for 500 Molly. Ready-to-use Meth also counts toward Molly.</p></div>'+
     control+'</div>'+
     '<div class="inventory-watch-stats">'+
     '<div><span>MOLLY YOU COULD MAKE</span><strong>'+fmt(r.readyMollyPills)+' / 500 pills</strong></div>'+
     '<div><span>COKE PLANNING ESTIMATE</span><strong>'+fmt(r.estimatedCokeBagsTen)+' bags</strong><small>10 per brick, actual yield 9–12</small></div>'+
-    '<div><span>METH AVAILABLE OR CRAFTABLE</span><strong>'+fmt(r.craftableMethBags)+' bags</strong></div>'+
+    '<div><span>METH BAGS IN CHEST</span><strong class="'+(r.availableMethBags<100?'negative':'positive')+'">'+fmt(r.availableMethBags)+' / 100 bags</strong><small>'+fmt(r.craftableMethBags)+' in stock or craftable; 9 Meth batches reserved</small></div>'+
     '<div><span>ESTIMATED BRICKS USED</span><strong>'+fmt(r.brickEquivalentsUsed)+' bricks</strong><small>10 bags ≈ 1 brick; chest ledger unchanged</small></div></div>'+
     (shortages.length?'<div class="notice warning"><strong>⚠️ '+fmt(shortages.length)+' LOW-STOCK TARGETS</strong> — Discord alerts are sent when a category first falls below target. They are not repeated for every single item used.</div>'+
       '<div class="inventory-watch-rows">'+rows+'</div>':
