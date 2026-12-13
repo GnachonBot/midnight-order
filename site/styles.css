@@ -75,3 +75,26 @@
 .coke-count-controls input{max-width:150px}
 .coke-stock-estimate .kpis{margin-top:18px}
 @media(max-width:650px){.coke-pending-row{flex-direction:column;align-items:stretch}.coke-count-controls{flex-direction:column;align-items:stretch}.coke-count-controls input{max-width:none;width:100%}}
+
+/* Overview: live Molly stock and automatic crew wage spotlight. */
+.kpi-molly-stock strong{color:#edcdff}
+.earnings-showcase{margin:18px 0 22px;background:linear-gradient(115deg,#23172c 0%,#1b1523 66%,#201628 100%);border:1px solid #705183;overflow:hidden}
+.earnings-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+.earnings-heading .panel-desc{margin-top:6px}
+.earnings-count{border:1px solid #694e78;background:#30213a;border-radius:20px;padding:7px 12px;white-space:nowrap;font-weight:800;font-size:11px;color:#e2b9ff}
+.earnings-stage{display:grid;grid-template-columns:minmax(150px,1.35fr) minmax(170px,1fr) minmax(180px,1.3fr);align-items:center;gap:24px;padding:25px 20px;margin-top:17px;background:rgba(10,7,15,.36);border:1px solid #473451;border-radius:12px}
+.earnings-label{display:block;font-size:10px;font-weight:900;letter-spacing:.1em;color:#b89bcb;margin-bottom:9px}
+.earnings-person{display:block;font-size:clamp(21px,2.5vw,32px);line-height:1.15;color:#f3dcff;font-weight:900;overflow-wrap:anywhere}
+.earnings-earned{display:block;font-size:clamp(25px,2.8vw,36px);line-height:1.1;color:#b3ecc6;font-weight:900;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.earnings-breakdown{display:flex;flex-direction:column;gap:8px;font-size:11px;font-weight:800;color:#bda9c9}
+.earnings-breakdown>span{display:flex;justify-content:space-between;gap:10px}
+.earnings-breakdown strong{color:#f7e9ff;font-variant-numeric:tabular-nums;font-size:13px}
+.earnings-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:15px}
+.earnings-explainer{margin:0;font-size:11px;line-height:1.5;color:#b3a3bd}
+.earnings-controls{display:flex;gap:8px;flex-shrink:0}
+.earnings-controls button{min-width:40px;min-height:36px;font-size:18px;padding:5px 12px}
+.earnings-animate{animation:earnings-enter .35s ease-out}
+@keyframes earnings-enter{from{opacity:.5;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:1000px){.earnings-stage{grid-template-columns:1fr 1fr}.earnings-breakdown{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;gap:20px}.earnings-breakdown>span{gap:6px}}
+@media(max-width:550px){.earnings-stage{grid-template-columns:1fr;gap:18px;padding:20px 15px}.earnings-breakdown{grid-column:auto;flex-direction:column;gap:8px}.earnings-heading{align-items:center}.earnings-bottom{align-items:flex-start;flex-direction:column}.earnings-controls{align-self:flex-end}.earnings-person{font-size:25px}.earnings-earned{font-size:31px}}
+@media(prefers-reduced-motion:reduce){.earnings-animate{animation:none}}
