@@ -11,6 +11,26 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Linking RP nicknames without duplicating member earnings
+
+Some crew use a short name on one report and a full name on another. By default, the
+earnings board now recognizes **Frost → Roman Frost** and **Tink → Tinkerbell Dexter**.
+Wages and Molly sales recorded under either name appear as a single member on the rotating
+Overview. The preferred name is shown in the cards, while payment/history receipts keep
+the original typed RP name for audit.
+
+To add more names, open **Member names / Nicknames** in the website menu. Enter the
+**Nickname or older RP name** and **Preferred full RP name**, then link them. The link
+is shared across the whole website through an auditable, zero-value event in the existing
+Cloudflare D1 ledger and a Discord notice. **Unlink** removes a mapping, separating the
+display and member totals again. Do not merge two different people with similar names.
+
+Aliases never modify historical receipts, crew payments, bank movements, stock,
+Discord notifications, or original reporter identities. No new database tables are required;
+**deploy the updated Cloudflare Worker** for defaults and editable aliases to work.
+The site currently has no login or role verification, so only trusted members should
+be allowed to manage the alias page.
+
 ## Overview dashboard: Molly stock and rotating crew earnings (December 2026)
 
 The Overview shows **Molly pills in stock** (produced minus sold or taken out) alongside the main bank indicators.
