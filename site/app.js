@@ -709,12 +709,12 @@ async function submitStock(){
   if(v.mode==='set'&&v.delta===0){notify('The current recorded amount already matches that exact count. No change needed.','success');return;}
   if(!actor())return;
   const question=v.mode==='set'
-    ?'SET EXACT STOCK COUNT: '+label+'\\n\\nCurrently recorded: '+fmt(v.current)+
-      '\\nExact counted amount: '+fmt(v.amount)+'\\nCorrection: '+(v.delta>=0?'+':'')+fmt(v.delta)
-    :'ADJUST STOCK: '+label+'\\n\\n'+(v.mode==='add'?'Add ':'Remove ')+fmt(v.amount)+
-      '\\nCurrent: '+fmt(v.current)+'\\nAfter: '+fmt(v.after);
-  if(!confirm(question+'\\n\\nReason: '+reason+
-      '\\nBank money and original receipts are unchanged.\\nA Discord receipt will be posted.'))return;
+    ?'SET EXACT STOCK COUNT: '+label+'\n\nCurrently recorded: '+fmt(v.current)+
+      '\nExact counted amount: '+fmt(v.amount)+'\nCorrection: '+(v.delta>=0?'+':'')+fmt(v.delta)
+    :'ADJUST STOCK: '+label+'\n\n'+(v.mode==='add'?'Add ':'Remove ')+fmt(v.amount)+
+      '\nCurrent: '+fmt(v.current)+'\nAfter: '+fmt(v.after);
+  if(!confirm(question+'\n\nReason: '+reason+
+      '\nBank money and original receipts are unchanged.\nA Discord receipt will be posted.'))return;
   if(v.mode==='set'){
     await send('stock-set',{sku:v.sku,exactQuantity:v.amount,expectedQuantity:v.current,reason,notes},'stock-exact-'+v.sku);
   }else{
