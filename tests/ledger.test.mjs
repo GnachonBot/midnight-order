@@ -556,9 +556,9 @@ test('Molly member purchases count toward selling member generated earnings, nev
   assert.equal(after.bank.receivableCents,before.bank.receivableCents);
   const reverse=await call('/api/v2/payment',{id:'PC-20261213-SALEAD',actor:'Treasurer RP',reportId:'MO-20261213-SALEAB',paymentStatus:'unpaid',notes:'Reversed'});
   assert.equal(reverse.status,200,JSON.stringify(reverse.body));
-  const reversed=await s(),s=reversed.memberEarnings.find(x=>x.person.toLowerCase()===person.toLowerCase());
-  assert.equal(s.salesReceivedCents,30000);
-  assert.equal(s.salesOwedCents,20000);
+  const reversed=await s(),sellerAfterReversal=reversed.memberEarnings.find(x=>x.person.toLowerCase()===person.toLowerCase());
+  assert.equal(sellerAfterReversal.salesReceivedCents,30000);
+  assert.equal(sellerAfterReversal.salesOwedCents,20000);
   assert.equal(reversed.bank.balanceCents,before.bank.balanceCents+30000);
   assert.equal(reversed.bank.receivableCents,before.bank.receivableCents+20000);
 });
