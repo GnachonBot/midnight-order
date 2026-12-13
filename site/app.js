@@ -9,6 +9,8 @@ const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
 const S={name:old.name||'',refs:old.refs||{},view:'dashboard',auditPage:0,auditData:null,auditActual:'',connected:false,remote:{stock:{},bank:{balanceCents:0,inCents:0,outCents:0,owedCents:0,receivableCents:0},events:[],paymentLedger:[],memberEarnings:null,memberAliases:[],cokeEstimate:null,legacy:[],dCollection:null,dCollections:[]},busy:false,filter:'all'};
 const worker=String(CFG.workerUrl||'').replace(/\/+$/g,'').trim();
+const LIVE_REFRESH_MS=5*60*1000;
+let lastStateRefresh=0,stateRequest=null;
 let earningsTimer=null,earningsIndex=0;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:3});
@@ -799,9 +801,22 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(true);}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
+async function loadState(){
+  // Share a pending state request so overlapping UI refreshes do not cause
+  // two expensive D1 reads.
+  if(stateRequest)return stateRequest;
+  const request=api('state').then(r=>{
+    S.remote=r;
+    lastStateRefresh=Date.now();
+    return r;
+  });
+  stateRequest=request;
+  try{return await request;}
+  finally{if(stateRequest===request)stateRequest=null;}
+}
 async function refresh(redraw=false){
   if(!S.connected)return;
-  const r=await api('state');S.remote=r;
+  await loadState();
   if(redraw){open(S.view,false);return;}
   if(['dashboard','activity','dcollect','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='stock'){syncStockLive();return;}
@@ -824,6 +839,24 @@ async function refresh(redraw=false){
     updateBankPreview();
   }
 }
-async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await api('state');S.connected=r.version>=7;S.remote=r;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
-function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const overview=e.target.closest('[data-discord-overview]');if(overview){await sendDiscordOverview();return;}const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();setInterval(()=>{if(S.connected&&!S.busy&&document.visibilityState==='visible')refresh().catch(()=>{});},30000);window.addEventListener('focus',()=>{if(S.connected&&!S.busy)refresh().catch(()=>{});});}
+async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await loadState();S.connected=r.version>=7;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
+function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const overview=e.target.closest('[data-discord-overview]');if(overview){await sendDiscordOverview();return;}const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();$('refresh-now').addEventListener('click',async()=>{
+  if(S.busy)return;
+  const btn=$('refresh-now');
+  btn.disabled=true;
+  try{
+    if(!S.connected){await connect();open(S.view,false);}
+    else await refresh(true);
+    if(S.connected)notify('Latest stock and bank figures loaded.','success');
+  }catch(e){notify('Could not refresh Cloudflare: '+e.message,'error');}
+  finally{btn.disabled=false;}
+});
+setInterval(()=>{
+  if(S.connected&&!S.busy&&document.visibilityState==='visible'&&
+     Date.now()-lastStateRefresh>=LIVE_REFRESH_MS)refresh().catch(()=>{});
+},LIVE_REFRESH_MS);
+window.addEventListener('focus',()=>{
+  if(S.connected&&!S.busy&&document.visibilityState==='visible'&&
+     Date.now()-lastStateRefresh>=LIVE_REFRESH_MS)refresh().catch(()=>{});
+});}
 init();
