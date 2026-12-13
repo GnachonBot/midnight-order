@@ -986,7 +986,7 @@ test('10 Coke bags from bricks consume roughly one brick-equivalent without dedu
   assert.ok(starting>=20,'Two chest bricks represent at least 20 planning bags');
   assert.equal(before.stock['product:coke'],0);
   for(let i=0;i<10;i++){
-    const suffix='APB'+String(i).padStart(3,'0');
+    const suffix='APB'+'ABCDEFGHJK'[i]+'AA';
     const r=await call('/api/v2/production',{
       id:'MO-20261213-'+suffix,actor:'Molly Producer',product:'molly',batches:1,made:10,
       ingredients:[ingred('product:meth','Meth Bag',1,0),
