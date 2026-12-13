@@ -11,6 +11,22 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Discord inventory overview + automatic low-stock alerts (December 2026)
+
+The Overview and Stock Inventory pages now include a **Send full stock & bank overview to Discord** button. It sends one Discord embed with the current bank balance, total bank income/outgoings, unpaid wages and reimbursements, money owed to the group, all products and ingredients, chest Coke bricks, 9–12 bag range, **10-bags-per-brick planning estimate**, and readiness for 500 Molly and 20 Meth bags. Sending an overview is audited as a **zero-value** event and never moves stock, bank cash or payments.
+
+**Automatic alerts:** The Worker sends a Discord warning when one or more watched inventory items first drop below target. Alerts are based on the **set of low item names**, not every quantity change, so making more Molly while the same ingredients remain low will not spam Discord. When an item recovers above target, the Worker sends a recovery update. The alert checkpoint is automatically created in existing Cloudflare D1; there is **no database reset**. Checks run after stock-affecting entries (production, purchases, sales, manual stock corrections, actual Coke bag counts, report deletions) and from the existing **every-minute Cron Trigger** for D collection reminders. If you have not already configured Cron, see [SETUP_GUIDE.md](SETUP_GUIDE.md).
+
+**Stock reserve targets:**
+
+- **500 Molly pills:** 50 production batches of 10 pills each; needs **50 Pill Bottles**, **50 Coke bags** (estimated using 10 bags per brick), and **50 Meth Bags** (either already in stock or craftable from Meth ingredients).
+- **20 Meth bags:** Meth makes 12 bags per batch, so the reserve must cover **2 complete batches (24 bags)**: 6 Preservative, 6 Bulk Gelatin, 10 Caffeine Pills, 2 Baggies and 2 Vacuum Seals. If there are not already 50 Meth bags for the Molly target, the reserve automatically adds the ingredients needed to craft the shortfall **as well as** those two extra Meth batches.
+- 10 bags per Coke brick is a **planning midpoint**, not a guaranteed yield. The 9–12 range remains displayed for comparison. Each Molly batch deducts **exactly 1 Coke bag**; the estimated Coke bags left fall with consumption. Every 10 estimated bags used is displayed as approximately **one brick-equivalent consumed**. The physical chest-brick stock value is **not** secretly decremented, avoiding a second deduction if someone later counts the chest. Use **Set exact amount** or **Confirm bags** for actual stock changes.
+
+**Historical records:** Existing negative Coke bag usage still subtracts from estimates; new code does not wipe this history or invent stock to hide an old shortfall. Reconcile older missing receipts or establish a verified physical count if historical records predate this ledger.
+
+Deploy the latest `worker/midnight-order-worker.mjs` to your existing Cloudflare Worker to enable the overview and alerts. The website only enables the Discord overview button when the live Worker advertises support. Cloudflare D1, the Discord webhook, bank ledger, payments and earlier reports remain in place.
+
 ## Exact stock corrections and smoother inventory editing
 
 The **Stock Inventory** page now supports three clear actions: **Add stock**,
