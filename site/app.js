@@ -553,7 +553,8 @@ function updateBankPreview(){
   const difference=target-current;
   $('bank-adjust-preview').textContent='Recorded bank: '+cash(current)+
     ' → After correction: '+cash(target)+' ('+signed(difference)+').'+
-    (action==='set'?' This is a recorded balance adjustment, not a payment confirmation.':'');
+    (action==='set'?' This is a recorded balance adjustment, not a payment confirmation.':'')+
+    (!reason?' Add a reason to enable saving.':'');
 }
 async function submitBank(){const d={action:$('bank-action').value,amount:Number($('bank-amount').value),reason:$('bank-reason').value.trim(),notes:$('bank-notes').value,expectedBalanceCents:Number(S.remote.bank?.balanceCents||0)};if(!Number.isFinite(d.amount)||d.amount>1000000000||Math.abs(d.amount*100-Math.round(d.amount*100))>.0001||(d.action==='set'?d.amount<0:d.amount<=0)||d.reason.length<1){notify('Enter a valid amount and a reason.','error');return;}if(!actor())return;const old=cash(d.expectedBalanceCents);const msg=d.action==='set'?`SET EXACT BANK BALANCE\n\nCurrent: ${old}\nNew: ${USD(d.amount)}\nChange: ${signed(cents(d.amount)-d.expectedBalanceCents)}\nReason: ${d.reason}\n\nThis will be logged in Discord and the ledger. Do you confirm?`:`${d.action.toUpperCase()} ${USD(d.amount)} in the recorded joint bank?\nReason: ${d.reason}\nA Discord receipt will be posted.`;if(!confirm(msg))return;await send('bank',d,'bank');}
 
@@ -677,7 +678,8 @@ function updateStockPreview(){
   $('stock-preview').textContent=named+' • Recorded: '+fmt(v.current)+
     ' → After: '+fmt(v.after)+' ('+change+' adjustment).'+
     (v.after<0?' WARNING: this produces negative recorded stock.':'')+
-    (v.mode==='set'?' Previous receipts will remain unchanged.':'');
+    (v.mode==='set'?' Previous receipts will remain unchanged.':'')+
+    (!reason?' Add a reason below to enable saving.':'');
 }
 function syncStockLive(){
   if(S.view!=='stock'||!$('stock-correction-card'))return;
