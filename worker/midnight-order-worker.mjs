@@ -928,7 +928,7 @@ async function mo2State(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,capabilities:{stockExact:true},memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
 }
 
 
