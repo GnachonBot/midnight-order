@@ -237,7 +237,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 // 1 Meth bag + 1 Pill Bottle + 1 Coke bag. A Coke brick is budgeted at 10
 // bags (actual 9–12); every tenth bag used consumes one *estimated* brick
 // equivalent. Physical chest brick records are NOT silently changed.
-const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=20,MO_COKE_PLANNING_YIELD=10;
+const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
   'product:meth':'Meth Bags','product:weed':'Weed','product:molly':'Molly Pills',
   'product:coke':'Counted Coke Bags','ing:brick':'Coke Bricks (chest)',
@@ -258,12 +258,13 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
   const estimatedUse=Math.max(0,-cokeRaw);
   const consumedBrickEquivalents=Math.floor(Math.min(estimatedUse,bricks*10)/10);
   const partialBrickBags=Math.min(estimatedUse,bricks*10)%10;
-  const batchesFor20=Math.ceil(MO_TARGET_METH_BAGS/12);
+  const batchesFor100=Math.ceil(MO_TARGET_METH_BAGS/12);
   const methReady=have('product:meth'),methShort=Math.max(0,50-methReady);
   const batchesForMolly=Math.ceil(methShort/12);
-  // Keep enough Meth ingredients for the 500-Molly shortfall AND a separate
-  // 20-bag Meth production reserve (two batches yielding 24 bags).
-  const reserveBatches=batchesFor20+batchesForMolly;
+  // Maintain at least 100 finished Meth bags in chest. Separately keep
+  // enough Meth ingredients for another 100 bags (9 batches -> 108 bags)
+  // plus extra batches if the 500-Molly recipe lacks ready-to-use Meth.
+  const reserveBatches=batchesFor100+batchesForMolly;
   const methRecipe=[
     {sku:'ing:preservative',perBatch:3},
     {sku:'ing:bulk_gelatin',perBatch:3},
@@ -280,17 +281,18 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
   };
   add('ing:pill_bottle','Pill Bottles',have('ing:pill_bottle'),neededMollyBatches,'500 Molly');
   add('estimated:coke','Estimated Coke Bags (10 per brick)',cokePlan,neededMollyBatches,'500 Molly');
+  add('product:meth','Meth Bags physically in stock',methReady,MO_TARGET_METH_BAGS,'Keep 100 Meth bags in chest');
   add('potential:meth','Meth Bags in stock + craftable',craftableMeth,neededMollyBatches,'500 Molly');
   for(const item of methRecipe){
     const needed=item.perBatch*reserveBatches;
     add(item.sku,MO_SKU_LABELS[item.sku],have(item.sku),needed,
-      batchesForMolly>0?'500 Molly + 20 Meth reserve':'Ingredients for 20 Meth bags');
+      batchesForMolly>0?'500 Molly + 100 Meth reserve':'Ingredients to make 100 Meth bags');
   }
   const possibleMollyPills=10*Math.floor(Math.min(
     have('ing:pill_bottle'),cokePlan,craftableMeth));
   return {
     mollyTargetPills:MO_TARGET_MOLLY,mollyBatchesRequired:neededMollyBatches,
-    methTargetBags:MO_TARGET_METH_BAGS,methBatchesRequired:batchesFor20,
+    methTargetBags:MO_TARGET_METH_BAGS,methBatchesRequired:batchesFor100,
     methBatchesNeededFor500Molly:batchesForMolly,
     methIngredientReserveBatches:reserveBatches,
     availableMethBags:methReady,craftableMethBags:craftableMeth,
@@ -302,7 +304,8 @@ function moInventoryReadiness(stock,olderUncountedBricks=0){
     uncoveredHistoricalCokeBags:Math.max(0,-(cokeRaw+10*bricks)),
     shortages,bothTargetsReady:shortages.length===0,
     readyFor500Molly:possibleMollyPills>=500,
-    readyFor20Meth:craftBatches>=batchesFor20
+    readyFor100Meth:methReady>=MO_TARGET_METH_BAGS,
+    readyToCraft100Meth:craftBatches>=batchesFor100
   };
 }
 const moOverviewMoney=amount=>mo2Money(Number(amount)||0);
@@ -330,9 +333,9 @@ function moInventoryOverviewEmbed(s,actor){
     '**\n• Members owe group: **'+moOverviewMoney(b.receivableCents)+'**';
   const readiness='• 500 Molly: **'+r.readyMollyPills+
     ' potentially craftable pills** from the recorded ingredient ledger.\n'+
-    '• Meth reserve: **'+r.craftableMethBags+
-    ' bags possible** including '+r.availableMethBags+
-    ' already in stock.\n'+
+    '• Meth in chest: **'+r.availableMethBags+'/100 bags** (physical stock target).\n'+
+    '• Meth already in stock + craftable: **'+r.craftableMethBags+
+    ' bags possible**; keep ingredients for 9 Meth batches (108 bags) in reserve.\n'+
     '• '+(r.shortages.length?('LOW STOCK: '+r.shortages.length+
       ' ingredient / supply targets below minimum.'):'All tracked ingredient targets met.')+
     (r.shortages.length?'\n'+r.shortages.map(x=>'  ⚠ '+x.label+': '+
@@ -385,10 +388,11 @@ async function moCheckInventoryAlerts(env){
   const embed=baseEmbed(entering.length?'⚠️ MIDNIGHT ORDER • INGREDIENTS RUNNING LOW':
     '✅ MIDNIGHT ORDER • STOCK LEVEL RECOVERED',entering.length?0xe0a95d:0x4ba877,[
       F('Ready for 500 Molly',r.readyFor500Molly?'YES':'NO',true),
-      F('Ready to make 20 Meth bags',r.readyFor20Meth?'YES':'NO',true),
+      F('At least 100 Meth bags in chest',r.readyFor100Meth?'YES':'NO',true),
+      F('Ingredients for 100 Meth bags',r.readyToCraft100Meth?'YES':'NO',true),
       F('Coke planning bags • 10/brick',String(r.estimatedCokeBagsTen),true)
     ],(lines.join('\n')||'Ingredient thresholds changed').slice(0,3700)+
-      '\n\nTargets: 50 Molly batches, plus ingredients for two Meth batches (24 bags). 10 Coke bags per brick is an estimate, not a physical count.');
+      '\n\nTargets: at least 100 Meth bags physically stocked, reserve ingredients for 9 Meth batches (108 bags), and capacity for 500 Molly. 10 Coke bags per brick is an estimate.');
   let sent=false;
   try{sent=await postDiscord(env,embed);}
   finally{
