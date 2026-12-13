@@ -891,13 +891,15 @@ test('Stock correction interface offers Add Remove Set Exact and protects input 
   assert.match(app,/function updateBankPreview/);
 });
 
-test('500 Molly and 20 Meth thresholds use the real recipes and 10-bag Coke planning',async()=>{
+test('500 Molly and 100 Meth thresholds use the real recipes and 10-bag Coke planning',async()=>{
   const state=await s(),r=state.readiness;
   assert.ok(r,'Readiness is returned from state for the website and Discord');
   assert.equal(r.mollyTargetPills,500);
   assert.equal(r.mollyBatchesRequired,50);
-  assert.equal(r.methTargetBags,20);
-  assert.equal(r.methBatchesRequired,2); // 2 batches make 24 Meth bags
+  assert.equal(r.methTargetBags,100);
+  assert.equal(r.methBatchesRequired,9); // 9 batches make 108 Meth bags
+  assert.equal(r.methIngredientReserveBatches,9+Math.ceil(Math.max(0,50-r.availableMethBags)/12));
+  assert.equal(r.readyFor100Meth,r.availableMethBags>=100);
   assert.equal(r.estimatedCokeBagsTen,
     Math.max(0,(state.cokeEstimate.estimatedBrickCount*10)+(state.stock['product:coke']||0)));
   assert.equal(r.estimatedCokeBagsMin,state.cokeEstimate.estimatedAvailableMin);
@@ -910,9 +912,9 @@ test('500 Molly and 20 Meth thresholds use the real recipes and 10-bag Coke plan
 test('Low ingredient warnings post to Discord once per shortage category and resume when recovered',async()=>{
   // Make every threshold healthy first using *stock* corrections only, not wages.
   const target={
-    'product:meth':50,'ing:pill_bottle':50,'product:coke':50,
-    'ing:preservative':6,'ing:bulk_gelatin':6,'ing:caffeine_pills':10,
-    'ing:baggie':2,'ing:vacuum_seal':2
+    'product:meth':100,'ing:pill_bottle':50,'product:coke':50,
+    'ing:preservative':27,'ing:bulk_gelatin':27,'ing:caffeine_pills':45,
+    'ing:baggie':9,'ing:vacuum_seal':9
   };
   const ids='RSTAAA RSTAAB RSTAAC RSTAAD RSTAAE RSTAAF RSTAAG RSTAAH'.split(' ');
   let n=0;
@@ -928,11 +930,14 @@ test('Low ingredient warnings post to Discord once per shortage category and res
   }
   let state=await s();
   assert.equal(state.readiness.readyFor500Molly,true);
-  assert.equal(state.readiness.readyFor20Meth,true);
+  assert.equal(state.readiness.readyFor100Meth,true);
+  assert.equal(state.readiness.readyToCraft100Meth,true);
+  assert.equal(state.readiness.availableMethBags,100);
   assert.equal(state.readiness.shortages.length,0);
   const alertCount=()=>posted.filter(x=>/INGREDIENTS RUNNING LOW/.test(x.embeds[0]?.title||'')).length;
   const earlierAlerts=alertCount();
-  // Pill bottles at exactly 50: one Molly batch makes them 49.
+  // Pill bottles at exactly 50: one Molly batch makes them 49. Meth on hand
+  // simultaneously drops to 99, so both low-stock categories should warn.
   let result=await call('/api/v2/production',{
     id:'MO-20261213-RSTAJA',actor:'Molly Monitor',product:'molly',batches:1,made:10,
     ingredients:[ingred('product:meth','Meth Bag',1,0),
@@ -942,9 +947,12 @@ test('Low ingredient warnings post to Discord once per shortage category and res
   assert.equal(result.status,200,JSON.stringify(result.body));
   state=await s();
   assert.ok(state.readiness.shortages.some(x=>x.key==='ing:pill_bottle'));
+  assert.ok(state.readiness.shortages.some(x=>x.key==='product:meth'));
+  assert.equal(state.readiness.availableMethBags,99);
   assert.equal(alertCount(),earlierAlerts+1);
   let latestAlert=posted.filter(x=>/INGREDIENTS RUNNING LOW/.test(x.embeds[0]?.title||'')).at(-1);
   assert.match(latestAlert.embeds[0].description,/Pill Bottles/);
+  assert.match(latestAlert.embeds[0].description,/Meth Bags physically in stock/);
   assert.equal(posted.at(-1).embeds[0].title.includes('MOLLY BATCH'),true);
   result=await call('/api/v2/production',{
     id:'MO-20261213-RSTAJB',actor:'Molly Monitor',product:'molly',batches:1,made:10,
@@ -1033,11 +1041,32 @@ test('Send full Discord stock and money overview without modifying any inventory
 });
 test('Discord alert and overview controls are visible on Overview and Stock Inventory',()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
-  assert.match(app,/INGREDIENT SAFETY STOCK.*500 MOLLY.*20 METH/);
+  assert.match(app,/INGREDIENT SAFETY STOCK.*500 MOLLY.*100 METH/);
   assert.match(app,/data-discord-overview/);
   assert.match(app,/function sendDiscordOverview/);
   assert.match(app,/inventoryReadinessMarkup/);
   assert.match(app,/brickEquivalentsUsed/);
   assert.match(app,/estimatedCokeBagsTen/);
   assert.match(app,/product==='molly'.*Estimated Coke is included/);
+});
+
+test('Meth reserve alerts distinguish physically stocked 100 bags from craftable bags',async()=>{
+  const state=await s(),r=state.readiness;
+  assert.equal(r.methTargetBags,100);
+  assert.equal(r.methBatchesRequired,9);
+  assert.equal(r.readyFor100Meth,r.availableMethBags>=100);
+  const methShortage=r.shortages.find(x=>x.key==='product:meth');
+  assert.equal(Boolean(methShortage),r.availableMethBags<100);
+  if(methShortage){
+    assert.equal(methShortage.need,100);
+    assert.equal(methShortage.missing,100-r.availableMethBags);
+  }
+  const ingredientPerBatch={'ing:preservative':3,'ing:bulk_gelatin':3,
+    'ing:caffeine_pills':5,'ing:baggie':1,'ing:vacuum_seal':1};
+  for(const [sku,count] of Object.entries(ingredientPerBatch)){
+    const needed=(r.methBatchesRequired+r.methBatchesNeededFor500Molly)*count;
+    const shortage=r.shortages.find(x=>x.key===sku);
+    assert.equal(Boolean(shortage),Math.max(0,state.stock[sku]||0)<needed);
+    if(shortage)assert.equal(shortage.need,needed);
+  }
 });
