@@ -2,6 +2,19 @@
 
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
+## Cloudflare free-tier saver: five-minute website refresh and ten-minute Cron
+
+If your account is approaching the daily Cloudflare Workers or D1 quotas:
+
+1. Deploy the latest Worker code to `icy-rose-receipts`, keeping your D1 binding `DB` and Discord secret.
+2. Open Cloudflare → Workers & Pages → `icy-rose-receipts` → Settings → Triggers → Cron Triggers.
+3. **Replace** the old every-minute `* * * * *` trigger with **`*/10 * * * *`** (every ten minutes). Do not keep both schedules.
+4. The Worker also avoids database work on 9 out of 10 minute-based invocations if the previous trigger hasn't been updated yet. This does **not** eliminate those invocations: changing the Cron schedule in Cloudflare is still essential to reduce Worker requests.
+5. The website automatically checks stock and bank every **5 minutes** only while visible. It only refreshes on returning to the tab if the cached data is at least 5 minutes old. The new **Refresh** button triggers an on-demand read, and any saved stock/payment transaction still writes and reloads immediately.
+6. The scheduled ingredient check now reads only stock and legacy Coke brick counts, not the full bank/payment/member earnings history. Stock-change alerts are still checked immediately after stock edits; the ten-minute Cron gives a backup check when the website is closed.
+
+Expect scheduled stock warnings and D-collection reminders to be up to around ten minutes later than with the minute-by-minute schedule. These changes reduce usage but **cannot guarantee staying under a limit** if many people or other apps heavily use the same Cloudflare account.
+
 ## Current update: Coke bricks in the chest become estimated bag stock
 
 A Coke runner brings a brick back and leaves it in the chest. Record each new run in **Coke Run → Record bricks left in chest**. The Worker adds those bricks to the `ing:brick` chest inventory and immediately counts each one as **9–12 estimated Coke bags** on the Overview, Coke Run and Stock Inventory pages. **1 brick = 9–12**, **5 bricks = 45–60**, **8 bricks = 72–96**.
@@ -86,9 +99,9 @@ The website can be published from GitHub, but the new forms only post after you 
 ### Step 3. Enable the automatic five-hour Discord reminder
 
 1. In Cloudflare Dashboard, open **Workers & Pages → `icy-rose-receipts` → Settings → Triggers → Cron Triggers**.
-2. **Add a Cron Trigger** with expression `* * * * *` (every minute, UTC). Save the trigger.
+2. **Use a single Cron Trigger** with expression `*/10 * * * *` (every 10 minutes, UTC). Replace/remove the previous `* * * * *` trigger rather than keeping both. Save it.
 3. Leave the Worker code's `scheduled()` handler in place. Cloudflare checks the D-collection deadline; when the **latest** collection is five hours old, it posts the reminder **once** in the same Discord channel.
-4. Cron triggers can take up to **15 minutes** to propagate. The reminder may arrive around the deadline rather than at the exact second. The website **does not have to stay open**.
+4. Cron changes can take up to **15 minutes** to propagate. The reminder may arrive **up to around 10 minutes after** its 5-hour deadline. The website **does not have to stay open**.
 5. The **Collect D** page immediately posts a separate message when someone clicks **D Collected**, including the RP name, collection time and next due time. Collecting D again resets the five-hour clock.
 
 If the website still says **CLOUDFLARE UPDATE NEEDED**, check that the new `mo_d_collections` table was created in the same D1 database bound as `DB`, and deploy the latest Worker.
@@ -109,7 +122,7 @@ If the website still says **CLOUDFLARE UPDATE NEEDED**, check that the new `mo_d
 - **Sell Molly $100**: A **member buys from the group**, paying **$100 per pill**. The sale **removes** Molly pills from group stock. A *Paid* sale **adds money to the joint bank** immediately; *Pending* or *Unpaid* are tracked as money owed **to the group** and can be confirmed later. Previously recorded buy-in events remain historically unchanged.
 - **Stock out / Sell**: Deduct recorded product stock. A *pending* sale is listed as owed to the family; *paid* updates the recorded joint bank.
 - **Pay / Confirm**: Enter a reference from a purchase, wages, Molly member sale or another sale. Confirm paid or not paid. The difference is recorded **only once**, so double-confirming does not double charge the bank. Each confirmation posts to Discord.
-- **Joint bank**: Shows settled balance, income, spending, owed payouts and expected income. Reports are recorded in Cloudflare D1 and refreshed about every 30 seconds while the page is open.
+- **Joint bank**: Shows settled balance, income, spending, owed payouts and expected income. Reports are recorded in Cloudflare D1 and now refresh every 5 minutes while the page is visible. Use the **Refresh** button at the top for an immediate read; saving a report still refreshes immediately.
 - **Collect D**: Press **D Collected** only after collecting in RP. Discord gets an immediate message and, after five hours, one scheduled follow-up. Collection history also appears in the report log. The website currently tracks one shared D-collection clock, not independent clocks for named servers.
 - **Full report log**: Shows all new events and earlier Midnight Order reports. Earlier reports remain in reported product stock but **do not retrospectively change the new bank balance**.
 
