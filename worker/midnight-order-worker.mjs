@@ -482,7 +482,9 @@ async function mo2Stock(env,body,origin){
    This keeps every prior receipt and prevents a stale browser from overwriting
    stock changed by another person since the last refresh. */
 async function mo2SetExactStock(env,body,origin){
-  const sku=mo2Sku(body.sku),actor=name(body.actor);
+  const sku=mo2Sku(body.sku),actor=name(body.actor),id=mo2NewId(body.id);
+  const duplicate=await mo2Existing(env,id);
+  if(duplicate)return mo2Duplicate(duplicate,id,origin);
   const exact=mo2Count(body.exactQuantity,'Exact stock quantity',true);
   const expected=body.expectedQuantity;
   assert(typeof expected==='number'&&Number.isFinite(expected)&&Math.abs(expected)<=1000000&&
@@ -503,11 +505,9 @@ async function mo2SetExactStock(env,body,origin){
   assert(Math.abs(delta)<=1000000,'Stock correction is too large');
   if(delta===0)return json({ok:true,recorded:false,unchanged:true,sku,exactQuantity:exact,
     previousQuantity:current,stockDelta:0,discordPosted:false},200,origin);
-  const d={id:mo2NewId(body.id),kind:'stock',product:product||'',actor,action:'set_exact',
+  const d={id,kind:'stock',product:product||'',actor,action:'set_exact',
     sku,quantity:delta,delta,previousQuantity:current,exactQuantity:exact,
     amountCents:0,bankDelta:0,status:'na',reason,notes};
-  const old=await mo2Existing(env,d.id);
-  if(old)return mo2Duplicate(old,d.id,origin);
   const insertSql=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
     'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ROUND(('+currentSql+')*1000)=?');
   const insert=env.DB.prepare(insertSql).bind(
