@@ -538,25 +538,171 @@ ${note('When does money change?', 'NOT PAID receipts do not change this balance.
 <div class="grid-two"><section class="card card-pad"><h3 class="panel-title">All bank movements</h3><p class="panel-desc">Purchases, crew wages, Molly member sales and manual corrections.</p><div class="history-table-wrap"><table class="history-table"><thead><tr><th>WHEN</th><th>TRANSACTION</th><th>RP NAME</th><th>AMOUNT</th><th>PAYMENT STATUS</th></tr></thead><tbody>${rows.length?rows.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td>${esc(jobName(e))}<br><small>${esc(e.id)}</small></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Recorded by ${rpName(e.actor)}</small></td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${signed(e.bankDeltaCents)}</td><td>${bankStatus(e)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">No settled bank movements yet.</td></tr>'}</tbody></table></div></section>
 <section class="card card-pad"><h3 class="panel-title">Manage joint bank cash</h3><p class="panel-desc">Make a deposit, record spending, or set the exact bank balance after an unexpected change. Every adjustment is logged.</p><div class="form-group"><label class="form-label" for="bank-action">Action</label><select class="form-select" id="bank-action"><option value="deposit">Add money / Deposit</option><option value="withdraw">Remove money / Withdraw</option><option value="set">Set exact bank balance</option></select></div><div class="form-grid" style="margin-top:17px">${field('bank-amount','Amount ($)','','number','min="0" step="0.01" placeholder="e.g. 5000"')}${field('bank-reason','Reason / opening balance','','text','maxlength="180"')}</div><div class="form-group" style="margin-top:17px">${field('bank-notes','Notes (optional)','','text','maxlength="400"')}</div><div class="submit-area" style="margin-top:18px"><button class="button full" id="bank-submit">＄ Post bank entry to Discord</button>${identity()}</div>${note('No actual transfer.','These are RP accounting entries only. Setting the exact balance creates an adjustment receipt with old and new amounts; it does not erase history. Anyone with this website can submit bank changes, so verify Discord receipts.')}</section></div>`;$('bank-submit').addEventListener('click',submitBank);}
 async function submitBank(){const d={action:$('bank-action').value,amount:Number($('bank-amount').value),reason:$('bank-reason').value.trim(),notes:$('bank-notes').value,expectedBalanceCents:Number(S.remote.bank?.balanceCents||0)};if(!Number.isFinite(d.amount)||(d.action==='set'?d.amount<0:d.amount<=0)||d.reason.length<1){notify('Enter a valid amount and a reason.','error');return;}if(!actor())return;const old=cash(d.expectedBalanceCents);const msg=d.action==='set'?`SET EXACT BANK BALANCE\n\nCurrent: ${old}\nNew: ${USD(d.amount)}\nChange: ${signed(cents(d.amount)-d.expectedBalanceCents)}\nReason: ${d.reason}\n\nThis will be logged in Discord and the ledger. Do you confirm?`:`${d.action.toUpperCase()} ${USD(d.amount)} in the recorded joint bank?\nReason: ${d.reason}\nA Discord receipt will be posted.`;if(!confirm(msg))return;await send('bank',d,'bank');}
-function stockPage(){const all=listSkus(),productRows=all.filter(x=>x.sku.startsWith('product:')),ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),c=cokeEstimateInfo();
-const table=(items)=>`<div class="history-table-wrap"><table class="history-table"><thead><tr><th>ITEM</th><th>SHARED QUANTITY</th></tr></thead><tbody>${items.map(x=>`<tr><td>${esc(x.name)}</td><td class="${stockQty(x.sku)<0?'negative':''}">${x.sku==='product:coke'&&stockQty(x.sku)<0?`0 counted • ${fmt(-stockQty(x.sku))} used from estimate`:fmt(stockQty(x.sku))}</td></tr>`).join('')}</tbody></table></div>`;
-APP.innerHTML=page('Stock inventory','Shared finished goods, Coke bricks in the chest, and estimated Coke bags remaining after usage.','STOCK / LIVE COUNTS')+offline()+`<div class="grid-two"><section class="card card-pad"><h3 class="panel-title">Finished products</h3>${table(productRows)}</section><section class="card card-pad"><h3 class="panel-title">Ingredients and supplies</h3>${table(ingredientRows)}</section></div>
-<section class="card card-pad coke-stock-estimate" style="margin-top:19px"><div class="history-tools">
-<h3 class="panel-title">COKE STOCK • BRICKS IN CHEST / ESTIMATED BAGS</h3>
+
+function stockCokeSummary(c){
+  return '<strong>How this works:</strong> Every Coke brick in the chest contributes 9–12 estimated bags. Molly uses one Coke bag per 10 pills. '+
+    (c.estimatedShortfall?'<strong class="negative">Warning: '+fmt(c.estimatedShortfall)+'–'+fmt(c.estimatedShortfallHigh)+' bags of older Coke use are not covered by the estimate; check earlier receipts.</strong> ':'')+
+    'Setting an exact chest-brick count changes its estimate; setting counted Coke bags only corrects the counted-bag ledger.';
+}
+function stockPage(){
+  const all=listSkus(),productRows=all.filter(x=>x.sku.startsWith('product:')),
+    ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),c=cokeEstimateInfo();
+  const table=items=>`<div class="history-table-wrap"><table class="history-table stock-items-table">
+  <thead><tr><th>ITEM</th><th>RECORDED QUANTITY</th><th>CORRECT</th></tr></thead>
+  <tbody>${items.map(x=>`<tr><td>${esc(x.name)}</td><td data-stock-total="${esc(x.sku)}" class="${stockQty(x.sku)<0?'negative':''}">${stockDisplayQty(x.sku)}</td>
+  <td><button type="button" class="small-link" data-stock-set="${esc(x.sku)}">Set exact</button></td></tr>`).join('')}</tbody></table></div>`;
+  APP.innerHTML=page('Stock inventory','Adjust shared stock without losing previous records. Set exact chest counts or add/remove deliveries.','STOCK / LIVE COUNTS')+offline()+`
+<div class="grid-two">
+<section class="card card-pad"><h3 class="panel-title">Finished products</h3>${table(productRows)}</section>
+<section class="card card-pad"><h3 class="panel-title">Ingredients and supplies</h3>${table(ingredientRows)}</section>
+</div>
+<section class="card card-pad coke-stock-estimate" style="margin-top:19px">
+<div class="history-tools"><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST / ESTIMATED BAGS</h3>
 <button type="button" class="button button-quiet" data-go="coke">Record Coke Run →</button></div>
 <div class="kpis">
-<div class="kpi"><div class="kpi-top"><span>COKE BRICKS IN CHEST</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Recorded bricks physically stored in the chest</small></div>
-<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per uncounted brick; includes chest stock</small></div>
-<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong>${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After all recorded bag usage, including Molly</small></div>
-<div class="kpi"><div class="kpi-top"><span>COUNTED COKE BAGS LEFT</span></div><strong>${fmt(c.confirmedBagsInStock)}</strong><small>Physically counted bags, excluding brick estimates</small></div>
-<div class="kpi"><div class="kpi-top"><span>COKE BAGS USED FOR MOLLY</span></div><strong>${fmt(c.mollyCokeBagsUsed)}</strong><small>1 Coke bag produces 10 Molly</small></div>
-<div class="kpi"><div class="kpi-top"><span>OLDER UNCOUNTED COKE RUN BRICKS</span></div><strong>${fmt(c.olderUncountedBricks)}</strong><small>Older reports not already in the chest count; included once</small></div>
+<div class="kpi"><div class="kpi-top"><span>COKE BRICKS IN CHEST</span></div><strong id="stock-coke-bricks">${fmt(c.bricksInInventory)}</strong><small>Recorded bricks physically stored in the chest</small></div>
+<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong id="stock-coke-gross">${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per brick; not confirmed bags</small></div>
+<div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS LEFT</span></div><strong id="stock-coke-remain">${fmt(c.estimatedAvailableMin)}–${fmt(c.estimatedAvailableMax)}</strong><small>After Molly and other recorded use</small></div>
+<div class="kpi"><div class="kpi-top"><span>COUNTED COKE BAGS LEFT</span></div><strong id="stock-coke-counted">${fmt(c.confirmedBagsInStock)}</strong><small>Counted bags, separate from the brick estimate</small></div>
+<div class="kpi"><div class="kpi-top"><span>COKE BAGS USED FOR MOLLY</span></div><strong id="stock-coke-molly">${fmt(c.mollyCokeBagsUsed)}</strong><small>1 Coke bag makes 10 Molly</small></div>
+<div class="kpi"><div class="kpi-top"><span>OLDER UNCOUNTED COKE RUN BRICKS</span></div><strong id="stock-coke-older">${fmt(c.olderUncountedBricks)}</strong><small>Older uncounted runs, included once</small></div>
 </div>
-<p class="panel-desc"><strong>How this works:</strong> Every brick already in the chest contributes 9–12 bags to estimated stock immediately. A Coke Run now adds its bricks straight into chest stock; it does not create confirmed bags until they are counted. ${c.estimatedShortfall?'<strong class="negative">Warning: '+fmt(c.estimatedShortfall)+'–'+fmt(c.estimatedShortfallHigh)+' previously recorded Coke bags are not covered by available stock estimates. Older usage and missing stock receipts need reconciliation.</strong> ':''}Molly production deducts 1 bag for every 10 pills and never charges the bank for the ingredient again.</p>
-${note('Estimated stock is not an exact count.','Bricks in the chest represent a range of possible Coke bags, not a guaranteed quantity. Confirming actual bags replaces the brick estimate; it never adds both. Coke Run wages stay $500 owed until payment is confirmed.')}
+<p class="panel-desc" id="stock-coke-summary">${stockCokeSummary(c)}</p>
+${note('Estimated stock is not an exact bag count.','Correct the number of bricks physically in the chest if it is wrong. Confirm actual bags on Coke Run when the brick is opened. No new wage is added by a stock correction.')}
 </section>
-<section class="card card-pad" style="margin-top:19px"><h3 class="panel-title">Stock correction / opening stock</h3><p class="panel-desc">Add existing stock once or correct an inaccurate count. Every change is logged in Discord.</p><div class="form-grid"><div class="form-group"><label class="form-label" for="stock-sku">Item</label><select id="stock-sku" class="form-select">${all.map(x=>`<option value="${esc(x.sku)}">${esc(x.name)}</option>`).join('')}</select></div>${field('stock-delta','Quantity change (+ add, − subtract)','','number','step="0.001" placeholder="e.g. 50 or -5"')}</div><div class="form-grid" style="margin-top:18px">${field('stock-reason','Reason','','text','maxlength="180"')}${field('stock-notes','Notes','','text','maxlength="400"')}</div><div class="submit-area" style="margin-top:18px"><button class="button" type="button" id="stock-submit">◫ Post stock correction</button>${identity()}</div>${note('Starting stock matters.','If materials were bought before you started logging purchases, add their starting amounts here. Negative counts flag missing earlier records.')}</section>`;$('stock-submit').addEventListener('click',submitStock);}
-async function submitStock(){const d={sku:$('stock-sku').value,delta:Number($('stock-delta').value),reason:$('stock-reason').value.trim(),notes:$('stock-notes').value};if(!Number.isFinite(d.delta)||d.delta===0||Math.abs(d.delta)>1000000||!d.reason){notify('Enter a non-zero change and a reason.','error');return;}if(!actor())return;if(!confirm(`Adjust ${skuMap.get(d.sku)?.name||d.sku} by ${d.delta}?\nReason: ${d.reason}\nThis posts a stock correction receipt.`))return;await send('stock',d,'stock');}
+<section class="card card-pad" id="stock-correction-card" style="margin-top:19px">
+<h3 class="panel-title">Correct stock / set exact amount</h3>
+<p class="panel-desc">Choose whether to add a delivery, remove items used, or enter the exact count you can physically see. Every actual correction is logged in Discord, without resetting the ledger.</p>
+<div class="form-grid">
+<div class="form-group"><label class="form-label" for="stock-sku">Item to correct</label>
+<select id="stock-sku" class="form-select">${all.map(x=>`<option value="${esc(x.sku)}">${esc(x.name)}</option>`).join('')}</select></div>
+<div class="form-group"><label class="form-label" for="stock-mode">What do you want to do?</label>
+<select id="stock-mode" class="form-select">
+<option value="add">+ Add stock</option><option value="remove">− Remove stock</option>
+<option value="set">✓ Set exact amount counted</option>
+</select></div></div>
+<div class="form-grid" style="margin-top:16px">
+${field('stock-amount','Amount to add','','number','min="0" max="1000000" step="0.001" placeholder="Enter an amount"')}
+<div class="form-group stock-current-box"><span class="form-label">CURRENT RECORDED AMOUNT</span>
+<strong id="stock-current-qty">0</strong><small id="stock-item-help">Select a stock item.</small></div>
+</div>
+<div class="stock-change-preview" id="stock-preview" aria-live="polite">Enter an amount to preview the correction.</div>
+${note('Exact count vs change.','If the website says 50 Molly but you physically have 37, choose Set exact and enter 37. The website records −13 as an adjustment while keeping every earlier report.')}
+<div class="form-grid" style="margin-top:18px">
+${field('stock-reason','Why are you correcting stock?','','text','maxlength="180" placeholder="e.g. Counted 37 pills in the chest"')}
+${field('stock-notes','Notes (optional)','','text','maxlength="400"')}</div>
+<div class="submit-area" style="margin-top:18px"><button class="button" type="button" id="stock-submit" disabled>◫ Save stock correction</button>${identity()}</div>
+<p class="panel-desc" id="stock-cloudflare-help"></p>
+</section>`;
+  ['stock-sku','stock-mode','stock-amount','stock-reason'].forEach(id=>{
+    $(id).addEventListener(id==='stock-reason'?'input':'change',updateStockPreview);
+  });
+  $('stock-amount').addEventListener('input',updateStockPreview);
+  $('stock-submit').addEventListener('click',submitStock);
+  APP.querySelectorAll('[data-stock-set]').forEach(button=>button.addEventListener('click',()=>{
+    $('stock-sku').value=button.dataset.stockSet;
+    $('stock-mode').value='set';
+    $('stock-amount').value=String(Math.max(0,stockQty(button.dataset.stockSet)));
+    updateStockPreview();
+    $('stock-correction-card').scrollIntoView({behavior:'smooth',block:'center'});
+    $('stock-amount').focus({preventScroll:true});
+    $('stock-amount').select();
+  }));
+  updateStockPreview();
+}
+function stockDisplayQty(sku){
+  const q=stockQty(sku);
+  return sku==='product:coke'&&q<0?'0 counted • '+fmt(-q)+' used before count':fmt(q);
+}
+function stockInputValues(){
+  const sku=$('stock-sku')?.value||'',
+    mode=$('stock-mode')?.value||'add',raw=$('stock-amount')?.value.trim()||'';
+  const amount=raw===''?NaN:Number(raw),current=stockQty(sku);
+  const isWhole=sku.startsWith('product:')||sku==='ing:brick';
+  const valid=raw!==''&&Number.isFinite(amount)&&amount>=0&&amount<=1000000&&
+    Math.abs(amount*1000-Math.round(amount*1000))<.00001&&
+    (!isWhole||Number.isInteger(amount))&&(mode==='set'||amount>0);
+  const delta=mode==='set'?amount-current:mode==='remove'?-amount:amount;
+  const after=current+delta;
+  return {sku,mode,amount,current,isWhole,valid:valid&&Math.abs(delta)<=1000000,
+    delta:Number(delta.toFixed(3)),after:Number(after.toFixed(3))};
+}
+function updateStockPreview(){
+  if(!$('stock-sku')||!$('stock-preview'))return;
+  const v=stockInputValues(),named=skuMap.get(v.sku)?.name||v.sku;
+  const canSet=S.remote.capabilities?.stockExact===true;
+  $('stock-current-qty').textContent=fmt(v.current);
+  $('stock-item-help').textContent=v.sku==='ing:brick'
+    ?'Chest bricks: 1 brick = 9–12 estimated Coke bags. This is not counted bags.'
+    :v.sku==='product:coke'
+      ?'Counted Coke bags only. Historical usage may leave a negative recorded balance; chest bricks are separate.'
+      :v.isWhole?'Use whole items, not fractions.':'Fractional amounts up to 3 decimal places are supported.';
+  const label=v.mode==='set'?'Exact amount physically counted':v.mode==='remove'?'Amount to remove':'Amount to add';
+  const inputLabel=document.querySelector('label[for="stock-amount"]');
+  if(inputLabel)inputLabel.textContent=label;
+  $('stock-amount').step=v.isWhole?'1':'0.001';
+  const help=$('stock-cloudflare-help');
+  if(help)help.textContent=v.mode==='set'&&!canSet
+    ?'Set exact needs the latest Cloudflare Worker. Existing add/remove actions still work.':'';
+  const btn=$('stock-submit');
+  const reason=$('stock-reason')?.value.trim()||'';
+  const allowed=v.valid&&reason.length>0&&(v.mode!=='set'||canSet);
+  btn.disabled=!allowed;
+  btn.textContent=v.mode==='set'?'✓ Set exact stock amount':v.mode==='remove'?'− Record stock removal':'+ Record stock addition';
+  if(!v.valid){
+    $('stock-preview').textContent=v.mode==='set'
+      ?'Enter the exact amount you physically counted (0 is allowed).'
+      :'Enter a positive amount. Whole products and chest bricks cannot have fractions.';
+    return;
+  }
+  const change=(v.delta>=0?'+':'')+fmt(v.delta);
+  $('stock-preview').textContent=named+' • Recorded: '+fmt(v.current)+
+    ' → After: '+fmt(v.after)+' ('+change+' adjustment).'+
+    (v.after<0?' WARNING: this produces negative recorded stock.':'')+
+    (v.mode==='set'?' Previous receipts will remain unchanged.':'');
+}
+function syncStockLive(){
+  if(S.view!=='stock'||!$('stock-correction-card'))return;
+  APP.querySelectorAll('[data-stock-total]').forEach(cell=>{
+    const sku=cell.dataset.stockTotal;
+    cell.textContent=stockDisplayQty(sku);
+    cell.classList.toggle('negative',stockQty(sku)<0);
+  });
+  const c=cokeEstimateInfo(),byId={
+    'stock-coke-bricks':fmt(c.bricksInInventory),
+    'stock-coke-gross':fmt(c.minBags)+'–'+fmt(c.maxBags),
+    'stock-coke-remain':fmt(c.estimatedAvailableMin)+'–'+fmt(c.estimatedAvailableMax),
+    'stock-coke-counted':fmt(c.confirmedBagsInStock),
+    'stock-coke-molly':fmt(c.mollyCokeBagsUsed),
+    'stock-coke-older':fmt(c.olderUncountedBricks)
+  };
+  for(const [id,value] of Object.entries(byId))if($(id))$(id).textContent=value;
+  if($('stock-coke-summary'))$('stock-coke-summary').innerHTML=stockCokeSummary(c);
+  updateStockPreview();
+}
+async function submitStock(){
+  const v=stockInputValues(),reason=$('stock-reason')?.value.trim()||'',
+    notes=$('stock-notes')?.value||'',label=skuMap.get(v.sku)?.name||v.sku;
+  if(!v.valid){notify('Enter a valid amount. Finished products and bricks need whole numbers.','error');return;}
+  if(!reason){notify('Enter a reason for this stock correction.','error');$('stock-reason').focus();return;}
+  if(v.mode==='set'&&S.remote.capabilities?.stockExact!==true){
+    notify('Deploy the latest Cloudflare Worker to enable Set Exact Amount.','error');return;
+  }
+  if(v.mode==='set'&&v.delta===0){notify('The current recorded amount already matches that exact count. No change needed.','success');return;}
+  if(!actor())return;
+  const question=v.mode==='set'
+    ?'SET EXACT STOCK COUNT: '+label+'\\n\\nCurrently recorded: '+fmt(v.current)+
+      '\\nExact counted amount: '+fmt(v.amount)+'\\nCorrection: '+(v.delta>=0?'+':'')+fmt(v.delta)
+    :'ADJUST STOCK: '+label+'\\n\\n'+(v.mode==='add'?'Add ':'Remove ')+fmt(v.amount)+
+      '\\nCurrent: '+fmt(v.current)+'\\nAfter: '+fmt(v.after);
+  if(!confirm(question+'\\n\\nReason: '+reason+
+      '\\nBank money and original receipts are unchanged.\\nA Discord receipt will be posted.'))return;
+  if(v.mode==='set'){
+    await send('stock-set',{sku:v.sku,exactQuantity:v.amount,expectedQuantity:v.current,reason,notes},'stock-exact-'+v.sku);
+  }else{
+    await send('stock',{sku:v.sku,delta:v.delta,reason,notes},'stock-'+v.sku);
+  }
+}
 function historyPage(){const entries=(S.remote.events||[]).filter(e=>S.filter==='all'||(S.filter==='deleted'?e.action==='deleted':e.kind===S.filter&&e.action!=='deleted'));const legacy=S.remote.legacy||[];APP.innerHTML=page('Report history','View your reports and delete test orders. Removed entries no longer affect stock or the joint bank.','REPORTS / AUDIT TRAIL')+offline()+`<section class="card card-pad"><div class="history-tools"><h3 class="panel-title">Latest reports</h3><div class="form-actions"><select class="form-select" id="history-filter"><option value="all">All records</option>${['production','supplies','molly_buy','d_collection','withdrawal','payment','bank','stock','deleted'].map(k=>`<option value="${k}" ${S.filter===k?'selected':''}>${k.replace('_',' ')}</option>`).join('')}</select><button class="button button-quiet" type="button" id="history-refresh">↻ Refresh</button></div></div>${note("Remove test orders safely.","Use Delete beside a report to remove it from the live ledger. Linked payment confirmations are removed with the original report, and bank/stock totals recalculate. A short Discord deletion receipt and an audit record remain.")}<div class="history-table-wrap"><table class="history-table"><thead><tr><th>DATE</th><th>EVENT</th><th>RP NAME • PERSON</th><th>QTY</th><th>VALUE</th><th>BANK</th><th>STATUS</th><th>REPORT ID</th></tr></thead><tbody>${entries.length?entries.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td><strong>${esc(jobName(e))}</strong></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Reported by ${rpName(e.actor)}</small></td><td>${fmt(e.quantity||0)}</td><td>${cash(e.amountCents||0)}</td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${e.bankDeltaCents?signed(e.bankDeltaCents):'—'}</td><td>${isPaymentReceipt(e)?receiptStatus(e):e.kind==='payment'?bankStatus(e):statusPill(e.paymentStatus)}</td><td><button type="button" class="small-link" data-copy="${esc(e.id)}">${esc(e.id)} ⧉</button>${e.action==="deleted"?"":`<button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete report ${esc(e.id)}">Delete</button>`}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">No records match your filter.</td></tr>'}</tbody></table></div></section>
 <section class="card card-pad" style="margin-top:19px"><h3 class="panel-title">Earlier reports — before bank update</h3><p class="panel-desc">Earlier reports remain saved and included in finished stock. They do not change the new bank opening balance.</p><div class="report-list">${legacy.length?legacy.slice(0,30).map(e=>`<div class="report-row"><div><strong>${esc(e.product)} ${esc(e.type)}</strong><small>${rpName(e.actor)} · ${fmt(e.quantity)} units · ${date(e.created_at)}</small></div><span class="mono">${esc(e.id)} <button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete earlier report ${esc(e.id)}">Delete</button></span></div>`).join(''):'<div class="empty">No earlier reports found.</div>'}</div></section>`;$('history-filter').addEventListener('change',e=>{S.filter=e.target.value;historyPage();});$('history-refresh').addEventListener('click',async()=>{try{await refresh(true);notify('Report history updated.','success');}catch(e){notify(e.message,'error');}});}
 async function deleteReport(reportId){
