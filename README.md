@@ -11,6 +11,16 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+## Overview dashboard: Molly stock and rotating crew earnings (December 2026)
+
+The Overview shows **Molly pills in stock** (produced minus sold or taken out) alongside the main bank indicators.
+
+A **Crew Earnings • Member Spotlight** rotates through every crew member with recorded production wages every 5.5 seconds. It displays a **bold RP name**, **total wages earned**, **already paid**, **still owed**, and number of paid-wage jobs. Use the previous/next arrows to switch manually; it stops auto-rotating while hovered/focused or when reduced-motion mode is enabled.
+
+Earnings are attributed to the **payee on a production or Coke Run report** (falling back to the reporter if no payee was provided). This is a lifetime aggregation across all current `mo_events` production wage records; reimbursements, manual bank entries, member purchases and sales are **not** counted as personal earnings. Statuses come from the original receipts, so marking wages **Paid** updates the paid/owed split without changing the total earned or deducting bank money twice. Deleted test reports are excluded. Different capitalization of the same RP name is grouped together.
+
+**Deploy the latest Cloudflare Worker** to enable the member list, then refresh the GitHub Pages site. Until the Worker is updated, the spotlight shows a setup message instead of inaccurate totals. Existing D1 stock and bank records are preserved; no schema changes are necessary.
+
 ## Coke bags used for Molly (December 2026)
 
 **1 Coke bag makes 10 Molly pills.** Each Molly batch now requires exactly one Coke bag and posts a negative Coke stock movement; two batches require two bags. The server rejects an incorrect Coke quantity so the stock estimate cannot be understated by changing a recipe field.
