@@ -586,6 +586,126 @@ async function mo4DeleteReport(env,body,origin){
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',deletionId).run();
   return json({ok:true,deleted:true,recorded:true,reportId:deletionId,deletedReportId:relatedId,linkedPaymentsDeleted:related.length,bankDeltaCents:-oldBank,discordPosted:sent},200,origin);
 }
+
+/* Read-only finance audit. Calculate receipt settlement independently from bank event sums,
+   so a payment marked PAID but missing its bank movement is detectable. */
+async function moMoneyAudit(env,origin,pageRaw=0){
+  const page=Math.max(0,Math.min(10000,Math.floor(Number(pageRaw)||0))),pageSize=150;
+  const receiptCte=`WITH receipts AS (
+    SELECT o.id,o.kind,o.product,o.action,o.actor,o.details_json,o.created_at,
+      o.amount_cents,o.payment_status,
+      CASE WHEN (o.kind='molly_buy' AND o.action='sale')
+                OR (o.kind='withdrawal' AND o.action='sell') THEN 1 ELSE -1 END AS sign,
+      o.bank_delta_cents+COALESCE((
+        SELECT SUM(p.bank_delta_cents) FROM mo_events p
+        WHERE p.kind='payment' AND p.related_id=o.id
+      ),0) AS moved
+    FROM mo_events o
+    WHERE o.amount_cents>0 AND (
+      o.kind IN ('production','supplies','molly_buy')
+      OR (o.kind='withdrawal' AND o.action='sell')
+    )
+  )`;
+  const summary=await env.DB.prepare(receiptCte+`
+    SELECT
+      COUNT(*) AS receipt_count,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND sign=1 THEN amount_cents ELSE 0 END),0) AS settled_income,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND sign=-1 THEN amount_cents ELSE 0 END),0) AS settled_expenses,
+      COALESCE(SUM(CASE WHEN payment_status<>'paid' AND sign=1 THEN amount_cents ELSE 0 END),0) AS unpaid_income,
+      COALESCE(SUM(CASE WHEN payment_status<>'paid' AND sign=-1 THEN amount_cents ELSE 0 END),0) AS unpaid_expenses,
+      SUM(CASE WHEN payment_status<>'paid' AND sign=1 THEN 1 ELSE 0 END) AS unpaid_income_count,
+      SUM(CASE WHEN payment_status<>'paid' AND sign=-1 THEN 1 ELSE 0 END) AS unpaid_expenses_count,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND
+         (kind='molly_buy' AND action='sale' OR kind='withdrawal' AND action='sell' AND product='molly')
+         THEN amount_cents ELSE 0 END),0) AS molly_received,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND kind='withdrawal' AND action='sell'
+         AND product<>'molly' THEN amount_cents ELSE 0 END),0) AS other_sales_received,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND kind='production'
+         THEN amount_cents ELSE 0 END),0) AS wages_paid,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND kind='supplies'
+         THEN amount_cents ELSE 0 END),0) AS supplies_paid,
+      COALESCE(SUM(CASE WHEN payment_status='paid' AND kind='molly_buy' AND action<>'sale'
+         THEN amount_cents ELSE 0 END),0) AS older_molly_buy_paid,
+      COALESCE(SUM(CASE WHEN moved <> CASE WHEN payment_status='paid' THEN sign*amount_cents ELSE 0 END
+         THEN 1 ELSE 0 END),0) AS discrepancy_count,
+      COALESCE(SUM(moved-(CASE WHEN payment_status='paid' THEN sign*amount_cents ELSE 0 END)),0) AS discrepancy_cents
+    FROM receipts`).first();
+  const amounts=await env.DB.prepare(`SELECT
+    COALESCE(SUM(bank_delta_cents),0) AS bank_total,
+    COALESCE(SUM(CASE WHEN bank_delta_cents>0 THEN bank_delta_cents ELSE 0 END),0) AS all_in,
+    COALESCE(SUM(CASE WHEN bank_delta_cents<0 THEN -bank_delta_cents ELSE 0 END),0) AS all_out,
+    COALESCE(SUM(CASE WHEN kind='bank' THEN bank_delta_cents ELSE 0 END),0) AS manual_net,
+    COUNT(CASE WHEN kind='bank' AND action='set' THEN 1 END) AS bank_resets,
+    COUNT(CASE WHEN bank_delta_cents<>0 THEN 1 END) AS money_movements
+    FROM mo_events`).first();
+  const expected=(Number(summary?.settled_income)||0)-(Number(summary?.settled_expenses)||0)+(Number(amounts?.manual_net)||0);
+  const outstanding=await env.DB.prepare(receiptCte+`
+    SELECT id,kind,product,actor,created_at AS createdAt,
+      CASE WHEN sign=1 THEN 'in' ELSE 'out' END AS direction,
+      COALESCE(NULLIF(TRIM(json_extract(details_json,
+        CASE WHEN sign=1 THEN '$.source' ELSE '$.payee' END)),''),actor) AS person,
+      amount_cents AS amountCents,payment_status AS paymentStatus
+    FROM receipts WHERE payment_status<>'paid'
+    ORDER BY created_at DESC,id DESC LIMIT 250`).all();
+  const mismatches=await env.DB.prepare(receiptCte+`
+    SELECT id,kind,product,actor,created_at AS createdAt,amount_cents AS amountCents,
+      payment_status AS paymentStatus,moved AS actualMovedCents,
+      CASE WHEN payment_status='paid' THEN sign*amount_cents ELSE 0 END AS expectedMovedCents
+    FROM receipts WHERE moved <> CASE WHEN payment_status='paid' THEN sign*amount_cents ELSE 0 END
+    ORDER BY created_at DESC,id DESC LIMIT 100`).all();
+  // Window balance is calculated across EVERY event, not just the displayed 150.
+  const movements=await env.DB.prepare(`WITH running AS (
+    SELECT rowid AS sequence,id,kind,product,action,actor,related_id,created_at,
+      amount_cents,bank_delta_cents,details_json,
+      SUM(bank_delta_cents) OVER (ORDER BY rowid ROWS UNBOUNDED PRECEDING) AS balance_after
+    FROM mo_events
+  )
+  SELECT r.sequence,r.id,r.kind,r.product,r.action,r.actor,r.related_id AS relatedId,
+    r.created_at AS createdAt,r.amount_cents AS amountCents,
+    r.bank_delta_cents AS deltaCents,r.balance_after AS balanceAfterCents,
+    COALESCE(NULLIF(TRIM(json_extract(r.details_json,'$.reason')),''),'') AS reason,
+    COALESCE(NULLIF(TRIM(json_extract(r.details_json,'$.person')),''),
+      NULLIF(TRIM(json_extract(r.details_json,'$.source')),''),
+      NULLIF(TRIM(json_extract(r.details_json,'$.payee')),''),
+      NULLIF(TRIM(json_extract(r.details_json,'$.recipient')),''),r.actor) AS person
+  FROM running r
+  WHERE r.bank_delta_cents<>0 OR (r.kind='bank' AND r.action='set')
+  ORDER BY r.sequence DESC LIMIT ? OFFSET ?`).bind(pageSize,page*pageSize).all();
+  const legacy=await env.DB.prepare(`SELECT COUNT(*) AS paid_count,
+    COALESCE(SUM(total_cents),0) AS paid_value
+    FROM reports WHERE type='withdrawal' AND action='sell' AND payment_status='paid'`).first();
+  return json({ok:true,version:1,readOnly:true,page,pageSize,
+    summary:{
+      bankBalanceCents:Number(amounts?.bank_total)||0,
+      totalMoneyInCents:Number(amounts?.all_in)||0,
+      totalMoneyOutCents:Number(amounts?.all_out)||0,
+      expectedBalanceCents:expected,
+      differenceCents:(Number(amounts?.bank_total)||0)-expected,
+      manualBankNetCents:Number(amounts?.manual_net)||0,
+      manualBankResetCount:Number(amounts?.bank_resets)||0,
+      movementCount:Number(amounts?.money_movements)||0,
+      receiptCount:Number(summary?.receipt_count)||0,
+      settledIncomeCents:Number(summary?.settled_income)||0,
+      settledExpenseCents:Number(summary?.settled_expenses)||0,
+      unpaidIncomeCents:Number(summary?.unpaid_income)||0,
+      unpaidExpenseCents:Number(summary?.unpaid_expenses)||0,
+      unpaidIncomeCount:Number(summary?.unpaid_income_count)||0,
+      unpaidExpenseCount:Number(summary?.unpaid_expenses_count)||0,
+      mollyReceivedCents:Number(summary?.molly_received)||0,
+      otherSalesReceivedCents:Number(summary?.other_sales_received)||0,
+      wagesPaidCents:Number(summary?.wages_paid)||0,
+      suppliesPaidCents:Number(summary?.supplies_paid)||0,
+      olderMollyBuyPaidCents:Number(summary?.older_molly_buy_paid)||0,
+      receiptMismatchCount:Number(summary?.discrepancy_count)||0,
+      receiptMismatchCents:Number(summary?.discrepancy_cents)||0,
+      legacyPaidSalesCount:Number(legacy?.paid_count)||0,
+      legacyPaidSalesValueCents:Number(legacy?.paid_value)||0
+    },
+    outstanding:outstanding.results||[],mismatches:mismatches.results||[],
+    movements:movements.results||[]
+  },200,origin);
+}
+
 async function mo2State(env,origin){
   const [sum,oldS,stats,history]=await Promise.all([
     env.DB.prepare('SELECT sku,COALESCE(SUM(delta),0) AS qty FROM mo_stock_moves GROUP BY sku').all(),
@@ -809,7 +929,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL},200,origin);
@@ -817,6 +937,8 @@ export default {
     try{
       if(path==="/api/state")return await state(env,origin);
       if(path==="/api/v2/state")return await mo2State(env,origin);
+      if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
+
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
       if(path==="/api/v2/production")return await mo2Production(env,body,origin);
