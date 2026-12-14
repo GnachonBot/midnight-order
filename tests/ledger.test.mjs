@@ -1251,3 +1251,76 @@ test('Purchase form supports optional $5/free delivery and custom receipt-only l
   assert.match(source,/receipt-only/);
   assert.match(source,/purchase-delivery-total/);
 });
+
+test('Discord distinguishes unpaid red, pending red and paid gold on supply receipts and payment corrections',async()=>{
+  const red=0xE24A4A,gold=0xD4AF37;
+  const base={actor:'Color Check RP',items:[],customItems:[{name:'Receipt-only item',quantity:2,unitCost:10}],deliveryFee:false,vendor:'Colour Test Shop',notes:''};
+  let r=await call('/api/v2/supplies',{...base,id:'MO-20261214-CLRAAA',paymentStatus:'unpaid'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  let receipt=posted.at(-1).embeds[0];
+  assert.equal(receipt.color,red);
+  assert.equal(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,'✕ NOT PAID • No money received / sent');
+  r=await call('/api/v2/supplies',{...base,id:'MO-20261214-CLRAAB',paymentStatus:'pending'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  receipt=posted.at(-1).embeds[0];
+  assert.equal(receipt.color,red);
+  assert.match(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,/NOT PAID.*pending/);
+  const before=await s();
+  r=await call('/api/v2/supplies',{...base,id:'MO-20261214-CLRAAC',paymentStatus:'paid'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  receipt=posted.at(-1).embeds[0];
+  assert.equal(receipt.color,gold);
+  assert.match(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,/PAID/);
+  assert.equal((await s()).bank.balanceCents,before.bank.balanceCents-2000);
+  r=await call('/api/v2/payment',{id:'PC-20261214-CLRAAD',actor:'Treasurer RP',
+    reportId:'MO-20261214-CLRAAA',paymentStatus:'paid',notes:'Money actually sent'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  receipt=posted.at(-1).embeds[0];
+  assert.equal(receipt.color,gold,'Confirm PAID must be gold');
+  assert.match(receipt.description,/SENT OUT OF THE JOINT BANK/);
+  assert.match(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,/PAID/);
+  r=await call('/api/v2/payment',{id:'PC-20261214-CLRAAE',actor:'Treasurer RP',
+    reportId:'MO-20261214-CLRAAA',paymentStatus:'unpaid',notes:'Mistake, money was not sent'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  receipt=posted.at(-1).embeds[0];
+  assert.equal(receipt.color,red,'Reversal to NOT PAID must be red');
+  assert.match(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,/NOT PAID/);
+  const final=await s();
+  assert.equal(final.paymentLedger.find(x=>x.id==='MO-20261214-CLRAAA')?.paymentStatus,'unpaid');
+  assert.equal(final.paymentLedger.find(x=>x.id==='MO-20261214-CLRAAC')?.paymentStatus,'paid');
+});
+test('Discord sales and crew wages inherit payment colours while stock-only actions stay neutral',async()=>{
+  const red=0xE24A4A,gold=0xD4AF37,purple=0x9460B3;
+  let r=await call('/api/v2/molly-buy',{id:'MO-20261214-CLRABA',actor:'Seller RP',
+    seller:'Seller RP',source:'Buyer RP',quantity:1,paymentStatus:'unpaid',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(posted.at(-1).embeds[0].color,red);
+  r=await call('/api/v2/molly-buy',{id:'MO-20261214-CLRABB',actor:'Seller RP',
+    seller:'Seller RP',source:'Buyer RP',quantity:1,paymentStatus:'paid',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(posted.at(-1).embeds[0].color,gold);
+  r=await call('/api/v2/withdrawal',{id:'MO-20261214-CLRABC',actor:'Seller RP',
+    product:'molly',action:'sell',quantity:1,unitPrice:10,paymentStatus:'pending',recipient:'Buyer RP',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(posted.at(-1).embeds[0].color,red);
+  r=await call('/api/v2/withdrawal',{id:'MO-20261214-CLRABD',actor:'Seller RP',
+    product:'molly',action:'use',quantity:1,unitPrice:0,paymentStatus:'na',recipient:'Crew RP',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(posted.at(-1).embeds[0].color,purple);
+  r=await call('/api/v2/stock',{id:'MO-20261214-CLRABE',actor:'Stock RP',
+    sku:'ing:water',delta:1,reason:'Colour verification',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(posted.at(-1).embeds[0].color,purple);
+});
+test('All money forms default to NOT PAID and selecting a receipt does not auto-confirm payment',()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  for(const name of ['purchase-status','mb-status','out-status','pay-status']){
+    assert.match(app,new RegExp('name="'+name+'" value="unpaid" checked'),
+      name+' must default to NOT PAID');
+    assert.doesNotMatch(app,new RegExp('name="'+name+'" value="paid" checked'),
+      name+' must never default PAID');
+  }
+  assert.match(app,/receipt\?\.paymentStatus==='paid'\?'paid':'unpaid'/);
+  assert.match(app,/'pay-status'\]:checked/);
+  assert.match(app,/value\|\|'unpaid'/);
+});
