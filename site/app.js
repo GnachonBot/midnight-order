@@ -80,7 +80,7 @@ function receiptStatus(e){
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
 function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
-function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');if(dossierSound)void dossierSetMusic(false);}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierCloseFeatured();if(dossierSound)void dossierSetMusic(false);}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -187,7 +187,7 @@ function dossierCard(p,index){
   </section>`;
 }
 
-let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierSound=false,dossierAudio=null,dossierSoundTimer=null,dossierBeat=0;
+let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierSound=false,dossierYouTubeOpen=false,dossierAudio=null,dossierSoundTimer=null,dossierBeat=0;
 function dossierMembers(){
   const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
   return DOSSIER_ORDER.map(id=>{
@@ -235,6 +235,35 @@ async function dossierSetMusic(on){
   const toggle=APP.querySelector('.dossier-sound');
   if(toggle){toggle.textContent=dossierSound?'♫ SOUND ON':'♪ SOUND OFF';toggle.setAttribute('aria-pressed',String(dossierSound));}
 }
+
+/* A user-initiated, continuously visible YouTube embed, never hidden audio playback. */
+const DOSSIER_FEATURED_VIDEO='ObdLMGNPs2k';
+function dossierCloseFeatured(){
+  dossierYouTubeOpen=false;
+  document.getElementById('mo-featured-video')?.remove();
+  const toggle=APP.querySelector('.dossier-featured-toggle');
+  if(toggle){toggle.textContent='▶ FEATURED TRACK';toggle.setAttribute('aria-expanded','false');}
+}
+function dossierToggleFeatured(){
+  if(dossierYouTubeOpen){dossierCloseFeatured();return;}
+  if(dossierSound)void dossierSetMusic(false);
+  const dock=document.createElement('aside');
+  dock.id='mo-featured-video';
+  dock.className='dossier-featured-dock';
+  dock.setAttribute('aria-label','Featured YouTube music video');
+  const source='https://www.youtube-nocookie.com/embed/'+DOSSIER_FEATURED_VIDEO+
+    '?playsinline=1&loop=1&playlist='+DOSSIER_FEATURED_VIDEO;
+  dock.innerHTML='<div class="dossier-featured-top"><span>♫ FAMILY THEME • YOUTUBE</span>'+
+    '<button type="button" class="dossier-featured-close" aria-label="Close video and stop music">✕</button></div>'+
+    '<iframe title="Midnight Order featured music video" src="'+source+'" loading="eager" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>'+
+    '<div class="dossier-featured-foot"><span>Click play in the video</span>'+
+    '<a href="https://www.youtube.com/watch?v='+DOSSIER_FEATURED_VIDEO+'" target="_blank" rel="noopener noreferrer">Open YouTube</a></div>';
+  dossierYouTubeOpen=true;
+  document.body.appendChild(dock);
+  dock.querySelector('.dossier-featured-close').addEventListener('click',dossierCloseFeatured);
+  const toggle=APP.querySelector('.dossier-featured-toggle');
+  if(toggle){toggle.textContent='■ CLOSE TRACK';toggle.setAttribute('aria-expanded','true');}
+}
 function dossierEnter(id){
   dossierSelected=DOSSIER_ROSTER.some(m=>m.id===id)?id:null;
   dossierPanel='story';dossierStoryPage=0;
@@ -277,7 +306,7 @@ function renderDossierPage(){
   APP.innerHTML='<main class="dossier-game" aria-label="Midnight Order interactive family archive">'+
     '<div class="dossier-game-grain" aria-hidden="true"></div>'+
     '<header class="dossier-game-top"><div class="dossier-game-mark"><span>MO</span><div>MIDNIGHT ORDER<small>THE FAMILY ARCHIVE • CLASSIFIED</small></div></div>'+
-    '<div class="dossier-game-actions"><button type="button" class="dossier-game-btn dossier-sound" aria-pressed="'+String(dossierSound)+'">'+(dossierSound?'♫ SOUND ON':'♪ SOUND OFF')+'</button>'+
+    '<div class="dossier-game-actions"><button type="button" class="dossier-game-btn dossier-featured-toggle" aria-expanded="'+String(dossierYouTubeOpen)+'">'+(dossierYouTubeOpen?'■ CLOSE TRACK':'▶ FEATURED TRACK')+'</button><button type="button" class="dossier-game-btn dossier-sound" aria-pressed="'+String(dossierSound)+'">'+(dossierSound?'♫ SOUND ON':'♪ SOUND OFF')+'</button>'+
     '<button type="button" class="dossier-game-btn dossier-exit">✕ EXIT ARCHIVE</button></div></header>'+
     (person?
       '<section class="dossier-game-file" key="'+esc(person.id)+'"><div class="dossier-game-file-head"><button type="button" class="dossier-game-btn dossier-back">← FAMILY ROSTER</button><span>FILE / '+esc(person.id.toUpperCase())+' • '+(person.level?'HIGH COMMAND':'FAMILY')+'</span></div>'+
@@ -296,7 +325,8 @@ function renderDossierPage(){
       '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A FILE TO ENTER</span></div></section>')+
     '</main>';
   APP.querySelector('.dossier-exit').addEventListener('click',()=>open('dashboard'));
-  APP.querySelector('.dossier-sound').addEventListener('click',()=>void dossierSetMusic(!dossierSound));
+  APP.querySelector('.dossier-featured-toggle').addEventListener('click',dossierToggleFeatured);
+  APP.querySelector('.dossier-sound').addEventListener('click',()=>{if(!dossierSound)dossierCloseFeatured();void dossierSetMusic(!dossierSound);});
   APP.querySelector('.dossier-back')?.addEventListener('click',()=>dossierEnter(null));
   APP.querySelector('.dossier-reload')?.addEventListener('click',()=>void loadDossierFiles(true));
   APP.querySelectorAll('[data-dossier-member]').forEach(b=>b.addEventListener('click',()=>dossierEnter(b.dataset.dossierMember)));
