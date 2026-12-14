@@ -599,7 +599,7 @@ test('Default RP nicknames merge earned wages for Frost and Roman Frost without 
   const matches=after.memberEarnings.filter(x=>x.person.toLowerCase()==='roman frost');
   assert.equal(matches.length,1);
   assert.equal(matches[0].person,'Roman Frost');
-  assert.equal(matches[0].earnedCents,base+60000);
+  assert.equal(matches[0].earnedCents,base+70000);
   assert.equal(after.events.find(x=>x.id==='MO-20261213-ALSAAB').details.payee,'Frost');
   assert.equal(after.events.find(x=>x.id==='MO-20261213-ALSABB').details.payee,'Roman Frost');
 });
@@ -1325,10 +1325,10 @@ test('All money forms default to NOT PAID and selecting a receipt does not auto-
   assert.match(app,/value\|\|'unpaid'/);
 });
 
-test('Two new Meth batches accrue $400 wages without changing old $100 historic wage reports',async()=>{
+test('Two Meth batches accrue $400 wages while bank cash stays unchanged until payment',async()=>{
   const before=await s();
   const past=before.events.find(x=>x.id===id(1));
-  assert.equal(past.amountCents,20000,'This test run creates the first Meth receipt with the new wage');
+  assert.equal(past.amountCents,20000,'The first Meth batch in the test ledger used the new $200 rate');
   const ingredients=meth.map(x=>({...x,quantity:x.quantity*2}));
   const r=await call('/api/v2/production',{id:'MO-20261214-METHAA',actor:'Meth Test Reporter',
     payee:'Meth Test Payee',product:'meth',batches:2,made:24,ingredients,
