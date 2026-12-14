@@ -19,8 +19,8 @@ const DOSSIER_ROSTER=[
   {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
   {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0},
   {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',level:0},
-  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',level:0},
-  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',level:0},
+  {id:'frost',name:'Frost',role:'Botanist',rank:'FAMILY',level:0},
+  {id:'ice',name:'Ice',role:'Botanist',rank:'FAMILY',level:0},
   {id:'david',name:'David',role:'Scout',rank:'FAMILY',level:0}
 ];
 const DOSSIER_ORDER=(()=>{const other=DOSSIER_ROSTER.slice(3).map(m=>m.id);for(let i=other.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[other[i],other[j]]=[other[j],other[i]];}return ['tiff','rick','megan',...other]})();
@@ -196,7 +196,7 @@ const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
 const DOSSIER_ROLES={
   tiff:'Alchemist',rick:'Ironkeeper',megan:'Quartermaster',
   ana:'Outrider',tink:'Apothecary',
-  frost:'Botanists',ice:'Botanists',david:'Scout'
+  frost:'Botanist',ice:'Botanist',david:'Scout'
 };
 let dossierVolume=35,dossierAudioElement=null,dossierAudioBlocked=false;
 try{const saved=localStorage.getItem('midnight-order-dossier-volume');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=0&&n<=100)dossierVolume=n;}}catch{}
