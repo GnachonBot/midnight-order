@@ -361,7 +361,7 @@ function purchaseCustomRow(){
 }
 function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add stock item</button>
 <div class="sep"></div><h3 class="panel-title">Other items from any shop</h3>
-<p class="panel-desc">Use this for things not listed above. These items go on the <strong>receipt and reimbursement only</strong>; they do not change stock inventory or recipe ingredient quantities.</p>
+<p class="panel-desc">Use this for things not listed above. These items go on the <strong>receipt and reimbursement only</strong>; they do not change stock inventory or recipe ingredient quantities. For a custom-only purchase, add your custom item, then remove the default stock line.</p>
 <div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>CUSTOM ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-custom-rows"></tbody></table></div>
 <button type="button" class="button button-quiet" id="purchase-add-custom" style="margin-top:15px">＋ Add custom receipt item</button>
 <div class="sep"></div>
@@ -433,11 +433,11 @@ async function submitSupplies(){
   const subtotal=all.reduce((sum,x)=>sum+cents(x.quantity*x.unitCost),0);
   const fee=draft.deliveryFee?500:0;
   const total=subtotal+fee;
-  const text='Post supplies receipt for '+cash(total)+'?\\n\\n'+
+  const text='Post supplies receipt for '+cash(total)+'?\n\n'+
     'Stock items: '+draft.items.length+'; custom receipt-only items: '+draft.customItems.length+
-    '\\nDelivery: '+(draft.deliveryFee?'$5.00':'FREE')+
-    '\\nStatus: '+draft.paymentStatus+
-    '\\nOnly registered items go into inventory. Money is deducted only when paid.';
+    '\nDelivery: '+(draft.deliveryFee?'$5.00':'FREE')+
+    '\nStatus: '+draft.paymentStatus+
+    '\nOnly registered items go into inventory. Money is deducted only when paid.';
   if(!confirm(text))return;
   await send('supplies',draft,'supplies');
 }
