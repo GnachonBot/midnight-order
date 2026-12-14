@@ -363,6 +363,7 @@ function renderDossierPage(){
   document.body.classList.add('dossier-mode');
   APP.innerHTML='<main class="dossier-game" aria-label="Midnight Order interactive family archive">'+
     '<div class="dossier-game-grain" aria-hidden="true"></div>'+
+    (window.MIDNIGHT_DOSSIER_PARTICLES?.archive()||'')+
     '<header class="dossier-game-top"><div class="dossier-game-mark"><span>MO</span><div>MIDNIGHT ORDER<small>THE FAMILY ARCHIVE • CLASSIFIED</small></div></div>'+
     '<div class="dossier-game-actions"><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
     '<input id="mo-dossier-volume" type="range" min="0" max="100" step="1" value="'+dossierVolume+'" aria-label="Dossier soundtrack volume"><small>'+dossierVolume+'%</small></div>'+
@@ -371,6 +372,7 @@ function renderDossierPage(){
       '<section class="dossier-game-file"><div class="dossier-game-file-head"><button type="button" class="dossier-game-btn dossier-back">← FAMILY ROSTER</button><span>FILE / '+esc(person.id.toUpperCase())+' • '+(person.level?'HIGH COMMAND':'FAMILY')+'</span></div>'+
       '<div class="dossier-game-file-body"><div class="dossier-game-portrait dossier-game-room-stage">'+
       (world?world.render(person.id):'<div class="dossier-game-monogram">'+esc(person.name[0])+'</div>')+
+      (window.MIDNIGHT_DOSSIER_PARTICLES?.room(person.id)||'')+
       (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait"></div>':'')+
       '<button type="button" class="mo-room-interact">◇ INSPECT '+esc(world?.get(person.id)?.object||'THE ROOM')+'</button>'+
       '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
