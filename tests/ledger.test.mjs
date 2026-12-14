@@ -1132,7 +1132,7 @@ test('D1 saver: repeated dashboard reads use one snapshot row, and successful wr
     assert.equal(statements,1,'A cache hit should read only the one snapshot row');
     assert.equal(cached.stock['ing:water'],before.stock['ing:water']);
     const oldWater=Number(before.stock['ing:water'])||0;
-    const saved=await call('/api/v2/stock',{id:id(71),actor:who,sku:'ing:water',delta:1,reason:'Snapshot invalidation test',notes:''});
+    const saved=await call('/api/v2/stock',{id:'MO-20261214-SNAPAB',actor:who,sku:'ing:water',delta:1,reason:'Snapshot invalidation test',notes:''});
     assert.equal(saved.status,200,JSON.stringify(saved.body));
     statements=0;
     const updated=await s();
