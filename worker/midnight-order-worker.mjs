@@ -463,14 +463,14 @@ const MO_DEFAULT_MEMBER_ALIASES=[
 // Self-reported GTA RP family personnel files, separate from bank and stock.
 // Load portraits only when the dossier archive is opened, not in /state.
 const MO_DOSSIER_ROSTER=[
-  {id:'tiff',name:'Tiff',role:'Boss',rank:'THE DONNA • BOSS',rankLevel:1},
-  {id:'rick',name:'Rick',role:'Armorer & Repairs',rank:'UNDERBOSS',rankLevel:2},
-  {id:'megan',name:'Megan',role:'Heist Planner',rank:'CONSIGLIERE',rankLevel:3},
-  {id:'ana',name:'Ana',role:'Car Expert & Getaway Driver',rank:'FAMILY',rankLevel:0},
-  {id:'tink',name:'Tink',role:'Medical Supplies',rank:'FAMILY',rankLevel:0},
-  {id:'frost',name:'Frost',role:'Botanist',rank:'FAMILY',rankLevel:0},
-  {id:'ice',name:'Ice',role:'Botanist',rank:'FAMILY',rankLevel:0},
-  {id:'david',name:'David',role:'Scout & Intelligence',rank:'FAMILY',rankLevel:0}
+  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',rankLevel:1},
+  {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',rankLevel:2},
+  {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',rankLevel:3},
+  {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',rankLevel:0},
+  {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',rankLevel:0},
+  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',rankLevel:0},
+  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',rankLevel:0},
+  {id:'david',name:'David',role:'Scout',rank:'FAMILY',rankLevel:0}
 ];
 const MO_DOSSIER_IDS=new Set(MO_DOSSIER_ROSTER.map(m=>m.id));
 const MO_DOSSIER_TABLE="CREATE TABLE IF NOT EXISTS mo_family_dossiers(id TEXT PRIMARY KEY,description TEXT NOT NULL DEFAULT '',history TEXT NOT NULL DEFAULT '',photo TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')";
