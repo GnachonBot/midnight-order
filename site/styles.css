@@ -341,3 +341,13 @@ body.dossier-mode .main,body.dossier-mode .content,body.dossier-mode #app{margin
 .dossier-game-page-nav button{background:#231d1b;border:1px solid #b08c54;color:#ebd1a8;padding:8px 10px;letter-spacing:.07em;font-size:10px}
 .dossier-game-page-nav button:disabled{opacity:.35}
 @media(max-width:700px){.dossier-game-page-text{font-size:12px!important;line-height:1.45!important}.dossier-game-page-nav{font-size:8px}.dossier-game-page-nav button{font-size:8px;padding:7px}}
+
+/* Visible YouTube music panel; stays mounted while dossier chapters re-render. */
+.dossier-featured-dock{position:fixed;right:22px;bottom:18px;z-index:1300;width:340px;max-width:calc(100vw - 24px);padding:8px;background:#191619;border:1px solid #c6a36d;box-shadow:0 16px 70px #000d;color:#ecd3a9}
+.dossier-featured-top,.dossier-featured-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dossier-featured-top{padding:3px 3px 9px;font:bold 10px 'DM Sans',sans-serif;letter-spacing:.1em}
+.dossier-featured-close{padding:4px 9px;background:#2b2424;border:1px solid #9c7849;color:#ead6b3;border-radius:3px}
+.dossier-featured-dock iframe{display:block;width:100%;height:210px;min-height:200px;min-width:200px;border:0;background:#000}
+.dossier-featured-foot{padding:8px 2px 0;color:#bea98c;font-size:10px}
+.dossier-featured-foot a{color:#f1cea3;text-decoration:underline}
+@media(max-width:700px){.dossier-game-actions{gap:5px}.dossier-game-actions .dossier-game-btn{font-size:8px;padding:7px 6px;letter-spacing:0}.dossier-game-mark small{display:none}.dossier-featured-dock{right:10px;bottom:10px;width:min(330px,calc(100vw - 20px))}}
