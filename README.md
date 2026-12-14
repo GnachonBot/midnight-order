@@ -2,6 +2,33 @@
 
 A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloudflare Worker, D1 SQLite and Discord webhook. No login; each person types their RP name.
 
+## Buy Ingredients: custom receipt items and optional delivery (December 2026)
+
+In **Buy Ingredients / Supplies**, registered ingredients work as before:
+each stock line increases the corresponding stock quantity on the receipt.
+
+There is also a **Custom receipt-only item** area for purchases from any
+unlisted shop. Enter an item name, quantity, and unit price. These custom
+items are displayed on the receipt and Discord summary and contribute to
+the reimbursement/bank total, **but never add anything to stock or recipe
+ingredient counts**. The shop/vendor name remains free text.
+
+Tick **Add $5 delivery fee** when delivery costs $5. Leave it unticked for
+**free delivery ($0)**. The fee is charged once per receipt, not per item,
+and is shown separately from the item subtotal. Existing receipts that
+do not specify this field remain free delivery.
+
+The final amount (registered items + custom items + optional delivery)
+is owed to the payee when marked NOT PAID/PENDING; only a PAID purchase or
+later payment confirmation decreases the joint bank, and it is deducted
+only once. All details are retained in the purchase report and Discord
+receipt. A receipt may have **only custom items**; nothing is added to
+inventory in that case. Up to 20 combined lines per purchase are allowed.
+
+To enable these options, deploy the latest Cloudflare Worker from
+`worker/midnight-order-worker.mjs` to the existing Worker. There are no
+new D1 tables or manual migrations.
+
 ## Main sections
 
 - **Meth / Weed / Coke / Molly production:** ingredient valuation, finished stock and crew payments owed. Coke runs are paid $500 per run report; Meth $100 per batch; Molly $100 per 10-pill batch.
