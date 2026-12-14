@@ -113,14 +113,14 @@ function withdrawalEmbed(d){
   if(selling){fields.push(F("Price per item",money(cents(d.unitPrice)),true));fields.push(F("Expected total",money(d.totalCents),true));fields.push(F("Payment status",paymentText,true));}
   if(d.destination)fields.push(F("Recipient / destination",md(d.destination)));
   if(d.notes)fields.push(F("Notes",md(d.notes)));
-  return baseEmbed(`↗ MIDNIGHT ORDER • ${ITEMS[d.product].toUpperCase()} ${selling?"TAKEN TO SELL":"TAKEN FOR USE"}`,selling?0xA56CC1:0x77728B,fields, selling?`**Sale status: ${paymentText}**\nReference this report ID when confirming payment.`:"Stock taken for RP use. No payment required.");
+  return baseEmbed(`↗ MIDNIGHT ORDER • ${ITEMS[d.product].toUpperCase()} ${selling?"TAKEN TO SELL":"TAKEN FOR USE"}`,selling?(d.paymentStatus==='paid'?0xD4AF37:0xE24A4A):0x77728B,fields, selling?`**Sale status: ${paymentText}**\nReference this report ID when confirming payment.`:"Stock taken for RP use. No payment required.");
 }
 function paymentEmbed(d,original){
   const paid=d.paymentStatus==="paid";
   const fields=[F("Submitted by",md(d.actor),true),F("New status",paid?"✅ PAID":"❌ NOT PAID",true),F("Original report",original.id,true),F("Product",ITEMS[original.product],true),F("Original withdrawal",`${original.quantity} units`,true),F("Expected sale total",money(original.total_cents),true),F("Amount reportedly paid",d.amountPaidCents===null?"Not specified":money(d.amountPaidCents),true),F("Confirmation ID",d.id,true)];
   if(d.note)fields.push(F("Paid to / confirmation note",md(d.note)));
   if(d.notes)fields.push(F("Notes",md(d.notes)));
-  return baseEmbed(`🌙 MIDNIGHT ORDER • PAYMENT ${paid?"CONFIRMED":"NOT PAID"}`,paid?0x5FAE86:0xC17880,fields,"Payment status has been **self-reported** and linked to the original stock-out report. This does not verify a bank or in-game transfer.");
+  return baseEmbed(`🌙 MIDNIGHT ORDER • PAYMENT ${paid?"CONFIRMED":"NOT PAID"}`,paid?0xD4AF37:0xE24A4A,fields,"Payment status has been **self-reported** and linked to the original stock-out report. This does not verify a bank or in-game transfer.");
 }
 const INSERT = `INSERT INTO reports(id,type,product,actor,action,quantity,movement,total_cents,payment_status,related_id,amount_paid_cents,details_json)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`;
@@ -221,12 +221,26 @@ function mo2Rows(raw,skus=null){
 function mo2NewId(raw){return ref(raw);}
 function mo2Money(n){return money(n);}
 function mo2Signed(n){return (n<0?'-':'+')+mo2Money(Math.abs(n));}
+const MO_RECEIPT_UNPAID_RED=0xE24A4A;
+const MO_RECEIPT_PAID_GOLD=0xD4AF37;
+const MO_RECEIPT_NEUTRAL_PURPLE=0x9460B3;
 function mo2Receipt(title,d,summary,stock='',details=''){
-  const fields=[F('Reported by',md(d.actor),true),F('Reference',d.id,true),F('Joint bank',summary,true)];
+  const hasPayment=['production','supplies','molly_buy','withdrawal','payment'].includes(d.kind)
+    &&(Number(d.amountCents)||0)>0
+    &&(d.kind!=='withdrawal'||d.action==='sell');
+  const status=hasPayment?d.status:'na';
+  const color=status==='paid'?MO_RECEIPT_PAID_GOLD:
+    (status==='unpaid'||status==='pending'?MO_RECEIPT_UNPAID_RED:MO_RECEIPT_NEUTRAL_PURPLE);
+  const label=status==='paid'?'✓ PAID • Money confirmed':
+    status==='pending'?'✕ NOT PAID • Still pending':
+    status==='unpaid'?'✕ NOT PAID • No money received / sent':'';
+  const fields=[F('Reported by',md(d.actor),true),F('Reference',d.id,true)];
+  if(label)fields.push(F('PAYMENT STATUS',label,true));
+  fields.push(F('Joint bank',summary,true));
   if(stock)fields.push(F('Stock change',stock));
   if(d.relatedId)fields.push(F('Related report',d.relatedId));
   if(d.notes)fields.push(F('Notes',md(d.notes)));
-  return baseEmbed('🌙 MIDNIGHT ORDER • '+title,0x9460B3,fields,details);
+  return baseEmbed('🌙 MIDNIGHT ORDER • '+title,color,fields,details);
 }
 function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.quantity} × ${mo2Money(x.unitCents)} = **${mo2Money(x.lineCents)}**`).join('\n').slice(0,3800);}
 function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${x.sku.replace(/^(ing|product):/,'')}`).join(' • ').slice(0,1024);}
