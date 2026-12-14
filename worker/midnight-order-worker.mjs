@@ -172,7 +172,7 @@ async function state(env,origin){
 }
 // v2 public RP ledger: cash is an accounting *record*, not a bank integration.
 const MO2_PRODUCTS = {meth:'Meth',weed:'Weed',molly:'Molly',coke:'Coke'};
-const MO2_WAGES = {meth:20000,molly:10000,weed:0,coke:50000}; // Coke is $500 per run/report; others per batch
+const MO2_WAGES = {meth:30000,molly:10000,weed:0,coke:50000}; // Coke is $500 per run/report; others per batch
 const MO2_FIXED_YIELD = {meth:12,molly:10};
 const MO2_MOLLY_BUY_CENTS = 10000; // $100 per pill
 const MO2_RECIPES = {
