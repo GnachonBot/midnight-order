@@ -2,6 +2,28 @@
 
 A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloudflare Worker, D1 SQLite and Discord webhook. No login; each person types their RP name.
 
+## Payment safety: NOT PAID defaults and Discord receipt colours (December 2026)
+
+All new payment choices on the **Buy Ingredients**, **Buy Molly**, **Stock Taken Out
+to Sell**, and **Who Is Paid?** screens now default to **NOT PAID**.
+Nobody is marked PAID by simply opening a form or clicking a receipt.
+The user must deliberately choose PAID after the money really moves.
+When viewing an already-paid receipt on the correction screen, its existing
+PAID status is shown rather than defaulting to an accidental reversal.
+
+Discord embeds for receipts with payments use **red** when a sale,
+reimbursement, or wage is unpaid or pending, and **gold** when PAID.
+Each payment-bearing message also has an explicit **PAYMENT STATUS** field.
+A payment correction from PAID back to NOT PAID sends a red message;
+confirming receipt or payout sends a gold message. Stock-only reports,
+withdrawals for use, and other actions without a monetary payment retain
+their neutral colours. Older Discord messages are not recoloured.
+
+These are UI and receipt-display changes only: the Worker still credits or
+deducts the RP joint bank solely on an explicit PAID entry, never on a
+default NOT PAID selection. Deploy the latest Worker to activate the
+Discord colour changes; no D1 migration is needed.
+
 ## Buy Ingredients: custom receipt items and optional delivery (December 2026)
 
 In **Buy Ingredients / Supplies**, registered ingredients work as before:
