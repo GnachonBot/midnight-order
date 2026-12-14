@@ -610,11 +610,49 @@ async function mo7ConfirmCokeBags(env,body,origin){
   return json({ok:true,recorded:true,reportId:runId,discordPosted:sent,confirmedBags:actualBags,bankDeltaCents:0},200,origin);
 }
 async function mo2Supplies(env,body,origin){
-  const {items,total}=mo2Rows(body.items),status=mo2Status(body.paymentStatus);
-  const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),product:'',items,totalCents:total,amountCents:total,bankDelta:status==='paid'?-total:0,status,notes:mo2Text(body.notes,400,'Notes'),vendor:mo2Text(body.vendor,80,'Seller')};
+  const stockRows=body.items,customRows=body.customItems??[];
+  assert(Array.isArray(stockRows)&&Array.isArray(customRows),'Supply lines must be lists');
+  assert(stockRows.length+customRows.length>=1&&stockRows.length+customRows.length<=20,
+    'Choose between 1 and 20 total receipt items');
+  assert(body.deliveryFee===undefined||typeof body.deliveryFee==='boolean','Invalid delivery fee selection');
+  const stockInfo=stockRows.length?mo2Rows(stockRows):{items:[],total:0};
+  const items=stockInfo.items;
+  let customSubtotalCents=0;
+  const customItems=customRows.map((row,index)=>{
+    assert(row&&typeof row==='object'&&!Array.isArray(row),'Invalid custom item '+(index+1));
+    const name=mo2Text(row.name,55,'Custom item name',true);
+    const quantity=mo2Count(row.quantity,'Custom item quantity');
+    const unitCents=mo2Cents(row.unitCost,'Custom item unit cost');
+    const lineCents=Math.round(quantity*unitCents);
+    assert(Number.isSafeInteger(lineCents),'Custom item total is too large');
+    customSubtotalCents+=lineCents;
+    return {name,quantity,unitCents,lineCents,receiptOnly:true};
+  });
+  const deliveryFeeCents=body.deliveryFee===true?500:0;
+  const subtotalCents=stockInfo.total+customSubtotalCents;
+  const total=subtotalCents+deliveryFeeCents;
+  assert(total<=MO2_MAX_COST,'Total spending too large');
+  const status=mo2Status(body.paymentStatus);
+  const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),
+    payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),
+    product:'',items,customItems,deliveryFeeCents,subtotalCents,
+    totalCents:total,amountCents:total,
+    bankDelta:status==='paid'?-total:0,status,
+    notes:mo2Text(body.notes,400,'Notes'),vendor:mo2Text(body.vendor,80,'Seller')};
+  // Custom shop items and delivery are money-only receipt lines: never inventory moves.
   const moves=items.map(x=>({sku:x.sku,delta:x.quantity}));
-  const embed=mo2Receipt('SUPPLIES PURCHASE RECEIPT',d,`${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• pending bank payout'}`,mo2StockDescription(moves),`**Items bought**\n${mo2ItemLines(items)}\n\n**TOTAL:** ${mo2Money(total)}${d.vendor?`\n**Bought from:** ${md(d.vendor)}`:''}`);
-  embed.description=(embed.description||'')+`\n\n**Reimburse:** ${md(d.payee)}`;
+  const description=[
+    items.length?'**Registered stock items**\n'+mo2ItemLines(items):'',
+    customItems.length?'**Custom receipt-only items (NOT added to stock)**\n'+mo2ItemLines(customItems):'',
+    '**Subtotal:** '+mo2Money(subtotalCents),
+    '**Delivery:** '+(deliveryFeeCents?mo2Money(deliveryFeeCents):'FREE ($0.00)'),
+    '**TOTAL:** '+mo2Money(total),
+    d.vendor?'**Bought from:** '+md(d.vendor):'',
+    '**Reimburse:** '+md(d.payee)
+  ].filter(Boolean).join('\n\n');
+  const embed=mo2Receipt('SUPPLIES PURCHASE RECEIPT',d,
+    `${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• pending bank payout'}`,
+    mo2StockDescription(moves),description);
   return mo2Commit(env,d,moves,embed,origin);
 }
 async function mo2MollyBuy(env,body,origin){
