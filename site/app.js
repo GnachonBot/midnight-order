@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -12,6 +12,18 @@ const worker=String(CFG.workerUrl||'').replace(/\/+$/g,'').trim();
 const LIVE_REFRESH_MS=5*60*1000;
 let lastStateRefresh=0,stateRequest=null;
 let earningsTimer=null,earningsIndex=0;
+let dossierCache=null,dossierRequest=null;
+const DOSSIER_ROSTER=[
+  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',level:1},
+  {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2},
+  {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
+  {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0},
+  {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',level:0},
+  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',level:0},
+  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',level:0},
+  {id:'david',name:'David',role:'Scout',rank:'FAMILY',level:0}
+];
+const DOSSIER_ORDER=(()=>{const other=DOSSIER_ROSTER.slice(3).map(m=>m.id);for(let i=other.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[other[i],other[j]]=[other[j],other[i]];}return ['tiff','rick','megan',...other]})();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:3});
 const cash=c=>'$'+(Number(c||0)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -69,10 +81,205 @@ function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({pai
 function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
+
+
+function dossierPersonId(person){
+  const key=aliasKey(memberPreferredName(person));
+  return DOSSIER_ROSTER.find(m=>aliasKey(memberPreferredName(m.name))===key||
+    aliasKey(m.name)===aliasKey(person))?.id||'';
+}
+function dossierMoney(member){
+  const summ=(rows,key)=>rows.reduce((n,x)=>n+(Number(x[key])||0),0);
+  const earns=(S.remote.memberEarnings||[]).filter(x=>dossierPersonId(x.person)===member.id);
+  const spend=(dossierCache?.spending||[]).filter(x=>dossierPersonId(x.person)===member.id);
+  return {
+    wages:summ(earns,'wagesCents'),paid:summ(earns,'paidCents'),
+    owed:summ(earns,'owedCents'),sales:summ(earns,'salesCents'),
+    saleOwed:summ(earns,'salesOwedCents'),
+    supplies:summ(spend,'supplyCents'),suppliesPaid:summ(spend,'supplyPaidCents'),
+    materials:summ(spend,'ingredientValueCents'),orders:summ(spend,'purchases'),
+    productions:summ(spend,'batchesLogged')
+  };
+}
+function dossierText(value,empty){
+  return String(value||'').trim()?'<p class="dossier-body-text">'+esc(value).replace(/\n/g,'<br>')+'</p>':
+    '<p class="dossier-empty-text">'+esc(empty)+'</p>';
+}
+function dossierPhoto(value){
+  const x=String(value||'');
+  return (/^https:\/\/\S+$/i.test(x)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(x))?x:'';
+}
+function dossierActivity(member){
+  const events=(S.remote.events||[]).filter(e=>dossierPersonId(e.actor)===member.id||
+    dossierPersonId(e.details?.payee)===member.id||
+    dossierPersonId(e.details?.seller)===member.id).slice(0,3);
+  return events.length?events.map(e=>'<li><span>'+esc(date(e.createdAt))+'</span><strong>'+
+    esc(jobName(e))+'</strong></li>').join(''):
+    '<li class="dossier-empty-text">No recent activity recorded in the latest reports.</li>';
+}
+function dossierCard(p,index){
+  const m=dossierMoney(p),photo=dossierPhoto(p.photo),person=memberPreferredName(p.name);
+  const rank=p.level?`<span class="dossier-rank dossier-rank-${p.level}">${esc(p.rank)} / 0${p.level}</span>`:
+    '<span class="dossier-rank">FAMILY PERSONNEL</span>';
+  const id=esc(p.id);
+  return `<section class="dossier-folder" id="dossier-${id}">
+    <div class="dossier-tab"><span>MO / SUBJECT ${String(index+1).padStart(2,'0')}</span><span>PERSONNEL FILE • ${esc(p.id.toUpperCase())}</span></div>
+    <article class="dossier-paper">
+      <div class="dossier-paper-header">
+        <div><span class="dossier-micro">MIDNIGHT ORDER / PERSONNEL ARCHIVE / RP</span>
+          <h2>${esc(p.name)}</h2>
+          <div class="dossier-job-title">${esc(p.role)}</div>
+          ${person.toLowerCase()===p.name.toLowerCase()?'':'<div class="dossier-alias">Ledger alias: '+esc(person)+'</div>'}
+        </div>
+        <span class="dossier-inkstamp">${p.level?'HIGH COMMAND':'CLASSIFIED'}</span>
+      </div>
+      <div class="dossier-identity">
+        <figure class="dossier-polaroid"><div class="dossier-photo">
+          ${photo?`<img src="${esc(photo)}" loading="lazy" alt="${esc(p.name)}'s RP dossier portrait">`:
+            `<span class="dossier-photo-placeholder"><b>${esc(p.name[0])}</b><small>NO PHOTOGRAPH ON FILE</small></span>`}
+          </div><figcaption>PHOTO RECORD / ${esc(p.id.toUpperCase())}</figcaption></figure>
+        <div class="dossier-facts">
+          ${rank}
+          <div><span>CODE NAME</span><strong>${esc(p.name)}</strong></div>
+          <div><span>OFFICIAL ROLE</span><strong>${esc(p.role)}</strong></div>
+          <div><span>FILE STATUS</span><strong>${p.updatedAt?'AMENDED':'OPEN / AWAITING NOTES'}</strong></div>
+          <div><span>LAST REVISION</span><strong>${p.updatedAt?esc(date(p.updatedAt)):'NOT YET RECORDED'}</strong></div>
+        </div>
+      </div>
+      <div class="dossier-paper-sections">
+        <section><h3>01 / CHARACTER DESCRIPTION</h3>${dossierText(p.description,'No description recorded. Add their personality, reputation and what makes them memorable.')}</section>
+        <section><h3>02 / FAMILY HISTORY</h3>${dossierText(p.history,'This chapter has not been written yet. Add their past, how they joined, and the family stories worth keeping.')}</section>
+      </div>
+      <section class="dossier-ledger">
+        <div class="dossier-ledger-head"><h3>03 / LEDGER INTELLIGENCE</h3><span>LINKED TO THE OPERATIONS DESK</span></div>
+        <div class="dossier-ledger-grid">
+          <div><span>SUPPLIES ORDERED</span><strong>${cash(m.supplies)}</strong><small>${fmt(m.orders)} purchases logged</small></div>
+          <div><span>SUPPLIES PAID</span><strong>${cash(m.suppliesPaid)}</strong><small>${cash(Math.max(0,m.supplies-m.suppliesPaid))} not yet paid</small></div>
+          <div><span>INGREDIENT VALUE USED</span><strong>${cash(m.materials)}</strong><small>${fmt(m.productions)} production reports • estimated value</small></div>
+          <div><span>CREW WAGES</span><strong>${cash(m.wages)}</strong><small>${cash(m.paid)} paid / ${cash(m.owed)} owed</small></div>
+          <div><span>MOLLY SALES LOGGED</span><strong>${cash(m.sales)}</strong><small>${cash(m.saleOwed)} not yet received</small></div>
+        </div>
+        <p class="dossier-ledger-hint">Figures come from RP stock purchases, production reports and crew earnings. Supply cost and ingredient value are different measures; do not add them together as a bank total.</p>
+        <button class="dossier-ledger-link" data-go="dashboard" type="button">↗ View main financial overview</button>
+      </section>
+      <section class="dossier-chronicle"><h3>04 / RECENT FIELD ACTIVITY</h3><ol>${dossierActivity(p)}</ol></section>
+      <details class="dossier-editor">
+        <summary>✎ OPEN EDITOR / ADD DESCRIPTION, PHOTO & HISTORY</summary>
+        <div class="dossier-editor-inside">
+          <label>PERSONNEL DESCRIPTION<textarea class="form-textarea dossier-description" maxlength="900" rows="4" placeholder="Personality, role in the family, interesting details…">${esc(p.description)}</textarea></label>
+          <label>PERSONAL HISTORY / STORY<textarea class="form-textarea dossier-history" maxlength="4000" rows="6" placeholder="Their backstory, memorable family moments, recruitment history…">${esc(p.history)}</textarea></label>
+          <label>PHOTO LINK (HTTPS)<input class="form-input dossier-photo-url" type="url" maxlength="1600" placeholder="https://example.com/portrait.jpg" value="${photo.startsWith('https:')?esc(photo):''}"></label>
+          <label>OR UPLOAD AN RP PHOTO<input class="form-input dossier-photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <small>Photos are compressed before saving to limit Cloudflare D1 costs. Leave both photo fields blank to retain an uploaded photo. Tick “Remove photo” to clear it.</small>
+          <label class="dossier-remove-photo-label"><input type="checkbox" class="dossier-clear-photo"> Remove current photo</label>
+          <div class="dossier-editor-buttons">
+            <button class="button dossier-save" data-dossier-save="${id}" type="button" ${dossierCache?'':'disabled'}>SEAL & SAVE FILE</button>
+            <span>${dossierCache?'Saved to shared Cloudflare dossier archive.':'Deploy the latest Cloudflare Worker to enable shared editing.'}</span>
+          </div>
+        </div>
+      </details>
+      <div class="dossier-signoff"><span>ARCHIVED BY THE MIDNIGHT ORDER</span><span>${p.updatedBy?'LAST EDIT: '+esc(p.updatedBy):'UNFILED / NO AUTHOR YET'}</span></div>
+    </article>
+  </section>`;
+}
+function renderDossierPage(){
+  const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
+  const members=DOSSIER_ORDER.map(id=>{
+    const base=DOSSIER_ROSTER.find(p=>p.id===id);
+    return {...base,...source.get(id)};
+  });
+  APP.innerHTML=`<div class="dossier-archive">
+    <header class="dossier-cover">
+      <div class="dossier-cover-micro">MIDNIGHT ORDER • CONFIDENTIAL ROLEPLAY RECORDS / VOL. 001</div>
+      <div class="dossier-cover-seal">MO</div>
+      <span class="dossier-cover-title-top">THE FAMILY</span>
+      <h1>PERSONNEL<br><em>DOSSIERS</em></h1>
+      <p>Eight names. One family. Every story belongs in the archive.</p>
+      <div class="dossier-cover-foot"><span>RESTRICTED ACCESS • RP ONLY</span><span>SCROLL TO OPEN ↓</span></div>
+    </header>
+    ${!dossierCache?`<div class="dossier-loader">${S.connected?'Loading shared dossier edits, photographs and spending…':'Connect the latest Cloudflare Worker to save photographs, descriptions and histories. You can still browse the family files.'}</div>`:''}
+    <nav class="dossier-index"><div><span>THE INDEX</span><h2>Chain of command</h2></div>
+    <div class="dossier-index-links">${members.map(m=>`<a href="#dossier-${esc(m.id)}"><strong>${esc(m.name)}</strong><small>${esc(m.rank)} • ${esc(m.role)}</small></a>`).join('')}</div>
+    <button type="button" class="dossier-reload">↻ Refresh dossier files</button></nav>
+    <div class="dossier-files">${members.map((m,i)=>dossierCard(m,i)).join('')}</div>
+    <footer class="dossier-end"><span>END OF ARCHIVE</span><strong>LOYALTY IS WRITTEN IN THE RECORD.</strong><span>MIDNIGHT ORDER / FAMILY FILES</span></footer>
+  </div>`;
+  APP.querySelector('.dossier-reload').addEventListener('click',()=>loadDossierFiles(true));
+  APP.querySelectorAll('[data-dossier-save]').forEach(btn=>btn.addEventListener('click',()=>saveDossierFile(btn.dataset.dossierSave)));
+}
+async function loadDossierFiles(force=false){
+  if(dossierRequest)return dossierRequest;
+  if(dossierCache&&!force){renderDossierPage();return;}
+  const request=api('dossiers');
+  dossierRequest=request;
+  try{
+    const data=await request;
+    dossierCache=data;
+    if(S.view==='dossiers')renderDossierPage();
+    if(force)notify('Shared dossier files and linked costs refreshed.','success');
+  }catch(e){
+    if(S.view==='dossiers'&&!dossierCache){
+      const box=APP.querySelector('.dossier-loader');
+      if(box)box.textContent='Shared editing requires the latest Cloudflare Worker. '+e.message;
+    }else notify('Could not refresh dossiers: '+e.message,'error');
+  }finally{if(dossierRequest===request)dossierRequest=null;}
+}
+function dossierPage(){
+  renderDossierPage();
+  if(!dossierCache&&S.connected)void loadDossierFiles();
+}
+async function dossierCompressImage(file){
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a PNG, JPEG or WebP image.');
+  if(file.size>12*1024*1024)throw Error('Choose a photo smaller than 12 MB.');
+  const blobUrl=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    await new Promise((resolve,reject)=>{
+      img.onload=resolve;img.onerror=()=>reject(Error('Could not read the photograph.'));
+      img.src=blobUrl;
+    });
+    const scale=Math.min(1,460/img.naturalWidth,560/img.naturalHeight);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    let result=canvas.toDataURL('image/webp',0.72);
+    if(!result.startsWith('data:image/webp')||result.length>100000)
+      result=canvas.toDataURL('image/jpeg',0.50);
+    if(result.length>100000)throw Error('Photo is still too large. Choose a simpler or smaller image.');
+    return result;
+  }finally{URL.revokeObjectURL(blobUrl);}
+}
+async function saveDossierFile(id){
+  const member=DOSSIER_ROSTER.find(m=>m.id===id);
+  if(!member||!dossierCache)return notify('Deploy the latest Cloudflare Worker before editing dossiers.','error');
+  const username=actor();if(!username)return;
+  const wrap=$('dossier-'+id),button=wrap.querySelector('[data-dossier-save]');
+  const description=wrap.querySelector('.dossier-description').value.trim();
+  const history=wrap.querySelector('.dossier-history').value.trim();
+  const url=wrap.querySelector('.dossier-photo-url').value.trim();
+  const upload=wrap.querySelector('.dossier-photo-file').files[0];
+  const removing=wrap.querySelector('.dossier-clear-photo').checked;
+  let photo=dossierCache.profiles.find(m=>m.id===id)?.photo||'';
+  if(removing)photo='';
+  else if(upload)try{photo=await dossierCompressImage(upload);}
+    catch(e){notify(e.message,'error');return;}
+  else if(url)photo=url;
+  if(!confirm('SAVE THE '+member.name.toUpperCase()+' DOSSIER?\n\nThe description, history and photograph will become visible to everyone using Midnight Order. No bank or stock records change.'))return;
+  button.disabled=true;
+  button.textContent='SEALING FILE…';
+  try{
+    const response=await api('dossier',{method:'POST',body:JSON.stringify({id,actor:username,description,history,photo})});
+    dossierCache.profiles=dossierCache.profiles.map(m=>m.id===id?response.profile:m);
+    renderDossierPage();
+    $('dossier-'+id)?.scrollIntoView({block:'start',behavior:'smooth'});
+    notify(member.name+' dossier saved to the family archive.','success');
+  }catch(e){notify('Could not save dossier: '+e.message,'error');button.disabled=false;button.textContent='SEAL & SAVE FILE';}
+}
 
 function memberNamesPage(){
   const ready=Array.isArray(S.remote.memberAliases);
@@ -913,7 +1120,8 @@ async function refresh(redraw=false){
   await loadState();
   if(redraw){open(S.view,false);return;}
   if(['dashboard','activity','dcollect','names'].includes(S.view)){open(S.view,false);return;}
-   if(S.view==='stock'){syncStockLive();return;}
+   if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
+  if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
