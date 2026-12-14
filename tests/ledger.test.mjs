@@ -1347,3 +1347,124 @@ test('Two Meth batches accrue $600 wages while bank cash stays unchanged until p
   assert.equal(posted.at(-1).embeds[0].color,0xE24A4A);
   assert.match(posted.at(-1).embeds[0].description,/\$600\.00/);
 });
+
+
+test('Family dossier roster names The Donna Tiff first, then underboss Rick and consigliere Megan',async()=>{
+  const r=await call('/api/v2/dossiers');
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.deepEqual(r.body.profiles.map(p=>p.id),['tiff','rick','megan','ana','tink','frost','ice','david']);
+  assert.equal(r.body.profiles.length,8);
+  assert.equal(r.body.profiles[0].rank,'THE DONNA • BOSS');
+  assert.equal(r.body.profiles[0].role,'Alchemist');
+  assert.equal(r.body.profiles[1].rank,'UNDERBOSS');
+  assert.equal(r.body.profiles[2].rank,'CONSIGLIERE');
+  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanists');
+  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanists');
+  assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Apothecary');
+  assert.ok(Array.isArray(r.body.spending));
+});
+test('RP dossiers persist editable descriptions, histories and photos without touching stock, money or Discord',async()=>{
+  const before=await s(),n=posted.length,profileId='tiff';
+  const r=await call('/api/v2/dossier',{
+    actor:'Family Archivist',id:profileId,
+    description:'Alchemist and the Donna. A loyal family leader.',
+    history:'Chapter one: The Midnight Order formed. Chapter two: the family grew.',
+    photo:'https://example.com/tiff-rp-portrait.png'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.profile.rank,'THE DONNA • BOSS');
+  assert.equal(r.body.profile.updatedBy,'Family Archivist');
+  assert.equal(r.body.profile.photo,'https://example.com/tiff-rp-portrait.png');
+  assert.equal(r.body.noBankChange,true);
+  assert.equal(r.body.noStockChange,true);
+  const fromDb=db.prepare('SELECT * FROM mo_family_dossiers WHERE id=?').get(profileId);
+  assert.match(fromDb.description,/the Donna/);
+  assert.match(fromDb.history,/Chapter one/);
+  const list=await call('/api/v2/dossiers');
+  assert.equal(list.body.profiles[0].description,fromDb.description);
+  const after=await s();
+  assert.deepEqual(after.stock,before.stock);
+  assert.deepEqual(after.bank,before.bank);
+  assert.equal(posted.length,n,'Editing a dossier must not spam financial Discord receipts');
+  const cleared=await call('/api/v2/dossier',{
+    actor:'Family Archivist',id:profileId,
+    description:'New description',history:'New history',photo:''
+  });
+  assert.equal(cleared.status,200,JSON.stringify(cleared.body));
+  assert.equal(cleared.body.profile.photo,'');
+  assert.equal(cleared.body.profile.description,'New description');
+});
+test('Photo uploads and profile edits validate size, target member, HTTPS and author',async()=>{
+  const uploaded=await call('/api/v2/dossier',{
+    actor:'Archivist RP',id:'ana',description:'RP scout notes',
+    history:'First outing.',photo:'data:image/png;base64,aGVsbG8='
+  });
+  assert.equal(uploaded.status,200,JSON.stringify(uploaded.body));
+  assert.match((await call('/api/v2/dossiers')).body.profiles.find(p=>p.id==='ana').photo,
+    /^data:image\/png;base64,/);
+  const cases=[
+    {id:'unknown',actor:'Archivist RP',description:'X',history:'Y',photo:''},
+    {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'http://example.org/portrait.jpg'},
+    {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'javascript:alert(1)'},
+    {id:'rick',actor:'Archivist RP',description:'X'.repeat(901),history:'Y',photo:''},
+    {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'data:image/svg+xml;base64,AAAA'},
+    {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'data:image/jpeg;base64,'+'A'.repeat(100001)}
+  ];
+  for(const p of cases){
+    const response=await call('/api/v2/dossier',p);
+    assert.equal(response.status,422,JSON.stringify({input:p.id,photoLength:p.photo.length,body:response.body}));
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM mo_family_dossiers WHERE id='rick'").get().n,0);
+});
+test('Dossiers link supply spending to payee and preserve paid vs outstanding totals',async()=>{
+  const previous=await call('/api/v2/dossiers');
+  const before=previous.body.spending.filter(p=>p.person.toLowerCase()==='tiff')
+    .reduce((a,p)=>a+p.supplyCents,0);
+  const bankBefore=(await s()).bank;
+  const purchase=await call('/api/v2/supplies',{
+    id:'MO-20261214-DOSAAA',actor:'Shop Clerk',payee:'Tiff',vendor:'Unlisted store',
+    items:[ingred('ing:water','Water',1,8)],
+    customItems:[{name:'Special nonstock package',quantity:2,unitCost:3}],
+    deliveryFee:true,paymentStatus:'pending',notes:'Dossier finance test'
+  });
+  assert.equal(purchase.status,200,JSON.stringify(purchase.body));
+  let after=(await call('/api/v2/dossiers')).body;
+  const tiff=after.spending.filter(p=>p.person.toLowerCase()==='tiff')
+    .reduce((a,p)=>a+p.supplyCents,0);
+  assert.equal(tiff,before+1900);
+  assert.equal(after.spending.some(p=>p.person==='Shop Clerk'&&p.supplyCents===1900),false,
+    'Spending belongs to the reimbursed member, not the clerk');
+  assert.equal((await s()).bank.balanceCents,bankBefore.balanceCents,'Pending payment must not debit bank');
+  const paid=await call('/api/v2/payment',{
+    id:'PC-20261214-DOSAAB',actor:'Bank Clerk',reportId:'MO-20261214-DOSAAA',
+    paymentStatus:'paid',notes:'Family spending settled'
+  });
+  assert.equal(paid.status,200,JSON.stringify(paid.body));
+  after=(await call('/api/v2/dossiers')).body;
+  const tiffPaid=after.spending.filter(p=>p.person.toLowerCase()==='tiff')
+    .reduce((a,p)=>a+p.supplyPaidCents,0);
+  assert.ok(tiffPaid>=1900);
+  assert.equal((await s()).bank.balanceCents,bankBefore.balanceCents-1900);
+});
+test('Dossier website has in-order top three files, editable histories and linked live spending',()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/styles.css',import.meta.url),'utf8');
+  assert.match(html,/data-view="dossiers"/);
+  assert.match(app,/dossiers:'Family dossiers'/);
+  assert.match(app,/rank:'THE DONNA • BOSS'/);
+  assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
+  assert.match(app,/function dossierMoney/);
+  assert.match(app,/function saveDossierFile/);
+  assert.match(app,/function dossierCompressImage/);
+  assert.match(app,/Math\.random\(\)/);
+  assert.match(app,/dossier-photo-file/);
+  assert.match(app,/S\.remote\.memberEarnings/);
+  assert.match(css,/\.dossier-cover/);
+  assert.match(css,/\.dossier-paper/);
+  assert.match(css,/\.dossier-ledger-grid/);
+  const workerCode=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
+  assert.match(workerCode,/MO_DOSSIER_TABLE/);
+  assert.match(workerCode,/moDossierLoadRows/);
+  assert.match(workerCode,/\"\/api\/v2\/dossiers\":\"GET\"/);
+});
