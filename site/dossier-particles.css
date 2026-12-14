@@ -1,0 +1,72 @@
+/* MIDNIGHT ORDER / Dossier particles: intentionally sparse and decorative.
+   Each particle animates only transform/opacity: no canvas, JS loops, filters or timers. */
+.mo-archive-particles,.mo-room-particles{
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;
+  contain:paint;isolation:isolate;
+}
+.mo-archive-particles{z-index:2}
+.mo-room-particles{z-index:6}
+.mo-particle{
+  position:absolute;display:block;
+  left:var(--p-x);top:var(--p-y);
+  width:var(--p-size);height:var(--p-size);
+  opacity:0;border-radius:50%;pointer-events:none;
+  background:#e2cc9d;
+  box-shadow:0 0 4px #e0bb7c45;
+  transform:translate3d(0,0,0);
+  animation:moParticleDrift var(--p-duration) linear var(--p-delay) infinite;
+}
+.mo-archive-particles .mo-particle{
+  background:#e0caa8;
+  box-shadow:0 0 4px #e0caa83a;
+  --p-opacity-mod:.38;
+}
+.mo-room-particles .mo-particle{--p-opacity-mod:.8}
+.mo-room-particles-office .mo-particle,
+.mo-room-particles-heist .mo-particle{
+  background:#f3d4a4;box-shadow:0 0 6px #ffd6a34d;
+}
+.mo-room-particles-greenhouse .mo-particle{
+  background:#bbefa6;box-shadow:0 0 7px #acff977d;
+  --p-opacity-mod:.9;
+}
+.mo-room-particles-workshop .mo-particle,
+.mo-room-particles-garage .mo-particle{
+  background:#f4b76e;box-shadow:0 0 7px #efb3618c;
+  --p-opacity-mod:.75;
+}
+.mo-room-particles-clinic .mo-particle{
+  background:#bbf1d9;box-shadow:0 0 6px #a1f3d277;
+  --p-opacity-mod:.52;
+}
+.mo-room-particles-recon .mo-particle{
+  background:#94ddd4;border-radius:1px;box-shadow:0 0 7px #7be9e39a;
+  --p-opacity-mod:.7;
+}
+.mo-room-particles-recon .mo-particle:nth-child(3n){
+  width:2px;height:7px;
+}
+.mo-room-particles-garage .mo-particle:nth-child(5n),
+.mo-room-particles-workshop .mo-particle:nth-child(5n){
+  width:2px;height:5px;border-radius:1px;
+  box-shadow:0 0 9px #ffcf82a6;
+}
+/* Overall opacity remains low, especially on text and roster cards. */
+@keyframes moParticleDrift{
+  0%{opacity:0;transform:translate3d(0,12px,0) scale(.7)}
+  18%{opacity:calc(var(--p-alpha) * var(--p-opacity-mod,1));transform:translate3d(calc(var(--p-dx) * .18),calc(var(--p-dy) * .18),0) scale(1)}
+  75%{opacity:calc(var(--p-alpha) * var(--p-opacity-mod,1));transform:translate3d(calc(var(--p-dx) * .75),calc(var(--p-dy) * .75),0) scale(.9)}
+  100%{opacity:0;transform:translate3d(var(--p-dx),var(--p-dy),0) scale(.6)}
+}
+@media(max-width:700px){
+  .mo-archive-particles .mo-particle:nth-child(n+13),
+  .mo-room-particles .mo-particle:nth-child(n+11){display:none}
+  .mo-archive-particles{opacity:.67}
+}
+@media(prefers-reduced-motion:reduce),(prefers-reduced-data:reduce){
+  .mo-archive-particles,.mo-room-particles{display:none!important}
+}
+@media(update:slow){
+  .mo-archive-particles .mo-particle:nth-child(n+10),
+  .mo-room-particles .mo-particle:nth-child(n+8){display:none}
+}
