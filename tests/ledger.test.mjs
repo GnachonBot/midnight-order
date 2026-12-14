@@ -1277,7 +1277,7 @@ test('Discord distinguishes unpaid red, pending red and paid gold on supply rece
   assert.equal(r.status,200,JSON.stringify(r.body));
   receipt=posted.at(-1).embeds[0];
   assert.equal(receipt.color,gold,'Confirm PAID must be gold');
-  assert.match(receipt.description,/SENT OUT OF THE JOINT BANK/);
+  assert.match(receipt.title,/SENT OUT OF THE JOINT BANK/);
   assert.match(receipt.fields.find(x=>x.name==='PAYMENT STATUS')?.value,/PAID/);
   r=await call('/api/v2/payment',{id:'PC-20261214-CLRAAE',actor:'Treasurer RP',
     reportId:'MO-20261214-CLRAAA',paymentStatus:'unpaid',notes:'Mistake, money was not sent'});
@@ -1321,6 +1321,6 @@ test('All money forms default to NOT PAID and selecting a receipt does not auto-
       name+' must never default PAID');
   }
   assert.match(app,/receipt\?\.paymentStatus==='paid'\?'paid':'unpaid'/);
-  assert.match(app,/'pay-status'\]:checked/);
+  assert.ok(app.includes("APP.querySelector('[name=\"pay-status\"]:checked')?.value||'unpaid'"));
   assert.match(app,/value\|\|'unpaid'/);
 });
