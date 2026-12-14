@@ -1113,3 +1113,33 @@ test('Cloudflare saver: ten-minute Cron documented and old minute Cron skips D1 
   assert.match(code,/getUTCMinutes\(\)%10!==0/);
   assert.match(code,/moLoadAlertReadiness/);
 });
+
+
+test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
+  // The first dashboard read builds the expensive ledger summary once.
+  await DB.prepare('UPDATE mo_state_snapshot SET payload=NULL,updated_at=NULL WHERE id=1').run();
+  const original=DB.prepare.bind(DB);
+  let statements=0;
+  DB.prepare=(sql)=>{statements++;return original(sql);};
+  try{
+    const before=await s();
+    const coldReadStatements=statements;
+    assert.ok(coldReadStatements>10,'A cache miss should build the full dashboard once');
+    statements=0;
+    const cached=await s();
+    assert.equal(statements,1,'A cache hit should read only the one snapshot row');
+    assert.equal(cached.stock['ing:water'],before.stock['ing:water']);
+    const oldWater=Number(before.stock['ing:water'])||0;
+    const saved=await call('/api/v2/stock',{id:id(71),actor:who,sku:'ing:water',delta:1,reason:'Snapshot invalidation test',notes:''});
+    assert.equal(saved.status,200,JSON.stringify(saved.body));
+    statements=0;
+    const updated=await s();
+    assert.ok(statements>10,'A successful write must invalidate and rebuild the dashboard snapshot');
+    assert.equal(updated.stock['ing:water'],oldWater+1);
+    statements=0;
+    await s();
+    assert.equal(statements,1,'After rebuilding, the next dashboard read should again use one row');
+  }finally{
+    DB.prepare=original;
+  }
+});
