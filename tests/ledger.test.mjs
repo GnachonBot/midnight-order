@@ -1363,8 +1363,8 @@ test('Family dossier roster names The Donna Tiff first, then underboss Rick and 
   assert.deepEqual(r.body.profiles.slice(0,3).map(p=>p.rankLevel),[1,2,3]);
   assert.equal(r.body.profiles.find(p=>p.id==='ana').role,'Outrider');
   assert.equal(r.body.profiles.find(p=>p.id==='david').role,'Scout');
-  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanists');
-  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanists');
+  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanist');
+  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanist');
   assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Apothecary');
   assert.ok(Array.isArray(r.body.spending));
 });
