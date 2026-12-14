@@ -74,3 +74,12 @@ CREATE TABLE IF NOT EXISTS mo_inventory_alert_state (
   checked_at TEXT,
   posted_at TEXT
 );
+
+-- Cached full website state. The Worker also creates this table lazily for
+-- existing databases; this is safe to include when setting up a fresh D1 DB.
+-- One cached JSON row replaces repeated scans of the full stock/payment/earnings ledger.
+CREATE TABLE IF NOT EXISTS mo_state_snapshot (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  payload TEXT,
+  updated_at TEXT
+);
