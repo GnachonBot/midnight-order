@@ -8,7 +8,7 @@ window.MIDNIGHT_CONFIG = {
   mollyBuyPrice: 100, // When a member BUYS Molly, $100 per pill is credited to the group when paid
   recipes: {
     meth: {
-      title:"Meth", description:"5 ingredients • 12 bags per batch", yield:12, wage:100,
+      title:"Meth", description:"5 ingredients • 12 bags per batch", yield:12, wage:200,
       ingredients:[
         {sku:"ing:preservative",name:"Preservative",qty:3,cost:40},
         {sku:"ing:bulk_gelatin",name:"Bulk Gelatin",qty:3,cost:36},
