@@ -14,14 +14,14 @@ let lastStateRefresh=0,stateRequest=null;
 let earningsTimer=null,earningsIndex=0;
 let dossierCache=null,dossierRequest=null;
 const DOSSIER_ROSTER=[
-  {id:'tiff',name:'Tiff',role:'Boss',rank:'THE DONNA • BOSS',level:1},
-  {id:'rick',name:'Rick',role:'Armorer & Repairs',rank:'UNDERBOSS',level:2},
-  {id:'megan',name:'Megan',role:'Heist Planner',rank:'CONSIGLIERE',level:3},
-  {id:'ana',name:'Ana',role:'Car Expert & Getaway Driver',rank:'FAMILY',level:0},
-  {id:'tink',name:'Tink',role:'Medical Supplies',rank:'FAMILY',level:0},
-  {id:'frost',name:'Frost',role:'Botanist',rank:'FAMILY',level:0},
-  {id:'ice',name:'Ice',role:'Botanist',rank:'FAMILY',level:0},
-  {id:'david',name:'David',role:'Scout & Intelligence',rank:'FAMILY',level:0}
+  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',level:1},
+  {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2},
+  {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
+  {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0},
+  {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',level:0},
+  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',level:0},
+  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',level:0},
+  {id:'david',name:'David',role:'Scout',rank:'FAMILY',level:0}
 ];
 const DOSSIER_ORDER=(()=>{const other=DOSSIER_ROSTER.slice(3).map(m=>m.id);for(let i=other.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[other[i],other[j]]=[other[j],other[i]];}return ['tiff','rick','megan',...other]})();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -194,9 +194,9 @@ function dossierCard(p,index){
 let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierTransitioning=false;
 const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
 const DOSSIER_ROLES={
-  tiff:'Boss',rick:'Armorer & Repairs',megan:'Heist Planner',
-  ana:'Car Expert & Getaway Driver',tink:'Medical Supplies',
-  frost:'Botanist',ice:'Botanist',david:'Scout & Intelligence'
+  tiff:'Alchemist',rick:'Ironkeeper',megan:'Quartermaster',
+  ana:'Outrider',tink:'Apothecary',
+  frost:'Botanists',ice:'Botanists',david:'Scout'
 };
 let dossierVolume=35,dossierAudioElement=null,dossierAudioBlocked=false;
 try{const saved=localStorage.getItem('midnight-order-dossier-volume');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=0&&n<=100)dossierVolume=n;}}catch{}
@@ -374,7 +374,7 @@ function renderDossierPage(){
       (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait"></div>':'')+
       '<button type="button" class="mo-room-interact">◇ INSPECT '+esc(world?.get(person.id)?.object||'THE ROOM')+'</button>'+
       '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
-      '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.rank)+'</p></div>'+
+      '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.level?'RANK 0'+person.level+' / '+(person.level===1?'THE DONNA':person.rank):person.rank)+'</p></div>'+
       '<nav class="dossier-game-tabs" aria-label="Dossier chapters">'+[['story','PROFILE'],['history','HISTORY'],['ledger','INTELLIGENCE'],['activity','ACTIVITY']].map(([key,label])=>'<button type="button" data-dossier-tab="'+key+'" class="'+(dossierPanel===key?'active':'')+'" aria-pressed="'+String(dossierPanel===key)+'">'+label+'</button>').join('')+'</nav>'+
       '<div class="dossier-game-chapter" aria-live="polite">'+dossierPanelMarkup(person)+'</div>'+
       '<div class="dossier-game-footer"><span>LOYALTY IS WRITTEN IN THE RECORD</span><span>LAST UPDATED: '+(person.updatedAt?esc(date(person.updatedAt)):'UNFILED')+'</span></div>'+
@@ -382,7 +382,7 @@ function renderDossierPage(){
     :
       '<section class="dossier-game-home"><div class="dossier-game-intro"><div class="dossier-game-ornament">✦</div><span>THE DONNA’S PRIVATE COLLECTION</span><h1>THE <em>FAMILY</em></h1><p>Every door has a story. Choose a name to enter their world.</p>'+
       (!dossierCache?'<small>'+(S.connected?'Retrieving confidential personnel files…':'Showing the family roster. Shared records are currently offline.')+'</small>':'')+'</div>'+
-      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">DOOR '+String(i+1).padStart(2,'0')+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
+      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">'+(m.level?'RANK 0'+m.level+' • '+esc(m.level===1?'THE DONNA':m.rank):'DOOR '+String(i+1).padStart(2,'0'))+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
       '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A DOOR TO ENTER</span></div></section>')+
     '</main>';
   APP.querySelector('.dossier-exit').addEventListener('click',()=>open('dashboard'));
