@@ -244,10 +244,10 @@ function dossierPagedText(raw,empty){
   const value=String(raw||'').trim();
   if(!value)return dossierText('',empty);
   // Pages of readable prose, navigated entirely by clicks rather than scrolling.
-  const chunks=[],words=value.split(/\s+/);
+  const chunks=[],words=value.split(/\s+/),limit=window.innerWidth<700?190:window.innerHeight<750?290:440;
   let part='';
   for(const word of words){
-    if(part.length+word.length+1>440&&part){chunks.push(part);part='';}
+    if(part.length+word.length+1>limit&&part){chunks.push(part);part='';}
     part+=(part?' ':'')+word;
   }
   if(part)chunks.push(part);
