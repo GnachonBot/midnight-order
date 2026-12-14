@@ -187,7 +187,7 @@ function dossierCard(p,index){
   </section>`;
 }
 
-let dossierSelected=null,dossierPanel='story',dossierSound=false,dossierAudio=null,dossierSoundTimer=null,dossierBeat=0;
+let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierSound=false,dossierAudio=null,dossierSoundTimer=null,dossierBeat=0;
 function dossierMembers(){
   const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
   return DOSSIER_ORDER.map(id=>{
@@ -237,20 +237,37 @@ async function dossierSetMusic(on){
 }
 function dossierEnter(id){
   dossierSelected=DOSSIER_ROSTER.some(m=>m.id===id)?id:null;
-  dossierPanel='story';
+  dossierPanel='story';dossierStoryPage=0;
   renderDossierPage();
+}
+function dossierPagedText(raw,empty){
+  const value=String(raw||'').trim();
+  if(!value)return dossierText('',empty);
+  // Pages of readable prose, navigated entirely by clicks rather than scrolling.
+  const chunks=[],words=value.split(/\s+/);
+  let part='';
+  for(const word of words){
+    if(part.length+word.length+1>440&&part){chunks.push(part);part='';}
+    part+=(part?' ':'')+word;
+  }
+  if(part)chunks.push(part);
+  dossierStoryPage=Math.max(0,Math.min(dossierStoryPage,chunks.length-1));
+  return '<p class="dossier-game-page-text">'+esc(chunks[dossierStoryPage])+'</p>'+
+    (chunks.length>1?'<div class="dossier-game-page-nav"><button type="button" data-dossier-page="-1" '+(dossierStoryPage===0?'disabled':'')+'>← PREVIOUS PAGE</button>'+
+    '<span>PAGE '+(dossierStoryPage+1)+' / '+chunks.length+'</span>'+
+    '<button type="button" data-dossier-page="1" '+(dossierStoryPage===chunks.length-1?'disabled':'')+'>NEXT PAGE →</button></div>':'');
 }
 function dossierPanelMarkup(p){
   const m=dossierMoney(p);
   switch(dossierPanel){
-    case 'history':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">02 / THE CHRONICLES</span><h3>Before the family</h3>'+dossierText(p.history,'This chapter is still sealed. Ask to have this character’s backstory added to the archive.')+'</div>';
+    case 'history':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">02 / THE CHRONICLES</span><h3>Before the family</h3>'+dossierPagedText(p.history,'This chapter is still sealed. Ask to have this character’s backstory added to the archive.')+'</div>';
     case 'ledger':return '<div class="dossier-game-intel"><span class="dossier-game-kicker">03 / LEDGER INTELLIGENCE</span><h3>Business of the family</h3><div class="dossier-game-metrics">'+[
       ['Supplies ordered',cash(m.supplies)],['Supplies paid',cash(m.suppliesPaid)],
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div><p>Self-reported RP ledger records; these totals are not the joint bank balance.</p></div>';
     case 'activity':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">04 / FIELD NOTES</span><h3>Recent movements</h3><ol class="dossier-game-activity">'+dossierActivity(p)+'</ol></div>';
-    default:return '<div class="dossier-game-prose"><span class="dossier-game-kicker">01 / CONFIDENTIAL PROFILE</span><h3>The person behind the name</h3>'+dossierText(p.description,'No character profile has been filed yet. The family can add its story through a future archive update.')+'</div>';
+    default:return '<div class="dossier-game-prose"><span class="dossier-game-kicker">01 / CONFIDENTIAL PROFILE</span><h3>The person behind the name</h3>'+dossierPagedText(p.description,'No character profile has been filed yet. The family can add its story through a future archive update.')+'</div>';
   }
 }
 function renderDossierPage(){
@@ -284,8 +301,9 @@ function renderDossierPage(){
   APP.querySelector('.dossier-reload')?.addEventListener('click',()=>void loadDossierFiles(true));
   APP.querySelectorAll('[data-dossier-member]').forEach(b=>b.addEventListener('click',()=>dossierEnter(b.dataset.dossierMember)));
   APP.querySelectorAll('[data-dossier-tab]').forEach(b=>b.addEventListener('click',()=>{
-    dossierPanel=b.dataset.dossierTab;renderDossierPage();
+    dossierPanel=b.dataset.dossierTab;dossierStoryPage=0;renderDossierPage();
   }));
+  APP.querySelectorAll('[data-dossier-page]').forEach(b=>b.addEventListener('click',()=>{dossierStoryPage+=Number(b.dataset.dossierPage);renderDossierPage();}));
 }
 function dossierPage(){
   renderDossierPage();
