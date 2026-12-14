@@ -173,3 +173,13 @@
 .manual-refresh:hover,.manual-refresh:focus-visible{background:#443051;color:#fff}
 .manual-refresh:disabled{opacity:.6;cursor:wait}
 @media(max-width:560px){.manual-refresh{padding:9px 10px}.manual-refresh span{display:none}}
+
+/* Supply purchases: explicit optional delivery and receipt-only custom shop items. */
+.purchase-delivery-choice{margin-top:18px;padding:13px 15px;border:1px solid #65467b;background:#241a2e;border-radius:11px}
+.purchase-delivery-toggle{display:flex;align-items:center;gap:13px;cursor:pointer}
+.purchase-delivery-toggle input{flex:0 0 auto;width:20px;height:20px;accent-color:#be71f4}
+.purchase-delivery-toggle strong{display:block;font-size:13px;color:#f2e0fd;font-weight:850}
+.purchase-delivery-toggle small{display:block;color:#bdaacb;line-height:1.5;font-size:11px;margin-top:4px}
+.custom-receipt-line .r-custom-name{min-width:155px}
+.custom-receipt-line .line-total{font-variant-numeric:tabular-nums}
+@media(max-width:560px){.purchase-delivery-choice{padding:12px}.custom-receipt-line .r-custom-name{min-width:130px}}
