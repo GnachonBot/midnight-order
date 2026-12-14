@@ -199,7 +199,7 @@ const DOSSIER_ROLES={
   frost:'Botanist',ice:'Botanist',david:'Scout & Intelligence'
 };
 let dossierVolume=35,dossierAudioElement=null,dossierAudioBlocked=false;
-try{const n=Number(localStorage.getItem('midnight-order-dossier-volume'));if(Number.isFinite(n)&&n>=0&&n<=100)dossierVolume=n;}catch{}
+try{const saved=localStorage.getItem('midnight-order-dossier-volume');if(saved!==null){const n=Number(saved);if(Number.isFinite(n)&&n>=0&&n<=100)dossierVolume=n;}}catch{}
 function dossierMembers(){
   const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
   return DOSSIER_ORDER.map(id=>{
