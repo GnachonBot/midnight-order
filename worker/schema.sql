@@ -83,3 +83,15 @@ CREATE TABLE IF NOT EXISTS mo_state_snapshot (
   payload TEXT,
   updated_at TEXT
 );
+
+-- Shared roleplay personnel dossiers (text and small compressed photos).
+-- Also created lazily by the Worker for existing D1 databases.
+-- Completely separate from money and stock; no report history is modified.
+CREATE TABLE IF NOT EXISTS mo_family_dossiers (
+  id TEXT PRIMARY KEY,
+  description TEXT NOT NULL DEFAULT '',
+  history TEXT NOT NULL DEFAULT '',
+  photo TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
