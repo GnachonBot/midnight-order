@@ -463,7 +463,7 @@ const MO_DEFAULT_MEMBER_ALIASES=[
 // Self-reported GTA RP family personnel files, separate from bank and stock.
 // Load portraits only when the dossier archive is opened, not in /state.
 const MO_DOSSIER_ROSTER=[
-  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'BOSS',rankLevel:1},
+  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',rankLevel:1},
   {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',rankLevel:2},
   {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',rankLevel:3},
   {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',rankLevel:0},
