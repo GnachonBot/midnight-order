@@ -1355,16 +1355,17 @@ test('Family dossier roster names The Donna Tiff first, then underboss Rick and 
   assert.deepEqual(r.body.profiles.map(p=>p.id),['tiff','rick','megan','ana','tink','frost','ice','david']);
   assert.equal(r.body.profiles.length,8);
   assert.equal(r.body.profiles[0].rank,'THE DONNA • BOSS');
-  assert.equal(r.body.profiles[0].role,'Boss');
+  assert.equal(r.body.profiles[0].role,'Alchemist');
   assert.equal(r.body.profiles[1].rank,'UNDERBOSS');
-  assert.equal(r.body.profiles[1].role,'Armorer & Repairs');
+  assert.equal(r.body.profiles[1].role,'Ironkeeper');
   assert.equal(r.body.profiles[2].rank,'CONSIGLIERE');
-  assert.equal(r.body.profiles[2].role,'Heist Planner');
-  assert.equal(r.body.profiles.find(p=>p.id==='ana').role,'Car Expert & Getaway Driver');
-  assert.equal(r.body.profiles.find(p=>p.id==='david').role,'Scout & Intelligence');
-  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanist');
-  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanist');
-  assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Medical Supplies');
+  assert.equal(r.body.profiles[2].role,'Quartermaster');
+  assert.deepEqual(r.body.profiles.slice(0,3).map(p=>p.rankLevel),[1,2,3]);
+  assert.equal(r.body.profiles.find(p=>p.id==='ana').role,'Outrider');
+  assert.equal(r.body.profiles.find(p=>p.id==='david').role,'Scout');
+  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanists');
+  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanists');
+  assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Apothecary');
   assert.ok(Array.isArray(r.body.spending));
 });
 test('RP dossiers persist editable descriptions, histories and photos without touching stock, money or Discord',async()=>{
