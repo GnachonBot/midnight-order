@@ -2,6 +2,48 @@
 
 A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloudflare Worker, D1 SQLite and Discord webhook. No login; each person types their RP name.
 
+
+## Family Dossiers — fictional personnel archive (December 2026)
+
+A new **Family dossiers** page in the sidebar and Overview shortcuts shows a
+scrolling series of classified paper case files with cover art, folder tabs,
+stamps, photo cards and a dossier index. The order is **Tiff — The Donna / Boss
+(rank 1)**, **Rick — Ironkeeper / Underboss (rank 2)**, **Megan —
+Quartermaster / Consigliere (rank 3)**, followed by **Ana — Outrider**,
+**Tink — Apothecary**, **Frost — Botanists**, **Ice — Botanists** and
+**David — Scout** in a shuffled family-member order.
+
+Every person has an editable **Character description**, **Family history**
+and **photo** (HTTPS image URL or uploaded PNG/JPEG/WebP). Uploaded photos are
+resized/compressed in the browser and stored in the separate D1 dossier table
+(maximum roughly 75 KB per picture). The user must enter an RP name before
+saving; the dossier records the last editor and time. Stories begin empty
+rather than inventing member facts. Removing a photo is supported.
+
+Each file also displays linked **supply purchases and reimbursement status**,
+**estimated production ingredient value**, **wages earned / paid / owed**,
+**Molly sales generated** and recent member activity. The supply-spending
+totals are attributed to the member being reimbursed (payee); the cost
+report uses the original RP ledger and respects known nickname links such as
+Frost / Roman Frost and Tink / Tinkerbell Dexter. Ingredient valuation is
+a separate estimate and **should not be added to purchases as though it were
+new money out of the bank**. Figures link back to the main Overview page.
+
+The archive is fetched separately only when opened, not inside the usual
+five-minute stock/bank refresh. Dossier edits do not produce finance
+events, post Discord messages or invalidate the dashboard D1 snapshot.
+A small `mo_family_dossiers` table is automatically created for existing
+Cloudflare D1 databases; `worker/schema.sql` includes it for fresh installs.
+**Deploy the updated Cloudflare Worker** before editing; no data reset
+or manual SQL migration is required.
+
+**Access:** the current RP website has no accounts/roles. Anyone who can
+submit to the website can edit dossiers; members should share the link
+only within the trusted group. Dossier information is RP-only, not verified
+identity information. Use in-game character photos and stories with
+permission from their creators.
+
+
 ## Payment safety: NOT PAID defaults and Discord receipt colours (December 2026)
 
 All new payment choices on the **Buy Ingredients**, **Buy Molly**, **Stock Taken Out
