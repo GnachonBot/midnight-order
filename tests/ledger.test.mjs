@@ -1327,8 +1327,9 @@ test('All money forms default to NOT PAID and selecting a receipt does not auto-
 
 test('Two Meth batches accrue $400 wages while bank cash stays unchanged until payment',async()=>{
   const before=await s();
-  const past=before.events.find(x=>x.id===id(1));
-  assert.equal(past.amountCents,20000,'The first Meth batch in the test ledger used the new $200 rate');
+  // Verify the earlier $200 wage report remains unchanged by new production.
+  const previousWage=db.prepare('SELECT amount_cents FROM mo_events WHERE id=?').get(id(1))?.amount_cents;
+  assert.equal(previousWage,20000);
   const ingredients=meth.map(x=>({...x,quantity:x.quantity*2}));
   const r=await call('/api/v2/production',{id:'MO-20261214-METHAA',actor:'Meth Test Reporter',
     payee:'Meth Test Payee',product:'meth',batches:2,made:24,ingredients,
@@ -1338,6 +1339,7 @@ test('Two Meth batches accrue $400 wages while bank cash stays unchanged until p
   const receipt=after.events.find(x=>x.id==='MO-20261214-METHAA');
   assert.equal(receipt.amountCents,40000);
   assert.equal(receipt.details.batches,2);
+  assert.equal(db.prepare('SELECT amount_cents FROM mo_events WHERE id=?').get(id(1)).amount_cents,previousWage);
   assert.equal(receipt.paymentStatus,'pending');
   assert.equal(after.bank.balanceCents,before.bank.balanceCents);
   assert.equal(after.bank.owedCents,before.bank.owedCents+40000);
