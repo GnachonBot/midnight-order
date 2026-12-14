@@ -2,6 +2,20 @@
 
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
+## D1 dashboard snapshot — no manual migration needed
+
+The updated Worker creates a small `mo_state_snapshot` table automatically
+the first time the dashboard is opened. It stores one prebuilt JSON copy of
+the full dashboard. Repeated refreshes then read **one D1 row**, instead of
+recalculating stock, bank totals, payment history, Coke estimates and member
+earnings from the entire ledger. Successful website changes invalidate the
+snapshot so the next read rebuilds it. A five-minute expiry catches direct
+database edits as a fallback.
+
+**Do not delete or reset the existing D1 database.** No manual SQL step is
+needed for an existing installation. The table is included in `worker/schema.sql`
+for new installations.
+
 ## Cloudflare free-tier saver: five-minute website refresh and ten-minute Cron
 
 If your account is approaching the daily Cloudflare Workers or D1 quotas:
