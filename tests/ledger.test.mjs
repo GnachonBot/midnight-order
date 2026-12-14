@@ -1145,3 +1145,109 @@ test('D1 saver: repeated dashboard reads use one snapshot row, and successful wr
     DB.prepare=original;
   }
 });
+
+test('Supplies receipt: $5 delivery and unregistered items count toward owed total but never stock',async()=>{
+  const before=await s();
+  const ref='MO-20261214-DLVRAB';
+  const payload={id:ref,actor:'Purchasing RP',payee:'Runner RP',vendor:'New unregistered shop',
+    items:[ingred('ing:water','Water',2,3)],
+    customItems:[{name:'Custom store object',quantity:3,unitCost:7}],
+    deliveryFee:true,paymentStatus:'pending',notes:'Delivered from another shop'};
+  let r=await call('/api/v2/supplies',payload);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,0);
+  const after=await s(),event=after.events.find(e=>e.id===ref);
+  assert.equal(after.stock['ing:water'],(before.stock['ing:water']||0)+2);
+  assert.equal(after.bank.owedCents,before.bank.owedCents+3200);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(event.amountCents,3200); // $6 registered + $21 custom + $5 delivery
+  assert.equal(event.details.deliveryFeeCents,500);
+  assert.equal(event.details.subtotalCents,2700);
+  assert.equal(event.details.customItems.length,1);
+  assert.equal(event.details.customItems[0].receiptOnly,true);
+  assert.equal(event.details.customItems[0].name,'Custom store object');
+  assert.equal(event.details.vendor,'New unregistered shop');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM mo_stock_moves WHERE event_id=?').get(ref).n,1);
+  assert.match(posted.at(-1).embeds[0].description,/Custom receipt-only items/);
+  assert.match(posted.at(-1).embeds[0].description,/Delivery.*\$5\.00/);
+  assert.match(posted.at(-1).embeds[0].description,/New unregistered shop/);
+  assert.equal(after.paymentLedger.find(x=>x.id===ref)?.person,'Runner RP');
+  r=await call('/api/v2/payment',{id:'PC-20261214-DLVRAC',actor:'Treasurer RP',
+    reportId:ref,paymentStatus:'paid',notes:'Paid exact invoice including delivery'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,-3200);
+  const settled=await s();
+  assert.equal(settled.bank.owedCents,before.bank.owedCents);
+  assert.equal(settled.bank.balanceCents,before.bank.balanceCents-3200);
+  assert.equal(settled.stock['ing:water'],after.stock['ing:water']);
+  r=await call('/api/v2/payment',{id:'PC-20261214-DLVRAD',actor:'Treasurer RP',
+    reportId:ref,paymentStatus:'paid',notes:'Duplicate confirmation'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.unchanged,true);
+  assert.equal((await s()).bank.balanceCents,before.bank.balanceCents-3200);
+});
+test('Custom shop items only, free delivery: paid receipt affects bank but not a single stock quantity',async()=>{
+  const before=await s(),ref='MO-20261214-DLVRAE';
+  const r=await call('/api/v2/supplies',{id:ref,actor:'Buyer RP',payee:'Buyer RP',
+    vendor:'Shop not listed',items:[],customItems:[{name:'Unregistered item',quantity:4,unitCost:2.50}],
+    deliveryFee:false,paymentStatus:'paid',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s(),event=after.events.find(x=>x.id===ref);
+  assert.deepEqual(after.stock,before.stock);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents-1000);
+  assert.equal(event.amountCents,1000);
+  assert.equal(event.details.deliveryFeeCents,0);
+  assert.equal(event.details.customItems[0].name,'Unregistered item');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mo_stock_moves WHERE event_id=?').get(ref).n,0);
+  assert.match(posted.at(-1).embeds[0].description,/FREE.*\$0\.00/);
+  assert.match(posted.at(-1).embeds[0].description,/NOT added to stock/);
+});
+test('Delivery fee may be charged once even when a custom item was free',async()=>{
+  const before=await s(),ref='MO-20261214-DLVRAF';
+  const r=await call('/api/v2/supplies',{id:ref,actor:'Buyer RP',
+    items:[],customItems:[{name:'Gift from shop',quantity:1,unitCost:0}],
+    deliveryFee:true,paymentStatus:'unpaid',vendor:'Free gifts',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s(),event=after.events.find(x=>x.id===ref);
+  assert.deepEqual(after.stock,before.stock);
+  assert.equal(event.amountCents,500);
+  assert.equal(after.bank.owedCents,before.bank.owedCents+500);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+});
+test('Supply form remains backward compatible and rejects invalid delivery and custom-only values',async()=>{
+  const original=await s();
+  const invalid=[
+    {items:[],customItems:[]},
+    {items:[],customItems:[{name:'',quantity:1,unitCost:5}]},
+    {items:[],customItems:[{name:'Extra item',quantity:0,unitCost:5}]},
+    {items:[],customItems:[{name:'Extra item',quantity:1,unitCost:-1}]},
+    {items:[],customItems:[{name:'Extra item',quantity:1,unitCost:1.001}]},
+    {items:[],customItems:[{name:'Extra item',quantity:1,unitCost:1}],deliveryFee:5},
+    {items:[],customItems:[{name:'Extra item',quantity:1,unitCost:1}],deliveryFee:'yes'}
+  ];
+  for(let i=0;i<invalid.length;i++){
+    const r=await call('/api/v2/supplies',{id:'MO-20261214-DLVRB'+String.fromCharCode(65+i),
+      actor:'Buyer RP',paymentStatus:'pending',vendor:'Shop',notes:'',...invalid[i]});
+    assert.equal(r.status,422,JSON.stringify({input:invalid[i],result:r.body}));
+  }
+  const before=await s();
+  assert.deepEqual(before.stock,original.stock);
+  assert.equal(before.bank.balanceCents,original.bank.balanceCents);
+  const r=await call('/api/v2/supplies',{id:'MO-20261214-DLVRBH',actor:'Buyer RP',
+    items:[ingred('ing:water','Water',1,1)],paymentStatus:'unpaid',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s();
+  assert.equal(after.bank.owedCents,before.bank.owedCents+100);
+  assert.equal(after.events.find(x=>x.id==='MO-20261214-DLVRBH').details.deliveryFeeCents,0);
+});
+test('Purchase form supports optional $5/free delivery and custom receipt-only lines',()=>{
+  const source=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  assert.match(source,/id="purchase-delivery"/);
+  assert.match(source,/Add \$5 delivery fee/);
+  assert.match(source,/purchase-add-custom/);
+  assert.match(source,/purchase-custom-rows/);
+  assert.match(source,/customItems:/);
+  assert.match(source,/deliveryFee:/);
+  assert.match(source,/receipt-only/);
+  assert.match(source,/purchase-delivery-total/);
+});
