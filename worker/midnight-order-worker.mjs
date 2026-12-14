@@ -468,8 +468,8 @@ const MO_DOSSIER_ROSTER=[
   {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',rankLevel:3},
   {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',rankLevel:0},
   {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',rankLevel:0},
-  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',rankLevel:0},
-  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',rankLevel:0},
+  {id:'frost',name:'Frost',role:'Botanist',rank:'FAMILY',rankLevel:0},
+  {id:'ice',name:'Ice',role:'Botanist',rank:'FAMILY',rankLevel:0},
   {id:'david',name:'David',role:'Scout',rank:'FAMILY',rankLevel:0}
 ];
 const MO_DOSSIER_IDS=new Set(MO_DOSSIER_ROSTER.map(m=>m.id));
