@@ -1271,7 +1271,7 @@ export default {
       if(path==="/api/v2/coke-confirm")return await mo2Mutation(env,()=>mo7ConfirmCokeBags(env,body,origin));
       if(path==="/api/v2/reconcile-coke-bricks")return await mo2Mutation(env,()=>mo8ReconcileHandedInBricks(env,body,origin));
       if(path==="/api/v2/member-alias")return await mo2Mutation(env,()=>moMemberAliasChange(env,body,origin));
-      if(path==="/api/v2/discord-overview")return await moSendDiscordOverview(env,body,origin);
+      if(path==="/api/v2/discord-overview")return await mo2Mutation(env,()=>moSendDiscordOverview(env,body,origin));
       if(path==="/api/production")return await mo2Mutation(env,()=>handleProduction(env,body,origin));
       if(path==="/api/withdrawal")return await mo2Mutation(env,()=>handleWithdrawal(env,body,origin));
       if(path==="/api/payment")return await mo2Mutation(env,()=>handlePayment(env,body,origin));
