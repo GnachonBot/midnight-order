@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=cinematic-rooms-v4-20261214/);
+  assert.match(html,/app\.js\?v=dossier-particles-v5-20261214/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1457,14 +1457,18 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
   const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
-  assert.match(html,/dossier-world\.js\?v=cinematic-rooms-v4-20261214/);
-  assert.match(html,/dossier-world\.css\?v=cinematic-rooms-v4-20261214/);
+  assert.match(html,/dossier-world\.js\?v=dossier-particles-v5-20261214/);
+  assert.match(html,/dossier-world\.css\?v=dossier-particles-v5-20261214/);
+  assert.match(html,/dossier-particles\.js\?v=dossier-particles-v5-20261214/);
+  assert.match(html,/dossier-particles\.css\?v=dossier-particles-v5-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
   assert.match(app,/function dossierMoney/);
   assert.match(app,/function dossierPlayAudio/);
   assert.match(app,/function dossierEnter/);
   assert.match(app,/function dossierFlipChapter/);
   assert.match(app,/function dossierInspectRoom/);
+  assert.match(app,/MIDNIGHT_DOSSIER_PARTICLES\?\.archive\(\)/);
+  assert.match(app,/MIDNIGHT_DOSSIER_PARTICLES\?\.room\(person.id\)/);
   assert.match(app,/dossier-game-volume/);
   assert.match(app,/through-the-misty-halls\.mp3/);
   assert.match(app,/S\.remote\.memberEarnings/);
@@ -1474,6 +1478,14 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   assert.match(css,/\.mo-world-greenhouse/);
   assert.match(css,/@keyframes moPageTurnOut/);
   assert.match(css,/@keyframes moRoomDoor/);
+  const particles=readFileSync(new URL('../site/dossier-particles.js',import.meta.url),'utf8');
+  const particleCss=readFileSync(new URL('../site/dossier-particles.css',import.meta.url),'utf8');
+  assert.match(particles,/function midnightParticleSystem/);
+  assert.match(particles,/mo-archive-particles/);
+  assert.match(particles,/mo-room-particles/);
+  assert.match(particleCss,/@keyframes moParticleDrift/);
+  assert.match(particleCss,/prefers-reduced-motion:reduce/);
+  assert.match(particleCss,/pointer-events:none/);
   for(const id of ['tiff','rick','megan','ana','tink','frost','ice','david'])
     assert.match(world,new RegExp(id+':\\{scene:'));
   const workerCode=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
