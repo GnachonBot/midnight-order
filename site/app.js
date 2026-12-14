@@ -14,14 +14,14 @@ let lastStateRefresh=0,stateRequest=null;
 let earningsTimer=null,earningsIndex=0;
 let dossierCache=null,dossierRequest=null;
 const DOSSIER_ROSTER=[
-  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',level:1},
-  {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2},
-  {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
-  {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0},
-  {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',level:0},
+  {id:'tiff',name:'Tiff',role:'Boss',rank:'THE DONNA • BOSS',level:1},
+  {id:'rick',name:'Rick',role:'Armorer & Repairs',rank:'UNDERBOSS',level:2},
+  {id:'megan',name:'Megan',role:'Heist Planner',rank:'CONSIGLIERE',level:3},
+  {id:'ana',name:'Ana',role:'Car Expert & Getaway Driver',rank:'FAMILY',level:0},
+  {id:'tink',name:'Tink',role:'Medical Supplies',rank:'FAMILY',level:0},
   {id:'frost',name:'Frost',role:'Botanist',rank:'FAMILY',level:0},
   {id:'ice',name:'Ice',role:'Botanist',rank:'FAMILY',level:0},
-  {id:'david',name:'David',role:'Scout',rank:'FAMILY',level:0}
+  {id:'david',name:'David',role:'Scout & Intelligence',rank:'FAMILY',level:0}
 ];
 const DOSSIER_ORDER=(()=>{const other=DOSSIER_ROSTER.slice(3).map(m=>m.id);for(let i=other.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[other[i],other[j]]=[other[j],other[i]];}return ['tiff','rick','megan',...other]})();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -80,8 +80,9 @@ function receiptStatus(e){
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
 function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
-function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierCloseFeatured();if(dossierSound)void dossierSetMusic(false);}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
 function topEvent(e){return `<div class="report-row"><div><strong>${esc(jobName(e))}</strong><small>${rpName(receiptPerson(e))} · ${date(e.createdAt)}</small></div><div class="report-trailing">${isPaymentReceipt(e)?receiptStatus(e):statusPill(e.paymentStatus)}<button type="button" data-copy="${esc(e.id)}" class="small-link mini-ref">${esc(e.id)} ⧉</button></div></div>`;}
@@ -187,87 +188,143 @@ function dossierCard(p,index){
   </section>`;
 }
 
-let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierSound=false,dossierYouTubeOpen=false,dossierAudio=null,dossierSoundTimer=null,dossierBeat=0;
+/* Cinematic dossiers: the member's uploaded soundtrack belongs to the archive.
+ * Playback is requested on entry; browsers may require a user click before audio plays.
+ */
+let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierTransitioning=false;
+const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
+const DOSSIER_ROLES={
+  tiff:'Boss',rick:'Armorer & Repairs',megan:'Heist Planner',
+  ana:'Car Expert & Getaway Driver',tink:'Medical Supplies',
+  frost:'Botanist',ice:'Botanist',david:'Scout & Intelligence'
+};
+let dossierVolume=35,dossierAudioElement=null,dossierAudioBlocked=false;
+try{const n=Number(localStorage.getItem('midnight-order-dossier-volume'));if(Number.isFinite(n)&&n>=0&&n<=100)dossierVolume=n;}catch{}
 function dossierMembers(){
   const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
   return DOSSIER_ORDER.map(id=>{
     const base=DOSSIER_ROSTER.find(p=>p.id===id);
-    return {...base,...source.get(id),role:base.role};
+    return {...base,...source.get(id),role:DOSSIER_ROLES[id]||base.role};
   });
 }
-function dossierTone(freq,when,duration,volume=0.016,type='triangle'){
-  if(!dossierAudio)return;
-  const osc=dossierAudio.createOscillator(),gain=dossierAudio.createGain();
-  osc.type=type;osc.frequency.setValueAtTime(freq,when);
-  gain.gain.setValueAtTime(0.00001,when);
-  gain.gain.exponentialRampToValueAtTime(volume,when+0.025);
-  gain.gain.exponentialRampToValueAtTime(0.00001,when+duration);
-  osc.connect(gain);gain.connect(dossierAudio.destination);
-  osc.start(when);osc.stop(when+duration+0.03);
+function dossierEnsureAudio(){
+  if(dossierAudioElement)return dossierAudioElement;
+  const a=document.createElement('audio');
+  a.id='mo-dossier-ambient-audio';
+  a.src=DOSSIER_AUDIO_SRC;
+  a.loop=true;
+  a.preload='auto';
+  a.volume=dossierVolume/100;
+  a.addEventListener('playing',()=>{dossierAudioBlocked=false;dossierSyncAudioNotice();});
+  a.addEventListener('error',()=>{dossierAudioBlocked=true;dossierSyncAudioNotice(true);});
+  document.body.appendChild(a);
+  dossierAudioElement=a;
+  return a;
 }
-function dossierMusicStep(){
-  if(!dossierAudio||!dossierSound)return;
-  // Original noir waltz in D minor: deliberately quiet, with no external music files.
-  const root=[146.83,130.81,116.54,110.00][Math.floor(dossierBeat/6)%4];
-  const now=dossierAudio.currentTime+0.02,step=dossierBeat%6;
-  if(step===0)dossierTone(root,now,0.8,0.022,'sine');
-  if(step===2||step===4){dossierTone(root*1.5,now,0.25,0.008);dossierTone(root*2,now,0.32,0.007);}
-  const melody=[293.66,349.23,440,349.23,293.66,261.63,233.08,293.66,349.23,293.66,261.63,220];
-  if(step%2===0)dossierTone(melody[Math.floor(dossierBeat/2)%melody.length],now,0.42,0.009);
-  dossierBeat++;
-}
-async function dossierSetMusic(on){
-  dossierSound=Boolean(on);
-  if(!dossierSound){
-    clearInterval(dossierSoundTimer);dossierSoundTimer=null;
-    if(dossierAudio){await dossierAudio.close().catch(()=>{});dossierAudio=null;}
-  }else{
-    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-    if(!AudioContextClass){dossierSound=false;notify('Sound is not supported in this browser.','error');}
-    else try{
-      if(!dossierAudio)dossierAudio=new AudioContextClass();
-      await dossierAudio.resume();
-      clearInterval(dossierSoundTimer);
-      dossierMusicStep();
-      dossierSoundTimer=setInterval(dossierMusicStep,330);
-    }catch(e){dossierSound=false;notify('Could not start audio: '+e.message,'error');}
+function dossierSyncAudioNotice(fileMissing=false){
+  const existing=APP.querySelector('.dossier-game-audio-hint');
+  if(S.view!=='dossiers')return;
+  if(!dossierAudioBlocked||dossierVolume===0){existing?.remove();return;}
+  if(existing){
+    const span=existing.querySelector('span');
+    if(span)span.textContent=fileMissing?'Soundtrack unavailable. Upload the MP3 into site/assets.':'Tap to start the archive soundtrack.';
+    return;
   }
-  const toggle=APP.querySelector('.dossier-sound');
-  if(toggle){toggle.textContent=dossierSound?'♫ SOUND ON':'♪ SOUND OFF';toggle.setAttribute('aria-pressed',String(dossierSound));}
+  const root=APP.querySelector('.dossier-game');
+  if(!root)return;
+  const hint=document.createElement('div');
+  hint.className='dossier-game-audio-hint';
+  const message=document.createElement('span');
+  message.textContent=fileMissing?'Soundtrack unavailable. Upload the MP3 into site/assets.':'Tap to start the archive soundtrack.';
+  const button=document.createElement('button');
+  button.type='button';button.textContent='PLAY MUSIC';
+  button.addEventListener('click',()=>void dossierPlayAudio());
+  hint.append(message,button);root.appendChild(hint);
 }
-
-/* A user-initiated, continuously visible YouTube embed, never hidden audio playback. */
-const DOSSIER_FEATURED_VIDEO='ObdLMGNPs2k';
-function dossierCloseFeatured(){
-  dossierYouTubeOpen=false;
-  document.getElementById('mo-featured-video')?.remove();
-  const toggle=APP.querySelector('.dossier-featured-toggle');
-  if(toggle){toggle.textContent='▶ FEATURED TRACK';toggle.setAttribute('aria-expanded','false');}
+function dossierPlayAudio(){
+  if(S.view!=='dossiers'||dossierVolume===0)return;
+  const audio=dossierEnsureAudio();
+  audio.volume=dossierVolume/100;
+  const promise=audio.play();
+  if(promise&&typeof promise.catch==='function')promise.catch(()=>{
+    dossierAudioBlocked=true;
+    dossierSyncAudioNotice();
+  });
 }
-function dossierToggleFeatured(){
-  if(dossierYouTubeOpen){dossierCloseFeatured();return;}
-  if(dossierSound)void dossierSetMusic(false);
-  const dock=document.createElement('aside');
-  dock.id='mo-featured-video';
-  dock.className='dossier-featured-dock';
-  dock.setAttribute('aria-label','Featured YouTube music video');
-  const source='https://www.youtube-nocookie.com/embed/'+DOSSIER_FEATURED_VIDEO+
-    '?playsinline=1&loop=1&playlist='+DOSSIER_FEATURED_VIDEO;
-  dock.innerHTML='<div class="dossier-featured-top"><span>♫ FAMILY THEME • YOUTUBE</span>'+
-    '<button type="button" class="dossier-featured-close" aria-label="Close video and stop music">✕</button></div>'+
-    '<iframe title="Midnight Order featured music video" src="'+source+'" loading="eager" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>'+
-    '<div class="dossier-featured-foot"><span>Click play in the video</span>'+
-    '<a href="https://www.youtube.com/watch?v='+DOSSIER_FEATURED_VIDEO+'" target="_blank" rel="noopener noreferrer">Open YouTube</a></div>';
-  dossierYouTubeOpen=true;
-  document.body.appendChild(dock);
-  dock.querySelector('.dossier-featured-close').addEventListener('click',dossierCloseFeatured);
-  const toggle=APP.querySelector('.dossier-featured-toggle');
-  if(toggle){toggle.textContent='■ CLOSE TRACK';toggle.setAttribute('aria-expanded','true');}
+function dossierStopAudio(){
+  if(dossierAudioElement)dossierAudioElement.pause();
+  dossierAudioBlocked=false;
+}
+function dossierChangeVolume(value){
+  const n=Math.max(0,Math.min(100,Number(value)||0));
+  dossierVolume=n;
+  try{localStorage.setItem('midnight-order-dossier-volume',String(n));}catch{}
+  const audio=dossierEnsureAudio();
+  audio.volume=n/100;
+  if(n===0){audio.pause();dossierAudioBlocked=false;}
+  else if(audio.paused)dossierPlayAudio();
+  const label=APP.querySelector('.dossier-game-volume small');
+  if(label)label.textContent=n+'%';
+  dossierSyncAudioNotice();
 }
 function dossierEnter(id){
-  dossierSelected=DOSSIER_ROSTER.some(m=>m.id===id)?id:null;
-  dossierPanel='story';dossierStoryPage=0;
-  renderDossierPage();
+  if(dossierTransitioning)return;
+  const next=DOSSIER_ROSTER.some(m=>m.id===id)?id:null;
+  const finish=()=>{
+    dossierSelected=next;dossierPanel='story';dossierStoryPage=0;
+    renderDossierPage();
+    APP.querySelector('.dossier-game-file')?.classList.add('mo-room-arrived');
+    dossierTransitioning=false;
+  };
+  const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if(reduce){finish();return;}
+  dossierTransitioning=true;
+  const layer=document.createElement('div');
+  layer.className='dossier-game-enter-overlay';
+  const title=document.createElement('strong');
+  const scene=window.MIDNIGHT_DOSSIER_ROOMS?.get(next);
+  title.textContent=next?(scene?.title||'OPENING FILE'):'THE FAMILY ARCHIVE';
+  layer.appendChild(title);
+  (APP.querySelector('.dossier-game')||APP).appendChild(layer);
+  setTimeout(finish,730);
+}
+function dossierFlipChapter(panel=null,step=0){
+  if(dossierTransitioning||!dossierSelected)return;
+  const chapter=APP.querySelector('.dossier-game-chapter');
+  const person=dossierMembers().find(m=>m.id===dossierSelected);
+  if(!chapter||!person)return;
+  const finish=()=>{
+    if(panel!==null){dossierPanel=panel;dossierStoryPage=0;}
+    else dossierStoryPage+=step;
+    chapter.innerHTML=dossierPanelMarkup(person);
+    APP.querySelectorAll('[data-dossier-tab]').forEach(btn=>{
+      const selected=btn.dataset.dossierTab===dossierPanel;
+      btn.classList.toggle('active',selected);
+      btn.setAttribute('aria-pressed',String(selected));
+    });
+    chapter.classList.remove('mo-page-flipping');
+    chapter.classList.add('mo-page-reveal');
+    dossierTransitioning=false;
+  };
+  if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches){finish();return;}
+  dossierTransitioning=true;
+  chapter.classList.remove('mo-page-reveal');
+  chapter.classList.add('mo-page-flipping');
+  setTimeout(finish,270);
+}
+function dossierInspectRoom(){
+  const stage=APP.querySelector('.dossier-game-room-stage');
+  if(!stage)return;
+  const existing=stage.querySelector('.mo-room-clue');
+  if(existing){existing.remove();return;}
+  const info=window.MIDNIGHT_DOSSIER_ROOMS?.get(dossierSelected);
+  if(!info)return;
+  const card=document.createElement('div');
+  card.className='mo-room-clue';
+  const title=document.createElement('b'),text=document.createElement('p'),close=document.createElement('button');
+  title.textContent=info.object;text.textContent=info.objectText;close.textContent='CLOSE FILE';
+  close.type='button';close.addEventListener('click',()=>card.remove());
+  card.append(title,text,close);stage.appendChild(card);
 }
 function dossierPagedText(raw,empty){
   const value=String(raw||'').trim();
@@ -302,38 +359,44 @@ function dossierPanelMarkup(p){
 function renderDossierPage(){
   if(S.view!=='dossiers')return;
   const members=dossierMembers(),person=members.find(m=>m.id===dossierSelected);
+  const world=window.MIDNIGHT_DOSSIER_ROOMS;
   document.body.classList.add('dossier-mode');
   APP.innerHTML='<main class="dossier-game" aria-label="Midnight Order interactive family archive">'+
     '<div class="dossier-game-grain" aria-hidden="true"></div>'+
     '<header class="dossier-game-top"><div class="dossier-game-mark"><span>MO</span><div>MIDNIGHT ORDER<small>THE FAMILY ARCHIVE • CLASSIFIED</small></div></div>'+
-    '<div class="dossier-game-actions"><button type="button" class="dossier-game-btn dossier-featured-toggle" aria-expanded="'+String(dossierYouTubeOpen)+'">'+(dossierYouTubeOpen?'■ CLOSE TRACK':'▶ FEATURED TRACK')+'</button><button type="button" class="dossier-game-btn dossier-sound" aria-pressed="'+String(dossierSound)+'">'+(dossierSound?'♫ SOUND ON':'♪ SOUND OFF')+'</button>'+
+    '<div class="dossier-game-actions"><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
+    '<input id="mo-dossier-volume" type="range" min="0" max="100" step="1" value="'+dossierVolume+'" aria-label="Dossier soundtrack volume"><small>'+dossierVolume+'%</small></div>'+
     '<button type="button" class="dossier-game-btn dossier-exit">✕ EXIT ARCHIVE</button></div></header>'+
     (person?
-      '<section class="dossier-game-file" key="'+esc(person.id)+'"><div class="dossier-game-file-head"><button type="button" class="dossier-game-btn dossier-back">← FAMILY ROSTER</button><span>FILE / '+esc(person.id.toUpperCase())+' • '+(person.level?'HIGH COMMAND':'FAMILY')+'</span></div>'+
-      '<div class="dossier-game-file-body"><div class="dossier-game-portrait">'+
-      (dossierPhoto(person.photo)?'<img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait">':'<div class="dossier-game-monogram">'+esc(person.name[0])+'</div>')+
-      '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / CONFIDENTIAL</span></div>'+
+      '<section class="dossier-game-file"><div class="dossier-game-file-head"><button type="button" class="dossier-game-btn dossier-back">← FAMILY ROSTER</button><span>FILE / '+esc(person.id.toUpperCase())+' • '+(person.level?'HIGH COMMAND':'FAMILY')+'</span></div>'+
+      '<div class="dossier-game-file-body"><div class="dossier-game-portrait dossier-game-room-stage">'+
+      (world?world.render(person.id):'<div class="dossier-game-monogram">'+esc(person.name[0])+'</div>')+
+      (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait"></div>':'')+
+      '<button type="button" class="mo-room-interact">◇ INSPECT '+esc(world?.get(person.id)?.object||'THE ROOM')+'</button>'+
+      '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
       '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.rank)+'</p></div>'+
       '<nav class="dossier-game-tabs" aria-label="Dossier chapters">'+[['story','PROFILE'],['history','HISTORY'],['ledger','INTELLIGENCE'],['activity','ACTIVITY']].map(([key,label])=>'<button type="button" data-dossier-tab="'+key+'" class="'+(dossierPanel===key?'active':'')+'" aria-pressed="'+String(dossierPanel===key)+'">'+label+'</button>').join('')+'</nav>'+
       '<div class="dossier-game-chapter" aria-live="polite">'+dossierPanelMarkup(person)+'</div>'+
       '<div class="dossier-game-footer"><span>LOYALTY IS WRITTEN IN THE RECORD</span><span>LAST UPDATED: '+(person.updatedAt?esc(date(person.updatedAt)):'UNFILED')+'</span></div>'+
       '</div></div></section>'
     :
-      '<section class="dossier-game-home"><div class="dossier-game-intro"><div class="dossier-game-ornament">✦</div><span>THE DONNA’S PRIVATE COLLECTION</span><h1>THE <em>FAMILY</em></h1><p>Eight names. One allegiance. Select a portrait to unseal their story.</p>'+
+      '<section class="dossier-game-home"><div class="dossier-game-intro"><div class="dossier-game-ornament">✦</div><span>THE DONNA’S PRIVATE COLLECTION</span><h1>THE <em>FAMILY</em></h1><p>Every door has a story. Choose a name to enter their world.</p>'+
       (!dossierCache?'<small>'+(S.connected?'Retrieving confidential personnel files…':'Showing the family roster. Shared records are currently offline.')+'</small>':'')+'</div>'+
-      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Open '+esc(m.name)+' dossier"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">FILE '+String(i+1).padStart(2,'0')+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">OPEN FILE ↗</span></button>').join('')+'</div>'+
-      '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A FILE TO ENTER</span></div></section>')+
+      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">DOOR '+String(i+1).padStart(2,'0')+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
+      '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A DOOR TO ENTER</span></div></section>')+
     '</main>';
   APP.querySelector('.dossier-exit').addEventListener('click',()=>open('dashboard'));
-  APP.querySelector('.dossier-featured-toggle').addEventListener('click',dossierToggleFeatured);
-  APP.querySelector('.dossier-sound').addEventListener('click',()=>{if(!dossierSound)dossierCloseFeatured();void dossierSetMusic(!dossierSound);});
+  APP.querySelector('#mo-dossier-volume').addEventListener('input',e=>dossierChangeVolume(e.target.value));
   APP.querySelector('.dossier-back')?.addEventListener('click',()=>dossierEnter(null));
   APP.querySelector('.dossier-reload')?.addEventListener('click',()=>void loadDossierFiles(true));
+  APP.querySelector('.mo-room-interact')?.addEventListener('click',dossierInspectRoom);
   APP.querySelectorAll('[data-dossier-member]').forEach(b=>b.addEventListener('click',()=>dossierEnter(b.dataset.dossierMember)));
-  APP.querySelectorAll('[data-dossier-tab]').forEach(b=>b.addEventListener('click',()=>{
-    dossierPanel=b.dataset.dossierTab;dossierStoryPage=0;renderDossierPage();
-  }));
-  APP.querySelectorAll('[data-dossier-page]').forEach(b=>b.addEventListener('click',()=>{dossierStoryPage+=Number(b.dataset.dossierPage);renderDossierPage();}));
+  APP.querySelectorAll('[data-dossier-tab]').forEach(b=>b.addEventListener('click',()=>dossierFlipChapter(b.dataset.dossierTab)));
+  APP.querySelector('.dossier-game-chapter')?.addEventListener('click',e=>{
+    const arrow=e.target.closest('[data-dossier-page]');
+    if(arrow&&!arrow.disabled)dossierFlipChapter(null,Number(arrow.dataset.dossierPage));
+  });
+  dossierSyncAudioNotice();
 }
 function dossierPage(){
   renderDossierPage();
