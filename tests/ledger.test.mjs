@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=the-donna-family-dossiers-v1-20261214/);
+  assert.match(html,/app\.js\?v=cinematic-rooms-v4-20261214/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1355,12 +1355,16 @@ test('Family dossier roster names The Donna Tiff first, then underboss Rick and 
   assert.deepEqual(r.body.profiles.map(p=>p.id),['tiff','rick','megan','ana','tink','frost','ice','david']);
   assert.equal(r.body.profiles.length,8);
   assert.equal(r.body.profiles[0].rank,'THE DONNA • BOSS');
-  assert.equal(r.body.profiles[0].role,'Alchemist');
+  assert.equal(r.body.profiles[0].role,'Boss');
   assert.equal(r.body.profiles[1].rank,'UNDERBOSS');
+  assert.equal(r.body.profiles[1].role,'Armorer & Repairs');
   assert.equal(r.body.profiles[2].rank,'CONSIGLIERE');
-  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanists');
-  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanists');
-  assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Apothecary');
+  assert.equal(r.body.profiles[2].role,'Heist Planner');
+  assert.equal(r.body.profiles.find(p=>p.id==='ana').role,'Car Expert & Getaway Driver');
+  assert.equal(r.body.profiles.find(p=>p.id==='david').role,'Scout & Intelligence');
+  assert.equal(r.body.profiles.find(p=>p.id==='frost').role,'Botanist');
+  assert.equal(r.body.profiles.find(p=>p.id==='ice').role,'Botanist');
+  assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Medical Supplies');
   assert.ok(Array.isArray(r.body.spending));
 });
 test('RP dossiers persist editable descriptions, histories and photos without touching stock, money or Discord',async()=>{
@@ -1446,25 +1450,33 @@ test('Dossiers link supply spending to payee and preserve paid vs outstanding to
   assert.ok(tiffPaid>=1900);
   assert.equal((await s()).bank.balanceCents,bankBefore.balanceCents-1900);
 });
-test('Dossier website has in-order top three files, editable histories and linked live spending',()=>{
+test('Immersive dossiers render eight career-themed rooms with click-only chapter navigation',()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  const css=readFileSync(new URL('../site/styles.css',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
+  const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
-  assert.match(app,/dossiers:'Family dossiers'/);
-  assert.match(app,/rank:'THE DONNA • BOSS'/);
+  assert.match(html,/dossier-world\.js\?v=cinematic-rooms-v4-20261214/);
+  assert.match(html,/dossier-world\.css\?v=cinematic-rooms-v4-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
   assert.match(app,/function dossierMoney/);
-  assert.match(app,/function saveDossierFile/);
-  assert.match(app,/function dossierCompressImage/);
-  assert.match(app,/Math\.random\(\)/);
-  assert.match(app,/dossier-photo-file/);
+  assert.match(app,/function dossierPlayAudio/);
+  assert.match(app,/function dossierEnter/);
+  assert.match(app,/function dossierFlipChapter/);
+  assert.match(app,/function dossierInspectRoom/);
+  assert.match(app,/dossier-game-volume/);
+  assert.match(app,/through-the-misty-halls\.mp3/);
   assert.match(app,/S\.remote\.memberEarnings/);
-  assert.match(css,/\.dossier-cover/);
-  assert.match(css,/\.dossier-paper/);
-  assert.match(css,/\.dossier-ledger-grid/);
+  assert.doesNotMatch(app,/DOSSIER_FEATURED_VIDEO/);
+  assert.doesNotMatch(app,/dossierToggleFeatured/);
+  assert.match(css,/\.mo-world-office/);
+  assert.match(css,/\.mo-world-greenhouse/);
+  assert.match(css,/@keyframes moPageTurnOut/);
+  assert.match(css,/@keyframes moRoomDoor/);
+  for(const id of ['tiff','rick','megan','ana','tink','frost','ice','david'])
+    assert.match(world,new RegExp(id+':\\{scene:'));
   const workerCode=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
   assert.match(workerCode,/MO_DOSSIER_TABLE/);
   assert.match(workerCode,/moDossierLoadRows/);
-  assert.match(workerCode,/\"\/api\/v2\/dossiers\":\"GET\"/);
+  assert.match(workerCode,/"\/api\/v2\/dossiers":"GET"/);
 });
