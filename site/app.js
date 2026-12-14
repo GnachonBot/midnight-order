@@ -342,14 +342,105 @@ function prodPreview(){let p=draftProduction(S.view),sum=0;document.querySelecto
 async function submitProduction(product){const p=draftProduction(product),r=CFG.recipes[product];if(!Number.isInteger(p.batches)||p.batches<1||!Number.isInteger(p.made)||p.made<1){notify('Enter a valid number of batches and items made.','error');return;}if(r.yield&&p.made!==r.yield*p.batches){notify('This product makes '+r.yield+' items per batch.','error');return;}if(p.ingredients.some(x=>!Number.isFinite(x.quantity)||x.quantity<=0||!Number.isFinite(x.unitCost)||x.unitCost<0)){notify('All ingredient quantities must be positive; costs cannot be negative.','error');return;}if(!actor())return;
 if(!confirm(`Log ${p.batches} ${r.title} batch(es) with ${p.made} items produced?\n\nIngredient stock will be consumed and finished stock will increase.\nWork pay owed: ${USD((r.wage||0)*(product==='coke'?1:p.batches))}\nNo bank deduction is made until wages are marked paid.`))return;await send('production',p,`production-${product}`);}
 function skusOptions(onlySupplies=false){return listSkus().filter(x=>!onlySupplies||true).map(x=>`<option value="${esc(x.sku)}">${esc(x.name)}</option>`).join('');}
-function purchaseRow(){const row=document.createElement('tr');row.className='receipt-line';row.innerHTML=`<td><select class="form-select r-sku">${skusOptions()}</select></td><td><input class="form-input r-qty" type="number" value="1" min="0.001" max="1000000" step="0.001" aria-label="Purchased quantity"></td><td><input class="form-input r-cost" type="number" min="0" step="0.01" placeholder="Enter cost" aria-label="Price per unit"></td><td><span class="line-total">—</span> <button type="button" class="small-link r-remove" aria-label="Remove item">×</button></td>`;$('purchase-rows').appendChild(row);row.querySelector('.r-sku').addEventListener('change',()=>{let d=skuMap.get(row.querySelector('.r-sku').value);row.querySelector('.r-cost').value=d?.cost??0;purchasePreview();});row.querySelector('.r-sku').dispatchEvent(new Event('change'));row.querySelectorAll('input').forEach(n=>n.addEventListener('input',purchasePreview));row.querySelector('.r-remove').addEventListener('click',()=>{if(document.querySelectorAll('.receipt-line').length>1)row.remove();purchasePreview();});}
-function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add another item</button><div class="sep"></div>
-<div class="form-grid">${field('purchase-vendor','Bought from (optional)','','text','maxlength="80"')}${field('purchase-payee','Who should we reimburse? (RP name)',NAME.value.trim(),'text','maxlength="80"')}<div class="form-group"><label class="form-label">Joint bank status</label><div class="payment-toggle"><label><input type="radio" name="purchase-status" value="pending" checked> NOT PAID • We still owe them</label><label><input type="radio" name="purchase-status" value="paid"> PAID OUT • Bank money sent</label><label><input type="radio" name="purchase-status" value="unpaid"> Not paid</label></div></div></div><div class="form-group" style="margin-top:17px">${field('purchase-notes','Notes / receipt details','','text','maxlength="400"')}</div>${note('Prevent duplicate spending.','Supplies increase in stock when this receipt is submitted. The bank balance decreases only when marked paid (now or by a later payment confirmation).')}</section>
-<aside class="card summary-card"><div class="summary-header"><span>REIMBURSEMENT RECEIPT</span><strong>Family supplies</strong></div><div class="summary-content"><div class="summary-line"><span>Items on receipt</span><strong id="purchase-count">1</strong></div><div class="summary-total"><span>PAID / OWED</span><strong id="purchase-total">$0.00</strong></div><div class="submit-area"><button type="button" id="purchase-submit" class="button full">▤ Post purchase receipt</button>${identity()}</div></div></aside></div>`;
-purchaseRow();$('purchase-add').addEventListener('click',()=>{if(document.querySelectorAll('.receipt-line').length<20)purchaseRow();else notify('Maximum 20 items per receipt.','error');});$('purchase-submit').addEventListener('click',submitSupplies);purchasePreview();}
-function supplyDraft(){return {items:[...document.querySelectorAll('.receipt-line')].map(row=>({sku:row.querySelector('.r-sku').value,name:skuMap.get(row.querySelector('.r-sku').value)?.name||'',quantity:Number(row.querySelector('.r-qty').value),unitCost:Number(row.querySelector('.r-cost').value)})),paymentStatus:document.querySelector('[name="purchase-status"]:checked')?.value||'pending',payee:$('purchase-payee').value.trim()||NAME.value.trim(),vendor:$('purchase-vendor').value,notes:$('purchase-notes').value};}
-function purchasePreview(){const r=supplyDraft();let total=0;document.querySelectorAll('.receipt-line').forEach((tr,i)=>{const x=r.items[i],n=cents(x.quantity*x.unitCost);total+=n;tr.querySelector('.line-total').textContent=cash(n);});$('purchase-count').textContent=r.items.length;$('purchase-total').textContent=cash(total);}
-async function submitSupplies(){const d=supplyDraft();if(d.items.some(x=>!Number.isFinite(x.quantity)||x.quantity<=0||!Number.isFinite(x.unitCost)||x.unitCost<0)||new Set(d.items.map(x=>x.sku)).size!==d.items.length){notify('Check quantities, enter all prices and remove duplicate items.','error');return;}if(!actor())return;const total=d.items.reduce((s,x)=>s+cents(x.quantity*x.unitCost),0);if(!confirm(`Post supplies receipt for ${cash(total)}?\n\nStatus: ${d.paymentStatus}\nItems will be added to stock. The bank is deducted only when paid.`))return;await send('supplies',d,'supplies');}
+function purchaseRow(){const row=document.createElement('tr');row.className='receipt-line';row.innerHTML=`<td><select class="form-select r-sku">${skusOptions()}</select></td><td><input class="form-input r-qty" type="number" value="1" min="0.001" max="1000000" step="0.001" aria-label="Purchased quantity"></td><td><input class="form-input r-cost" type="number" min="0" step="0.01" placeholder="Enter cost" aria-label="Price per unit"></td><td><span class="line-total">—</span> <button type="button" class="small-link r-remove" aria-label="Remove item">×</button></td>`;$('purchase-rows').appendChild(row);row.querySelector('.r-sku').addEventListener('change',()=>{let d=skuMap.get(row.querySelector('.r-sku').value);row.querySelector('.r-cost').value=d?.cost??0;purchasePreview();});row.querySelector('.r-sku').dispatchEvent(new Event('change'));row.querySelectorAll('input').forEach(n=>n.addEventListener('input',purchasePreview));row.querySelector('.r-remove').addEventListener('click',()=>{if(document.querySelectorAll('.receipt-line,.custom-receipt-line').length>1)row.remove();purchasePreview();});}
+function purchaseCustomRow(){
+  const row=document.createElement('tr');
+  row.className='custom-receipt-line';
+  row.innerHTML=`<td><input class="form-input r-custom-name" type="text" maxlength="55" placeholder="Item bought (receipt only)" aria-label="Custom receipt item name"></td>
+    <td><input class="form-input r-qty" type="number" value="1" min="0.001" max="1000000" step="0.001" aria-label="Custom item quantity"></td>
+    <td><input class="form-input r-cost" type="number" min="0" step="0.01" placeholder="Price per unit" aria-label="Custom item price per unit"></td>
+    <td><span class="line-total">—</span> <button type="button" class="small-link r-remove" aria-label="Remove custom item">×</button></td>`;
+  $('purchase-custom-rows').appendChild(row);
+  row.querySelectorAll('input').forEach(n=>n.addEventListener('input',purchasePreview));
+  row.querySelector('.r-remove').addEventListener('click',()=>{
+    if(document.querySelectorAll('.receipt-line,.custom-receipt-line').length>1)row.remove();
+    purchasePreview();
+  });
+  row.querySelector('.r-custom-name').focus();
+  purchasePreview();
+}
+function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add stock item</button>
+<div class="sep"></div><h3 class="panel-title">Other items from any shop</h3>
+<p class="panel-desc">Use this for things not listed above. These items go on the <strong>receipt and reimbursement only</strong>; they do not change stock inventory or recipe ingredient quantities.</p>
+<div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>CUSTOM ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-custom-rows"></tbody></table></div>
+<button type="button" class="button button-quiet" id="purchase-add-custom" style="margin-top:15px">＋ Add custom receipt item</button>
+<div class="sep"></div>
+<div class="form-grid">${field('purchase-vendor','Bought from (optional)','','text','maxlength="80"')}${field('purchase-payee','Who should we reimburse? (RP name)',NAME.value.trim(),'text','maxlength="80"')}<div class="form-group"><label class="form-label">Joint bank status</label><div class="payment-toggle"><label><input type="radio" name="purchase-status" value="pending" checked> NOT PAID • We still owe them</label><label><input type="radio" name="purchase-status" value="paid"> PAID OUT • Bank money sent</label><label><input type="radio" name="purchase-status" value="unpaid"> Not paid</label></div></div></div><div class="purchase-delivery-choice"><label class="purchase-delivery-toggle"><input id="purchase-delivery" type="checkbox"><span><strong>Add $5 delivery fee</strong><small>Leave unticked for free delivery ($0). Delivery is charged once per receipt, not per item.</small></span></label></div>
+<div class="form-group" style="margin-top:17px">${field('purchase-notes','Notes / receipt details','','text','maxlength="400"')}</div>${note('Prevent duplicate spending.','Registered stock items increase inventory; custom receipt items and delivery do not. The bank balance decreases only when marked paid (now or by a later payment confirmation).')}</section>
+<aside class="card summary-card"><div class="summary-header"><span>REIMBURSEMENT RECEIPT</span><strong>Family supplies</strong></div><div class="summary-content"><div class="summary-line"><span>Items on receipt</span><strong id="purchase-count">1</strong></div><div class="summary-line"><span>Items subtotal</span><strong id="purchase-subtotal">$0.00</strong></div><div class="summary-line"><span>Delivery</span><strong id="purchase-delivery-total">FREE • $0.00</strong></div><div class="summary-total"><span>PAID / OWED</span><strong id="purchase-total">$0.00</strong></div><div class="submit-area"><button type="button" id="purchase-submit" class="button full">▤ Post purchase receipt</button>${identity()}</div></div></aside></div>`;
+purchaseRow();
+$('purchase-add').addEventListener('click',()=>{
+  if(document.querySelectorAll('.receipt-line,.custom-receipt-line').length<20)purchaseRow();
+  else notify('Maximum 20 total items per receipt.','error');
+});
+$('purchase-add-custom').addEventListener('click',()=>{
+  if(document.querySelectorAll('.receipt-line,.custom-receipt-line').length<20)purchaseCustomRow();
+  else notify('Maximum 20 total items per receipt.','error');
+});
+$('purchase-delivery').addEventListener('change',purchasePreview);
+$('purchase-submit').addEventListener('click',submitSupplies);
+purchasePreview();}
+function supplyDraft(){
+  return {
+    items:[...document.querySelectorAll('.receipt-line')].map(row=>({
+      sku:row.querySelector('.r-sku').value,
+      name:skuMap.get(row.querySelector('.r-sku').value)?.name||'',
+      quantity:Number(row.querySelector('.r-qty').value),
+      unitCost:Number(row.querySelector('.r-cost').value)
+    })),
+    customItems:[...document.querySelectorAll('.custom-receipt-line')].map(row=>({
+      name:row.querySelector('.r-custom-name').value.trim(),
+      quantity:Number(row.querySelector('.r-qty').value),
+      unitCost:row.querySelector('.r-cost').value.trim()===''?NaN:Number(row.querySelector('.r-cost').value)
+    })),
+    deliveryFee:$('purchase-delivery').checked,
+    paymentStatus:document.querySelector('[name="purchase-status"]:checked')?.value||'pending',
+    payee:$('purchase-payee').value.trim()||NAME.value.trim(),
+    vendor:$('purchase-vendor').value,notes:$('purchase-notes').value
+  };
+}
+function purchasePreview(){
+  const draft=supplyDraft();
+  let subtotal=0;
+  const rows=[...document.querySelectorAll('.receipt-line,.custom-receipt-line')];
+  rows.forEach((row,index)=>{
+    const item=index<draft.items.length?draft.items[index]:draft.customItems[index-draft.items.length];
+    const valid=Number.isFinite(item.quantity)&&item.quantity>0&&Number.isFinite(item.unitCost)&&item.unitCost>=0;
+    const amount=valid?cents(item.quantity*item.unitCost):NaN;
+    if(Number.isFinite(amount))subtotal+=amount;
+    row.querySelector('.line-total').textContent=Number.isFinite(amount)?cash(amount):'Check amount';
+  });
+  const delivery=draft.deliveryFee?500:0;
+  $('purchase-count').textContent=fmt(rows.length);
+  $('purchase-subtotal').textContent=cash(subtotal);
+  $('purchase-delivery-total').textContent=delivery?cash(delivery):'FREE • $0.00';
+  $('purchase-total').textContent=cash(subtotal+delivery);
+}
+async function submitSupplies(){
+  const draft=supplyDraft(),all=[...draft.items,...draft.customItems];
+  const names=draft.customItems.map(x=>x.name);
+  if(!all.length||all.length>20||
+     all.some(x=>!Number.isFinite(x.quantity)||x.quantity<=0||x.quantity>1000000||
+       Math.abs(x.quantity*1000-Math.round(x.quantity*1000))>.00001||
+       !Number.isFinite(x.unitCost)||x.unitCost<0||
+       Math.abs(x.unitCost*100-Math.round(x.unitCost*100))>.00001)||
+     names.some(x=>!x||x.length>55)||
+     new Set(draft.items.map(x=>x.sku)).size!==draft.items.length){
+    notify('Check item names, quantities and prices. Remove any repeated registered stock item.','error');
+    return;
+  }
+  if(!actor())return;
+  const subtotal=all.reduce((sum,x)=>sum+cents(x.quantity*x.unitCost),0);
+  const fee=draft.deliveryFee?500:0;
+  const total=subtotal+fee;
+  const text='Post supplies receipt for '+cash(total)+'?\\n\\n'+
+    'Stock items: '+draft.items.length+'; custom receipt-only items: '+draft.customItems.length+
+    '\\nDelivery: '+(draft.deliveryFee?'$5.00':'FREE')+
+    '\\nStatus: '+draft.paymentStatus+
+    '\\nOnly registered items go into inventory. Money is deducted only when paid.';
+  if(!confirm(text))return;
+  await send('supplies',draft,'supplies');
+}
 function mollybuy(){APP.innerHTML=page('Buy Molly','When a member buys Molly from the group, record $100 per pill. Paid sales add money to the bank.','FAMILY / MOLLY SALES')+offline()+`
 <div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Buy Molly from the group</h2><div class="form-grid">${field('mollybuy-qty','Pills sold','10','number','min="1" max="1000000" step="1"')}${field('mollybuy-source','Member buying / RP name (required)','','text','maxlength="80" required')}</div><div class="form-grid" style="margin-top:14px">${field('mollybuy-seller','Member who made this sale (RP name)',NAME.value.trim(),'text','maxlength="80" placeholder="Defaults to the RP name at the top"')}</div><div class="sep"></div><h2 class="panel-title">Sale payment</h2><div class="payment-toggle"><label><input type="radio" name="mb-status" value="paid" checked> Paid • add to bank</label><label><input type="radio" name="mb-status" value="unpaid"> Not Paid • money owed</label></div><div class="form-group" style="margin-top:18px">${field('mb-notes','Notes','','text','maxlength="400"')}</div>${note('Stock and income.','Every sale removes pills from shared Molly stock. Paid sales credit the joint bank once; unpaid sales show as money owed to the group. The selling member receives credit on the earnings spotlight for sales recorded, but this is group income, not money personally paid to them.')}</section>
 <aside class="card summary-card"><div class="summary-header"><span>MOLLY MEMBER SALE</span><strong>Rate: $100 / pill</strong></div><div class="summary-content"><div class="summary-line"><span>Number of pills</span><strong id="mb-preview-qty">10</strong></div><div class="summary-total"><span>GROUP INCOME</span><strong id="mb-preview-total">$1,000.00</strong></div><div class="submit-area"><button type="button" class="button full" id="mb-submit">◇ Post Buy Molly receipt</button>${identity()}</div></div></aside></div>`;$('mollybuy-qty').addEventListener('input',()=>{$('mb-preview-qty').textContent=fmt($('mollybuy-qty').value);$('mb-preview-total').textContent=USD((CFG.mollyBuyPrice||100)*Number($('mollybuy-qty').value||0));});$('mb-submit').addEventListener('click',submitMollyBuy);}
