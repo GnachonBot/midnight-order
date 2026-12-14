@@ -975,7 +975,51 @@ async function moMoneyAudit(env,origin,pageRaw=0){
   },200,origin);
 }
 
+// Full ledger aggregation is expensive in D1. Persist one JSON state snapshot
+// so every browser reads a single row until a successful write invalidates it.
+// The five-minute TTL is a safety net for out-of-band database edits.
+const MO_STATE_CACHE_TTL_MS=5*60*1000;
 async function mo2State(env,origin){
+  let cached=null;
+  try{
+    cached=await env.DB.prepare('SELECT payload,updated_at FROM mo_state_snapshot WHERE id=1').first();
+  }catch(error){
+    if(!/no such table/i.test(String(error)))throw error;
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mo_state_snapshot(
+      id INTEGER PRIMARY KEY CHECK(id=1),payload TEXT,updated_at TEXT
+    )`).run();
+  }
+  if(cached?.payload&&Date.now()-Date.parse(cached.updated_at)<MO_STATE_CACHE_TTL_MS){
+    try{return json(JSON.parse(cached.payload),200,origin);}
+    catch(error){console.error('Midnight Order state snapshot was invalid; rebuilding',String(error));}
+  }
+  const response=await mo2BuildState(env,origin);
+  if(response.ok){
+    try{
+      const payload=await response.clone().text();
+      await env.DB.prepare(`INSERT INTO mo_state_snapshot(id,payload,updated_at) VALUES(1,?,?)
+        ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`)
+        .bind(payload,new Date().toISOString()).run();
+    }catch(error){console.error('Midnight Order state snapshot could not be saved',String(error));}
+  }
+  return response;
+}
+async function mo2InvalidateStateCache(env,response){
+  if(response?.ok){
+    try{await env.DB.prepare('UPDATE mo_state_snapshot SET payload=NULL,updated_at=NULL WHERE id=1').run();}
+    catch(error){
+      // Older databases create the snapshot table automatically on first read.
+      if(!/no such table/i.test(String(error)))console.error('Midnight Order state cache invalidation failed',String(error));
+    }
+  }
+  return response;
+}
+async function mo2Mutation(env,operation){
+  const response=await operation();
+  return mo2InvalidateStateCache(env,response);
+}
+
+async function mo2BuildState(env,origin){
   const [sum,oldS,stats,history]=await Promise.all([
     env.DB.prepare('SELECT sku,COALESCE(SUM(delta),0) AS qty FROM mo_stock_moves GROUP BY sku').all(),
     env.DB.prepare("SELECT product,COALESCE(SUM(movement),0) AS qty FROM reports WHERE type IN ('production','withdrawal') GROUP BY product").all(),
@@ -1214,23 +1258,23 @@ export default {
 
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
-      if(path==="/api/v2/production")return await mo2Production(env,body,origin);
-      if(path==="/api/v2/supplies")return await mo2Supplies(env,body,origin);
-      if(path==="/api/v2/molly-buy")return await mo2MollyBuy(env,body,origin);
-      if(path==="/api/v2/withdrawal")return await mo2Withdrawal(env,body,origin);
-      if(path==="/api/v2/payment")return await mo2Payment(env,body,origin);
-      if(path==="/api/v2/bank")return await mo2Bank(env,body,origin);
-      if(path==="/api/v2/stock")return await mo2Stock(env,body,origin);
-      if(path==="/api/v2/stock-set")return await mo2SetExactStock(env,body,origin);
-      if(path==="/api/v2/d-collect")return await mo3CollectD(env,body,origin);
-      if(path==="/api/v2/delete")return await mo4DeleteReport(env,body,origin);
-      if(path==="/api/v2/coke-confirm")return await mo7ConfirmCokeBags(env,body,origin);
-      if(path==="/api/v2/reconcile-coke-bricks")return await mo8ReconcileHandedInBricks(env,body,origin);
-      if(path==="/api/v2/member-alias")return await moMemberAliasChange(env,body,origin);
+      if(path==="/api/v2/production")return await mo2Mutation(env,()=>mo2Production(env,body,origin));
+      if(path==="/api/v2/supplies")return await mo2Mutation(env,()=>mo2Supplies(env,body,origin));
+      if(path==="/api/v2/molly-buy")return await mo2Mutation(env,()=>mo2MollyBuy(env,body,origin));
+      if(path==="/api/v2/withdrawal")return await mo2Mutation(env,()=>mo2Withdrawal(env,body,origin));
+      if(path==="/api/v2/payment")return await mo2Mutation(env,()=>mo2Payment(env,body,origin));
+      if(path==="/api/v2/bank")return await mo2Mutation(env,()=>mo2Bank(env,body,origin));
+      if(path==="/api/v2/stock")return await mo2Mutation(env,()=>mo2Stock(env,body,origin));
+      if(path==="/api/v2/stock-set")return await mo2Mutation(env,()=>mo2SetExactStock(env,body,origin));
+      if(path==="/api/v2/d-collect")return await mo2Mutation(env,()=>mo3CollectD(env,body,origin));
+      if(path==="/api/v2/delete")return await mo2Mutation(env,()=>mo4DeleteReport(env,body,origin));
+      if(path==="/api/v2/coke-confirm")return await mo2Mutation(env,()=>mo7ConfirmCokeBags(env,body,origin));
+      if(path==="/api/v2/reconcile-coke-bricks")return await mo2Mutation(env,()=>mo8ReconcileHandedInBricks(env,body,origin));
+      if(path==="/api/v2/member-alias")return await mo2Mutation(env,()=>moMemberAliasChange(env,body,origin));
       if(path==="/api/v2/discord-overview")return await moSendDiscordOverview(env,body,origin);
-      if(path==="/api/production")return await handleProduction(env,body,origin);
-      if(path==="/api/withdrawal")return await handleWithdrawal(env,body,origin);
-      if(path==="/api/payment")return await handlePayment(env,body,origin);
+      if(path==="/api/production")return await mo2Mutation(env,()=>handleProduction(env,body,origin));
+      if(path==="/api/withdrawal")return await mo2Mutation(env,()=>handleWithdrawal(env,body,origin));
+      if(path==="/api/payment")return await mo2Mutation(env,()=>handlePayment(env,body,origin));
       return json({ok:false,error:"Unknown route"},404,origin);
     }catch(error){
       const message=String(error.message||error);
@@ -1247,5 +1291,6 @@ export default {
     if(ctx?.waitUntil)ctx.waitUntil(task);
     const settled=await task;
     for(const result of settled)if(result.status==='rejected')console.error('Midnight Order scheduled check failed',String(result.reason));
+    if(settled[0]?.status==='fulfilled')await mo2InvalidateStateCache(env,{ok:true});
   }
 };
