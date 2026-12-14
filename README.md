@@ -11,6 +11,17 @@ A mobile-friendly GTA roleplay operations website powered by GitHub Pages, Cloud
 - **Stock / Joint bank / Payments / Who is Paid? / History:** shared D1 records with payment status and receipts.
 
 
+### D1 dashboard snapshot (December 2026)
+
+The Worker now stores the assembled dashboard JSON in a single `mo_state_snapshot`
+row in D1. Repeated `/api/v2/state` requests read that one row instead of
+re-running the full historical stock, bank, payment, Coke estimate and member
+earnings aggregates. Every successful website write invalidates the snapshot,
+so the next dashboard read rebuilds it from the ledger; a five-minute expiry is
+also used as a safety net for edits made directly in D1. The Worker creates the
+table automatically on older databases. No database reset or manual migration
+is required. The table is also included in `worker/schema.sql` for new installs.
+
 ## Reduce Cloudflare daily usage (December 2026)
 
 To avoid hitting the free Workers/D1 daily caps, the website now fetches shared stock,
