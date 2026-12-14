@@ -45,9 +45,9 @@ function corsHeaders(origin){return {
   "Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"GET, POST, OPTIONS",
   "Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"600", "Vary":"Origin"
 };}
-async function parseBody(req){
+async function parseBody(req,maxLength=MAX_BODY){
   assert((req.headers.get("Content-Type")||"").includes("application/json"),"Content-Type must be application/json",415);
-  const raw=await req.text();assert(raw.length<=MAX_BODY,"Request is too large",413);
+  const raw=await req.text();assert(raw.length<=maxLength,"Request is too large",413);
   let body;try{body=JSON.parse(raw);}catch{fail("Invalid JSON",400);}
   assert(body&&typeof body==="object"&&!Array.isArray(body),"Invalid request body");return body;
 }
@@ -460,6 +460,83 @@ const MO_DEFAULT_MEMBER_ALIASES=[
   {alias:'Frost',canonical:'Roman Frost'},
   {alias:'Tink',canonical:'Tinkerbell Dexter'}
 ];
+// Self-reported GTA RP family personnel files, separate from bank and stock.
+// Load portraits only when the dossier archive is opened, not in /state.
+const MO_DOSSIER_ROSTER=[
+  {id:'tiff',name:'Tiff',role:'Alchemist',rank:'BOSS',rankLevel:1},
+  {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',rankLevel:2},
+  {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',rankLevel:3},
+  {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',rankLevel:0},
+  {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',rankLevel:0},
+  {id:'frost',name:'Frost',role:'Botanists',rank:'FAMILY',rankLevel:0},
+  {id:'ice',name:'Ice',role:'Botanists',rank:'FAMILY',rankLevel:0},
+  {id:'david',name:'David',role:'Scout',rank:'FAMILY',rankLevel:0}
+];
+const MO_DOSSIER_IDS=new Set(MO_DOSSIER_ROSTER.map(m=>m.id));
+const MO_DOSSIER_TABLE="CREATE TABLE IF NOT EXISTS mo_family_dossiers(id TEXT PRIMARY KEY,description TEXT NOT NULL DEFAULT '',history TEXT NOT NULL DEFAULT '',photo TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')";
+function moDossierPhoto(raw){
+  assert(typeof raw==='string','Photo must be an image URL or an uploaded picture');
+  const value=raw.trim();
+  if(!value)return '';
+  if(value.startsWith('data:')){
+    assert(value.length<=100000,'Uploaded picture is too large. Use a smaller photo.');
+    assert(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value),
+      'Upload a JPEG, PNG or WebP photo only');
+    return value;
+  }
+  assert(value.length<=1600,'Photo link is too long');
+  let url;
+  try{url=new URL(value);}catch{fail('Use a complete https:// link or upload a photo');}
+  assert(url.protocol==='https:'&&url.hostname&&url.username===''&&url.password==='',
+    'Photo links must start with https:// and contain no password');
+  return url.href;
+}
+async function moDossierLoadRows(env){
+  try{return await env.DB.prepare('SELECT id,description,history,photo,updated_by,updated_at FROM mo_family_dossiers').all();}
+  catch(error){
+    if(!/no such table/i.test(String(error)))throw error;
+    await env.DB.prepare(MO_DOSSIER_TABLE).run();
+    return env.DB.prepare('SELECT id,description,history,photo,updated_by,updated_at FROM mo_family_dossiers').all();
+  }
+}
+async function moDossierList(env,origin){
+  const rows=await moDossierLoadRows(env),saved=new Map((rows.results||[]).map(row=>[row.id,row]));
+  const costRows=await env.DB.prepare("SELECT actor AS person,COALESCE(SUM(CASE WHEN kind='supplies' THEN amount_cents ELSE 0 END),0) AS supply_cents,COALESCE(SUM(CASE WHEN kind='supplies' AND payment_status='paid' THEN amount_cents ELSE 0 END),0) AS supply_paid_cents,COALESCE(SUM(CASE WHEN kind='production' THEN CAST(COALESCE(json_extract(details_json,'$.totalCents'),0) AS INTEGER) ELSE 0 END),0) AS ingredient_value_cents,COALESCE(SUM(CASE WHEN kind='supplies' THEN 1 ELSE 0 END),0) AS purchases,COALESCE(SUM(CASE WHEN kind='production' THEN 1 ELSE 0 END),0) AS batches_logged FROM mo_events WHERE kind IN ('supplies','production') GROUP BY LOWER(TRIM(actor))").all();
+  const spending=(costRows.results||[]).map(row=>({
+    person:row.person,supplyCents:Number(row.supply_cents)||0,
+    supplyPaidCents:Number(row.supply_paid_cents)||0,
+    ingredientValueCents:Number(row.ingredient_value_cents)||0,
+    purchases:Number(row.purchases)||0,batchesLogged:Number(row.batches_logged)||0
+  }));
+  const profiles=MO_DOSSIER_ROSTER.map(member=>{
+    const savedRow=saved.get(member.id);
+    return {...member,description:savedRow?.description||'',history:savedRow?.history||'',
+      photo:savedRow?.photo||'',updatedBy:savedRow?.updated_by||'',
+      updatedAt:savedRow?.updated_at||''};
+  });
+  return json({ok:true,profiles,spending},200,origin);
+}
+async function moDossierSave(env,body,origin){
+  assert(typeof body.id==='string'&&MO_DOSSIER_IDS.has(body.id),'Choose an existing family dossier');
+  const id=body.id,actor=name(body.actor);
+  const description=mo2Text(body.description??'',900,'Description'),
+    history=mo2Text(body.history??'',4000,'History'),
+    photo=moDossierPhoto(body.photo??'');
+  const updatedAt=new Date().toISOString();
+  const upsert=()=>env.DB.prepare("INSERT INTO mo_family_dossiers(id,description,history,photo,updated_by,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET description=excluded.description,history=excluded.history,photo=excluded.photo,updated_by=excluded.updated_by,updated_at=excluded.updated_at")
+    .bind(id,description,history,photo,actor,updatedAt).run();
+  try{await upsert();}
+  catch(error){
+    if(!/no such table/i.test(String(error)))throw error;
+    await env.DB.prepare(MO_DOSSIER_TABLE).run();
+    await upsert();
+  }
+  const base=MO_DOSSIER_ROSTER.find(member=>member.id===id);
+  // No Discord spam, bank movement, or expensive /state cache invalidation.
+  return json({ok:true,profile:{...base,description,history,photo,
+    updatedBy:actor,updatedAt},noBankChange:true,noStockChange:true},200,origin);
+}
+
 // Aliases are audited in the existing D1 ledger; no schema change required.
 const moNameKey=raw=>String(raw||'').trim().replace(/\s+/g,' ').toLowerCase();
 async function moMemberAliasMap(env){
@@ -1232,7 +1309,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:10000,mollyWagePerBatchCents:10000,cokeWagePerRunCents:50000,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1298,7 +1375,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,workerBuild:"cloudflare-saver-v1-20261213",apiVersion:7,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
@@ -1306,8 +1383,14 @@ export default {
     try{
       if(path==="/api/state")return await state(env,origin);
       if(path==="/api/v2/state")return await mo2State(env,origin);
+      if(path==="/api/v2/dossiers")return await moDossierList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
+      // Personnel edits are independent of Discord and do not touch the ledger.
+      if(path==="/api/v2/dossier"){
+        const body=await parseBody(request,130000);
+        return await moDossierSave(env,body,origin);
+      }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
       if(path==="/api/v2/production")return await mo2Mutation(env,()=>mo2Production(env,body,origin));
