@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
+  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
+  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
+  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2149,4 +2149,43 @@ test("New Medical Bay items support unpaid receipts, real stock use and whole-it
     sku:'med:promethazine',delta:-0.5,reason:'Fractional item not allowed',notes:''
   });
   assert.equal(invalid.status,422,JSON.stringify(invalid.body));
+});
+
+test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP production accounting",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const index=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.match(index,/data-view="molly"/);
+  assert.match(index,/Tiff’s Alchemist Chamber/);
+  assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
+  assert.match(index,/app\.js\?v=alchemist-v1-20261215/);
+  assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
+  assert.match(app,/function alchemistHeroMarkup\(\)/);
+  assert.match(app,/function production\(product,enteringAlchemy=false\)/);
+  assert.match(app,/const isAlchemy=product==='molly'/);
+  assert.match(app,/production\(view,enteringAlchemy\)/);
+  assert.match(app,/if\(isAlchemy\)alchemistBindScene\(\)/);
+  assert.match(app,/function draftProduction\(product\)/);
+  assert.match(app,/function prodPreview\(\)/);
+  assert.match(app,/async function submitProduction\(product\)/);
+  assert.match(app,/await send\('production'/);
+  assert.match(app,/function recipesInputRows\(product,batches\)/);
+});
+test("Alchemist boiling entrance lasts at least eight seconds with optional original sound and reduced-motion support",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/alchemist-chamber.css',import.meta.url),'utf8');
+  assert.match(app,/function alchemistPlaySound\(\)/);
+  assert.match(app,/function alchemistStopSound\(\)/);
+  assert.match(app,/function alchemistToggleSound\(\)/);
+  assert.match(app,/function alchemistReplayBoil\(\)/);
+  assert.match(app,/localStorage\.getItem\('midnight-order-alchemist-sfx'\)/);
+  assert.match(app,/window\.AudioContext\|\|window\.webkitAudioContext/);
+  assert.match(app,/prefers-reduced-motion: reduce/);
+  assert.match(app,/createOscillator\(\)/);
+  assert.match(app,/function alchemistBindScene\(\)/);
+  assert.match(css,/\.alch-entering \.alch-intro/);
+  assert.match(css,/animation:alchIntro 8\.2s/);
+  assert.match(css,/@keyframes alchBubble/);
+  assert.match(css,/@keyframes alchSteam/);
+  assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
+  assert.match(css,/pointer-events:none/);
 });
