@@ -7,13 +7,15 @@ window.MIDNIGHT_CONFIG = {
   currency: "$",
   mollyBuyPrice: 100, // When a member BUYS Molly, $100 per pill is credited to the group when paid
   // Tink's Medical Bay • GTA RP stock, not real-life medicine ordering.
-  // Bandages: $10 per unit. Other medical prices remain $0 placeholders until confirmed.
-  // Changing a price here affects FUTURE receipts only, not earlier records.
+  // RP Medical Bay unit prices; future receipts only (past receipts keep original values).
+  // Preserve the user's RP item spelling "Ephedriane".
   medicalSupplies: [
     {sku:"med:bandages",name:"Bandages",cost:10},
-    {sku:"med:oxy",name:"Oxy",cost:0},
-    {sku:"med:morphine",name:"Morphine",cost:0},
-    {sku:"med:xanax",name:"Xanax",cost:0}
+    {sku:"med:oxy",name:"Oxy",cost:80},
+    {sku:"med:morphine",name:"Morphine",cost:100},
+    {sku:"med:xanax",name:"Xanax",cost:60},
+    {sku:"med:ephedriane",name:"Ephedriane",cost:40},
+    {sku:"med:promethazine",name:"Promethazine",cost:40}
   ],
   // Greenhouse: distinct finished-joint stock. Rolling one joint uses one
   // Rolling Paper; Water and Plant Nutrition keep the existing Weed recipe stock.
