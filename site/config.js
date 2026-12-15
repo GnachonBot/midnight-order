@@ -6,6 +6,15 @@ window.MIDNIGHT_CONFIG = {
   workerUrl: "https://icy-rose-receipts.gamingnacho1-0d4.workers.dev",
   currency: "$",
   mollyBuyPrice: 100, // When a member BUYS Molly, $100 per pill is credited to the group when paid
+  // Tink's Medical Bay • GTA RP stock, not real-life medicine ordering.
+  // All prices are unknown placeholders until the family confirms them.
+  // Changing a price here affects FUTURE receipts only, not earlier records.
+  medicalSupplies: [
+    {sku:"med:bandages",name:"Bandages",cost:0},
+    {sku:"med:oxy",name:"Oxy",cost:0},
+    {sku:"med:morphine",name:"Morphine",cost:0},
+    {sku:"med:xanax",name:"Xanax",cost:0}
+  ],
   recipes: {
     meth: {
       title:"Meth", description:"5 ingredients • 12 bags per batch", yield:12, wage:300,
