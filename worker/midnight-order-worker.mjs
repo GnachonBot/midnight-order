@@ -188,7 +188,16 @@ const MO2_MEDICAL_CATALOG = Object.freeze({
   'med:xanax':'Xanax'
 });
 const MO2_MEDICAL_SKUS = new Set(Object.keys(MO2_MEDICAL_CATALOG));
-const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly',...MO2_MEDICAL_SKUS]);
+const MO2_GREENHOUSE_JOINTS = Object.freeze({
+  'joint:og_kush':'OG Kush Joints',
+  'joint:gelato':'Gelato Joints',
+  'joint:shake':'Shake Joints',
+  'joint:ak47':'AK47 Joint',
+  'joint:purple_haze':'Purple Haze Joint'
+});
+const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
+const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
+const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS]);
 const MO2_EVENT_INSERT = `INSERT INTO mo_events(id,kind,product,actor,action,quantity,amount_cents,bank_delta_cents,payment_status,related_id,details_json)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)`;
 const MO2_STOCK_INSERT = 'INSERT INTO mo_stock_moves(event_id,sku,delta) VALUES(?,?,?)';
@@ -217,7 +226,7 @@ function mo2Rows(raw,skus=null){
     assert(!seen.has(sku),'An item appears twice');seen.add(sku);
     const name=mo2Text(o.name,55,'item name',true);
     const quantity=mo2Count(o.quantity,'Item quantity');
-    if(MO2_MEDICAL_SKUS.has(sku))assert(Number.isInteger(quantity),'Medical Bay supplies must use whole item counts');
+    if(MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||sku==='ing:rolling_paper')assert(Number.isInteger(quantity),'Medical and greenhouse stock items require whole item counts');
     const unitCents=mo2Cents(o.unitCost,'Unit cost');
     const lineCents=Math.round(quantity*unitCents);
     assert(Number.isSafeInteger(lineCents),'Total is too large');total+=lineCents;
@@ -251,7 +260,7 @@ function mo2Receipt(title,d,summary,stock='',details=''){
   return baseEmbed('🌙 MIDNIGHT ORDER • '+title,color,fields,details);
 }
 function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.quantity} × ${mo2Money(x.unitCents)} = **${mo2Money(x.lineCents)}**`).join('\n').slice(0,3800);}
-function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||x.sku.replace(/^(ing|product):/,'')}`).join(' • ').slice(0,1024);}
+function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||MO2_GREENHOUSE_JOINTS[x.sku]||MO_SKU_LABELS[x.sku]||x.sku.replace(/^(ing|product|joint):/,'')}`).join(' • ').slice(0,1024);}
 async function mo2Existing(env,id){return env.DB.prepare('SELECT id,discord_status FROM mo_events WHERE id=?').bind(id).first();}
 function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:id,alreadyProcessed:true,discordPosted:x.discord_status==='posted'},200,origin);}
 
@@ -262,6 +271,9 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
   'med:bandages':'Bandages','med:oxy':'Oxy','med:morphine':'Morphine','med:xanax':'Xanax',
+  'joint:og_kush':'OG Kush Joints','joint:gelato':'Gelato Joints','joint:shake':'Shake Joints',
+  'joint:ak47':'AK47 Joint','joint:purple_haze':'Purple Haze Joint',
+  'ing:rolling_paper':'Rolling Paper',
   'product:meth':'Meth Bags','product:weed':'Weed','product:molly':'Molly Pills',
   'product:coke':'Counted Coke Bags','ing:brick':'Coke Bricks (chest)',
   'ing:preservative':'Preservative','ing:bulk_gelatin':'Bulk Gelatin',
@@ -712,8 +724,14 @@ async function mo7ConfirmCokeBags(env,body,origin){
 async function mo2Supplies(env,body,origin){
   const stockRows=body.items,customRows=body.customItems??[];
   assert(Array.isArray(stockRows)&&Array.isArray(customRows),'Supply lines must be lists');
-  const medical=body.department==='medical';
-  assert(body.department===undefined||medical,'Unknown supplies department');
+  const medical=body.department==='medical',greenhouse=body.department==='greenhouse';
+  assert(body.department===undefined||medical||greenhouse,'Unknown supplies department');
+  if(greenhouse){
+    assert(stockRows.length>0&&stockRows.every(row=>row&&MO2_GREENHOUSE_SUPPLIES.has(row.sku)),
+      'Greenhouse purchases must contain Rolling Paper, Water or Plant Nutrition only');
+    assert(customRows.length===0&&body.deliveryFee!==true,
+      'Greenhouse purchases cannot include custom receipt items or a delivery fee');
+  }
   if(medical){
     assert(stockRows.length>0&&stockRows.every(row=>row&&MO2_MEDICAL_SKUS.has(row.sku)),
       'Medical Bay purchases must contain registered medical supplies only');
@@ -742,7 +760,7 @@ async function mo2Supplies(env,body,origin){
   assert(total<=MO2_MAX_COST,'Total spending too large');
   const status=mo2Status(body.paymentStatus);
   const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),
-    department:medical?'medical':'',payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),
+    department:medical?'medical':greenhouse?'greenhouse':'',payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),
     product:'',items,customItems,deliveryFeeCents,subtotalCents,
     totalCents:total,amountCents:total,
     bankDelta:status==='paid'?-total:0,status,
@@ -759,7 +777,7 @@ async function mo2Supplies(env,body,origin){
     '**Reimburse:** '+md(d.payee),
     medical&&items.some(item=>item.unitCents===0)?'*Medical supply prices are placeholders ($0.00) until confirmed; the recorded receipt amount is not automatically repriced later.*':''
   ].filter(Boolean).join('\n\n');
-  const embed=mo2Receipt(medical?"TINK'S MEDICAL BAY • SUPPLY INTAKE":'SUPPLIES PURCHASE RECEIPT',d,
+  const embed=mo2Receipt(medical?"TINK'S MEDICAL BAY • SUPPLY INTAKE":greenhouse?"ICE & FROST'S GREENHOUSE • SUPPLY PURCHASE":'SUPPLIES PURCHASE RECEIPT',d,
     `${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• pending bank payout'}`,
     mo2StockDescription(moves),description);
   return mo2Commit(env,d,moves,embed,origin);
@@ -868,7 +886,7 @@ async function mo2SetExactStock(env,body,origin){
   assert(typeof expected==='number'&&Number.isFinite(expected)&&Math.abs(expected)<=1000000&&
     Math.abs(expected*1000-Math.round(expected*1000))<.00001,
     'Refresh stock before setting an exact quantity',409);
-  if(sku.startsWith('product:')||sku==='ing:brick'||MO2_MEDICAL_SKUS.has(sku))
+  if(sku.startsWith('product:')||sku==='ing:brick'||MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||sku==='ing:rolling_paper')
     assert(Number.isInteger(exact),'Finished products, medical supplies and chest bricks must be whole numbers');
   const reason=mo2Text(body.reason,180,'Reason for stock count',true);
   const notes=mo2Text(body.notes,400,'Notes');
@@ -1157,7 +1175,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='medical-bay-20261215-v2';
+const MO_STATE_CACHE_SCHEMA_VERSION='greenhouse-20261215-v1';
 async function mo2State(env,origin){
   let cached=null;
   try{
@@ -1361,7 +1379,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1423,14 +1441,14 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
