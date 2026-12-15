@@ -217,7 +217,9 @@
   height:100%;
   object-fit:cover;
   object-position:center 27%;
+  image-rendering:auto;
   filter:none;
+  transform:none;
 }
 .dossier-game-room-stage .mo-room-portrait:after{
   content:'MIDNIGHT ORDER • PERSONNEL';
