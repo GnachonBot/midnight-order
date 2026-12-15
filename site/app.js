@@ -1067,6 +1067,298 @@ function syncMedicalLive(){
   medicalBuyPreview();medicalUsePreview();
 }
 
+function isGreenhouseLedgerEvent(e){
+  if(!e)return false;
+  const d=e.details||{},sku=String(d.sku||e.sku||'');
+  if(e.kind==='supplies')return d.department==='greenhouse'||
+    (d.items||[]).some(i=>['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(i.sku));
+  if(e.kind==='stock')return sku.startsWith('joint:')||
+    ['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(sku);
+  if(e.kind==='production')return e.product==='weed';
+  if(e.kind==='payment'){
+    const parent=(S.remote.events||[]).find(row=>row.id===e.relatedId);
+    return !!parent&&isGreenhouseLedgerEvent(parent);
+  }
+  return false;
+}
+
+function greenhouseRecentMarkup(limit=8){
+  const events=(S.remote.events||[]).filter(isGreenhouseLedgerEvent).slice(0,limit);
+  return events.length?events.map(e=>{
+    const d=e.details||{};
+    const items=e.kind==='supplies'
+      ?(d.items||[]).map(i=>i.name+' +'+fmt(i.quantity)).join(' • ')
+      :e.kind==='payment'?'Related report '+(e.relatedId||'')
+      :e.action==='greenhouse_roll'
+        ?(skuMap.get(d.sku)?.name||d.sku)+' +'+fmt(d.quantity)+' / Rolling Paper −'+fmt(d.paperUsed)
+        :e.kind==='stock'
+          ?(skuMap.get(d.sku)?.name||d.sku)+' '+(Number(d.delta)>0?'+':'')+fmt(d.delta)
+          :'Production '+fmt(e.quantity||d.made||0);
+    const amount=e.kind==='supplies'?cash(e.amountCents||0)
+      :e.kind==='payment'?(e.bankDeltaCents?signed(e.bankDeltaCents):'PAID')
+      :'STOCK';
+    return `<div class="greenhouse-log-row">
+      <div><strong>${esc(jobName(e))}</strong><small>${esc(date(e.createdAt))} • ${esc(e.actor)} • ${esc(items)}</small>
+        <small>${esc(e.id)} • ${esc(e.paymentStatus||'no bank movement')}</small></div>
+      <b>${esc(amount)}</b></div>`;
+  }).join(''):'<p class="panel-desc">No Greenhouse records yet. Purchases, rolls and stock changes will appear here and in the family report log.</p>';
+}
+
+function greenhousePage(){
+  const supplies=GREENHOUSE_SUPPLIES,joints=GREENHOUSE_JOINTS;
+  const jointTotal=joints.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0);
+  const jointCards=joints.map((item,index)=>`<div class="greenhouse-stock-card">
+    <span class="greenhouse-card-number">VARIETY ${String(index+1).padStart(2,'0')}</span>
+    <strong>${esc(item.name)}</strong>
+    <span class="greenhouse-card-qty" data-gh-stock="${esc(item.sku)}">${fmt(stockQty(item.sku))}</span>
+    <small>Finished joints recorded in shared stock</small>
+  </div>`).join('');
+  const ingredientCards=supplies.map(i=>`<div class="greenhouse-supply-stock">
+    <div><strong>${esc(i.name)}</strong><small>${cash(cents(i.cost))} / unit</small></div>
+    <b data-gh-stock="${esc(i.sku)}">${fmt(stockQty(i.sku))}</b>
+  </div>`).join('');
+  const buyRows=supplies.map(i=>`<div class="greenhouse-buy-row">
+    <div class="greenhouse-buy-name"><strong>${esc(i.name)}</strong><small>Available: <span data-gh-stock-inline="${esc(i.sku)}">${fmt(stockQty(i.sku))}</span> • default ${cash(cents(i.cost))}</small></div>
+    <input class="form-input" type="number" inputmode="numeric" min="0" max="1000000" step="1"
+      value="0" data-gh-buy="${esc(i.sku)}" aria-label="Quantity of ${esc(i.name)} to buy">
+    <input class="form-input" type="number" inputmode="decimal" min="0" max="1000000" step="0.01"
+      value="${i.cost}" data-gh-price="${esc(i.sku)}" aria-label="${esc(i.name)} purchase unit price">
+    <strong class="greenhouse-line-total" data-gh-line="${esc(i.sku)}">$0.00</strong>
+  </div>`).join('');
+  APP.innerHTML=page("Ice & Frost's Greenhouse",
+    'Track five joint varieties, buy growing supplies and log rolling paper used.',
+    'GREENHOUSE / ICE & FROST • BOTANISTS')+offline()+`
+<div class="greenhouse">
+  <section class="greenhouse-hero">
+    <div class="greenhouse-hero-content"><span>❧ MIDNIGHT ORDER / LIVE BOTANICAL STOCK</span>
+      <h2>ICE & FROST'S<br><em>GREENHOUSE</em></h2>
+      <p>Every joint on record, every supply accounted for. Your greenhouse shares the family's live stock, bank and Discord reporting.</p>
+      <div class="greenhouse-tags"><span>❧ Ice • Botanist</span><span>❧ Frost • Botanist</span><span>5 joint varieties</span></div>
+    </div><div class="greenhouse-orb" aria-hidden="true"><span>❧</span></div>
+  </section>
+  <section class="greenhouse-finance">
+    <div><small>JOINTS IN STOCK</small><strong id="greenhouse-joint-total">${fmt(jointTotal)}</strong></div>
+    <div><small>ROLLING PAPER AVAILABLE</small><strong id="greenhouse-paper-total">${fmt(stockQty('ing:rolling_paper'))}</strong></div>
+    <div><small>JOINT BANK BALANCE</small><strong id="greenhouse-bank-balance">${cash(S.remote.bank?.balanceCents||0)}</strong></div>
+    <div><small>MONEY OWED</small><strong id="greenhouse-bank-owed">${cash(S.remote.bank?.owedCents||0)}</strong></div>
+  </section>
+  <section class="card card-pad">
+    <div class="medical-section-heading"><h3>Full finished-joint stock</h3>
+      <button class="button button-quiet" type="button" data-go="stock">View exact stock counts ↗</button></div>
+    <div class="greenhouse-joints">${jointCards}</div>
+    <p class="greenhouse-note">Each variety has its own shared quantity. Rolling a joint adds one to the chosen variety and removes exactly one Rolling Paper. Other material quantities are not guessed or changed automatically.</p>
+  </section>
+  <div class="greenhouse-workspace">
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">＋</span>
+        <div><h3>Buy greenhouse supplies</h3><p>Purchased stock appears in the same family inventory and payment ledger.</p></div></div>
+      <div class="greenhouse-buy-labels"><span>ITEM</span><span>QTY</span><span>UNIT $</span><span>LINE TOTAL</span></div>
+      ${buyRows}
+      <div class="medical-buy-amount"><span>SUPPLY PURCHASE TOTAL</span><strong id="greenhouse-buy-total">$0.00</strong></div>
+      <div class="form-grid">
+        ${field('gh-buy-payee','Who purchased? (RP name)',NAME.value.trim(),'text','maxlength="80"')}
+        ${field('gh-buy-vendor','Bought from (optional)','','text','maxlength="80"')}
+      </div>
+      <div class="medical-payment">
+        <label><input type="radio" name="gh-pay-status" value="pending" checked> PENDING • Money still to be paid</label>
+        <label><input type="radio" name="gh-pay-status" value="unpaid"> NOT PAID • Money owed</label>
+        <label><input type="radio" name="gh-pay-status" value="paid"> PAID • Money already paid from joint bank</label>
+      </div>
+      ${field('gh-buy-notes','Purchase notes','','text','maxlength="400"')}
+      <p class="greenhouse-note" id="greenhouse-buy-preview">Select quantities to see the total and bank effect.</p>
+      <div class="submit-area"><button class="button" type="button" id="greenhouse-buy-submit" disabled>＋ Record greenhouse purchase</button>${identity()}</div>
+    </section>
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">❧</span>
+        <div><h3>Roll joints</h3><p>One Rolling Paper is used for every joint made.</p></div></div>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label" for="gh-roll-joint">Joint variety</label>
+          <select class="form-select" id="gh-roll-joint">${joints.map(i=>`<option value="${esc(i.sku)}">${esc(i.name)}</option>`).join('')}</select></div>
+        ${field('gh-roll-qty','Joints rolled','1','number','min="1" max="1000000" step="1"')}
+      </div>
+      <div class="greenhouse-preview" id="greenhouse-roll-preview">Checking available Rolling Paper…</div>
+      ${field('gh-roll-notes','Rolling notes (optional)','','text','maxlength="400"')}
+      <div class="submit-area"><button class="button" type="button" id="greenhouse-roll-submit" disabled>❧ Record joints made</button>${identity()}</div>
+      <p class="greenhouse-note">Recorded in one operation: <strong>+1 selected joint</strong> and <strong>−1 Rolling Paper</strong> per joint. No cash movement. Water and Plant Nutrition are consumed by the existing Weed production page, not by this rolling action.</p>
+    </section>
+  </div>
+  <div class="greenhouse-workspace">
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">◈</span>
+        <div><h3>Joint stock intake / removal</h3><p>Log joints added to storage or taken out, without claiming they were rolled here.</p></div></div>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label" for="gh-move-sku">Joint variety</label>
+          <select class="form-select" id="gh-move-sku">${joints.map(i=>`<option value="${esc(i.sku)}">${esc(i.name)}</option>`).join('')}</select></div>
+        <div class="form-group"><label class="form-label" for="gh-move-mode">Movement</label>
+          <select class="form-select" id="gh-move-mode"><option value="in">Add to stock</option><option value="out">Remove from stock</option></select></div>
+        ${field('gh-move-qty','Quantity','','number','min="1" max="1000000" step="1"')}
+        ${field('gh-move-reason','Reason','Joint stock intake','text','maxlength="180"')}
+      </div>
+      <div class="greenhouse-preview" id="greenhouse-move-preview">Select a joint quantity.</div>
+      ${field('gh-move-notes','Movement notes (optional)','','text','maxlength="400"')}
+      <div class="submit-area"><button type="button" class="button" id="greenhouse-move-submit" disabled>Record joint stock movement</button>${identity()}</div>
+    </section>
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">❧</span>
+        <div><h3>Shared growing ingredients</h3><p>Rolling Paper, Water and Plant Nutrition are connected to the existing inventory.</p></div></div>
+      <div class="greenhouse-supplies">${ingredientCards}</div>
+      <p class="greenhouse-note">Rolling Paper <strong>$5</strong> • Water <strong>$10</strong> • Plant Nutrition <strong>$25</strong>. Water and Plant Nutrition use the same stock SKUs as Weed production, so buying them here updates the Weed page too.</p>
+      <div class="medical-controls">
+        <button type="button" class="button button-quiet" data-go="weed">Open Weed production ↗</button>
+        <button type="button" class="button button-quiet" data-go="stock">Correct exact inventory ↗</button>
+        <button type="button" class="button button-quiet" data-go="bank">Joint bank ↗</button>
+        <button type="button" class="button button-quiet" data-go="payment">Payments ↗</button>
+      </div>
+    </section>
+  </div>
+  <section class="card card-pad greenhouse-report-card">
+    <div class="medical-section-heading"><h3>Greenhouse activity and reports</h3>
+      <button type="button" class="button button-quiet" data-go="activity" data-greenhouse-history="true">View full Greenhouse log ↗</button></div>
+    <div id="greenhouse-recent" class="greenhouse-recent">${greenhouseRecentMarkup(10)}</div>
+  </section>
+</div>`;
+  APP.querySelectorAll('[data-gh-buy],[data-gh-price]').forEach(el=>el.addEventListener('input',greenhouseBuyPreview));
+  APP.querySelectorAll('[name="gh-pay-status"]').forEach(el=>el.addEventListener('change',greenhouseBuyPreview));
+  $('greenhouse-buy-submit').addEventListener('click',submitGreenhouseBuy);
+  $('gh-roll-joint').addEventListener('change',greenhouseRollPreview);
+  $('gh-roll-qty').addEventListener('input',greenhouseRollPreview);
+  $('greenhouse-roll-submit').addEventListener('click',submitGreenhouseRoll);
+  ['gh-move-sku','gh-move-mode','gh-move-qty','gh-move-reason'].forEach(id=>
+    $(id).addEventListener(id==='gh-move-sku'||id==='gh-move-mode'?'change':'input',greenhouseMovePreview));
+  $('greenhouse-move-submit').addEventListener('click',submitGreenhouseMove);
+  greenhouseBuyPreview();greenhouseRollPreview();greenhouseMovePreview();
+}
+
+function greenhouseBuyDraft(){
+  const rows=[...APP.querySelectorAll('[data-gh-buy]')].map(el=>{
+    const item=GREENHOUSE_SUPPLIES.find(x=>x.sku===el.dataset.ghBuy);
+    const raw=el.value.trim(),quantity=raw===''?NaN:Number(raw);
+    const price=APP.querySelector('[data-gh-price="'+item.sku+'"]')?.value.trim()??'';
+    return {sku:item.sku,name:item.name,quantity,unitCost:price===''?NaN:Number(price)};
+  });
+  const valid=rows.every(x=>Number.isInteger(x.quantity)&&x.quantity>=0&&x.quantity<=1000000&&
+    (x.quantity===0||(Number.isFinite(x.unitCost)&&x.unitCost>=0&&x.unitCost<=1000000&&
+    Math.abs(x.unitCost*100-Math.round(x.unitCost*100))<.00001)));
+  const items=rows.filter(x=>x.quantity>0);
+  const total=items.reduce((n,x)=>n+(Number.isFinite(x.unitCost)?cents(x.quantity*x.unitCost):0),0);
+  return {items,total,valid:valid&&items.length>0&&Number.isSafeInteger(total)&&total<=100000000000};
+}
+
+function greenhouseBuyPreview(){
+  if(!$('greenhouse-buy-total'))return;
+  const d=greenhouseBuyDraft();
+  APP.querySelectorAll('[data-gh-line]').forEach(el=>{
+    const item=d.items.find(x=>x.sku===el.dataset.ghLine);
+    el.textContent=item&&Number.isFinite(item.unitCost)?cash(cents(item.unitCost*item.quantity)):'$0.00';
+  });
+  $('greenhouse-buy-total').textContent=d.valid?cash(d.total):'CHECK INPUTS';
+  $('greenhouse-buy-submit').disabled=!d.valid||!S.connected;
+  const paid=APP.querySelector('[name="gh-pay-status"][value="paid"]');
+  if(paid){
+    paid.disabled=d.total===0;
+    if(paid.disabled&&paid.checked){
+      paid.checked=false;
+      const pending=APP.querySelector('[name="gh-pay-status"][value="pending"]');
+      if(pending)pending.checked=true;
+    }
+  }
+  $('greenhouse-buy-preview').textContent=!S.connected?'Cloudflare Worker connection needed before purchases can be saved.':
+    !d.valid?'Choose at least one supply and enter valid whole quantities and prices.':
+    `${d.items.map(x=>x.name+' × '+fmt(x.quantity)).join(' • ')} • ${cash(d.total)}. PAID reduces joint bank cash; PENDING or NOT PAID adds the receipt to Payments as owed.`;
+}
+
+async function submitGreenhouseBuy(){
+  const d=greenhouseBuyDraft();
+  if(!d.valid){notify('Check supply quantities and unit prices.','error');return;}
+  if(!S.connected){notify('Connect to the Cloudflare Worker to save the Greenhouse receipt.','error');return;}
+  if(!actor())return;
+  const paymentStatus=APP.querySelector('[name="gh-pay-status"]:checked')?.value||'pending';
+  if(d.total===0&&paymentStatus==='paid'){notify('A $0 purchase cannot be marked as money paid.','error');return;}
+  const details=d.items.map(x=>x.name+' × '+fmt(x.quantity)+' at '+USD(x.unitCost)).join('\n');
+  if(!confirm('RECORD GREENHOUSE SUPPLIES PURCHASE?\n\n'+details+'\nTOTAL: '+cash(d.total)+
+    '\nSTATUS: '+paymentStatus.toUpperCase()+'\n\nShared stock and the family bank/payment ledger will update.'))return;
+  await send('supplies',{department:'greenhouse',items:d.items,customItems:[],deliveryFee:false,
+    paymentStatus,payee:$('gh-buy-payee').value.trim()||NAME.value.trim(),
+    vendor:$('gh-buy-vendor').value.trim(),notes:$('gh-buy-notes').value.trim()},'greenhouse-buy');
+}
+
+function greenhouseRollDraft(){
+  const sku=$('gh-roll-joint')?.value||'',raw=$('gh-roll-qty')?.value.trim()||'';
+  const quantity=raw===''?NaN:Number(raw),have=stockQty('ing:rolling_paper');
+  return {sku,quantity,have,valid:GREENHOUSE_JOINTS.some(x=>x.sku===sku)&&
+    Number.isInteger(quantity)&&quantity>0&&quantity<=1000000&&quantity<=have};
+}
+
+function greenhouseRollPreview(){
+  if(!$('greenhouse-roll-preview'))return;
+  const d=greenhouseRollDraft(),name=skuMap.get(d.sku)?.name||d.sku;
+  $('greenhouse-roll-preview').textContent=
+    !Number.isInteger(d.quantity)||d.quantity<=0?'Enter a whole number of joints to roll.':
+    d.quantity>d.have?'Not enough Rolling Paper: '+fmt(d.have)+' sheets available; '+fmt(d.quantity)+' required.':
+      'Produce +'+fmt(d.quantity)+' '+name+'; use −'+fmt(d.quantity)+' Rolling Paper. After: '+fmt(d.have-d.quantity)+' sheets. No bank movement.';
+  $('greenhouse-roll-submit').disabled=!d.valid||!S.connected;
+}
+
+async function submitGreenhouseRoll(){
+  const d=greenhouseRollDraft();
+  if(!d.valid){notify('Check the joint quantity and available Rolling Paper.','error');return;}
+  if(!actor())return;
+  const name=skuMap.get(d.sku)?.name||d.sku;
+  if(!confirm('RECORD JOINTS ROLLED?\n\n+'+fmt(d.quantity)+' '+name+
+    '\n−'+fmt(d.quantity)+' Rolling Paper (1 per joint)\nNo bank movement.'))return;
+  await send('greenhouse-roll',{sku:d.sku,quantity:d.quantity,notes:$('gh-roll-notes').value.trim()},
+    'greenhouse-roll-'+d.sku);
+}
+
+function greenhouseMoveDraft(){
+  const sku=$('gh-move-sku')?.value||'',mode=$('gh-move-mode')?.value||'in';
+  const raw=$('gh-move-qty')?.value.trim()||'',quantity=raw===''?NaN:Number(raw);
+  const reason=$('gh-move-reason')?.value.trim()||'',current=stockQty(sku);
+  const valid=GREENHOUSE_JOINTS.some(x=>x.sku===sku)&&['in','out'].includes(mode)&&
+    Number.isInteger(quantity)&&quantity>0&&quantity<=1000000&&reason.length>0&&
+    (mode==='in'||quantity<=current);
+  return {sku,mode,quantity,current,reason,valid};
+}
+
+function greenhouseMovePreview(){
+  if(!$('greenhouse-move-preview'))return;
+  const d=greenhouseMoveDraft(),name=skuMap.get(d.sku)?.name||d.sku;
+  $('greenhouse-move-preview').textContent=!Number.isInteger(d.quantity)||d.quantity<=0
+    ?'Choose a positive whole-number stock movement.'
+    :d.mode==='out'&&d.quantity>d.current
+      ?'Not enough '+name+': '+fmt(d.current)+' currently recorded.'
+      :name+': '+fmt(d.current)+' currently → '+
+        fmt(d.current+(d.mode==='in'?d.quantity:-d.quantity))+' after '+(d.mode==='in'?'intake':'removal')+'.';
+  $('greenhouse-move-submit').disabled=!d.valid||!S.connected;
+}
+
+async function submitGreenhouseMove(){
+  const d=greenhouseMoveDraft();
+  if(!d.valid){notify('Enter a whole quantity within available stock and a reason.','error');return;}
+  if(!actor())return;
+  const name=skuMap.get(d.sku)?.name||d.sku;
+  if(!confirm('RECORD JOINT STOCK '+(d.mode==='in'?'INTAKE':'REMOVAL')+'?\n\n'+name+
+    '\nQuantity: '+fmt(d.quantity)+'\nReason: '+d.reason+'\nNo bank movement.'))return;
+  await send('stock',{sku:d.sku,action:'greenhouse_'+d.mode,
+    delta:d.mode==='in'?d.quantity:-d.quantity,reason:d.reason,
+    notes:$('gh-move-notes').value.trim()},'greenhouse-move-'+d.sku);
+}
+
+function syncGreenhouseLive(){
+  if(S.view!=='greenhouse')return;
+  APP.querySelectorAll('[data-gh-stock]').forEach(el=>{
+    const qty=stockQty(el.dataset.ghStock);el.textContent=fmt(qty);
+    el.classList.toggle('negative',qty<0);
+  });
+  APP.querySelectorAll('[data-gh-stock-inline]').forEach(el=>el.textContent=fmt(stockQty(el.dataset.ghStockInline)));
+  if($('greenhouse-joint-total'))$('greenhouse-joint-total').textContent=fmt(GREENHOUSE_JOINTS.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0));
+  if($('greenhouse-paper-total'))$('greenhouse-paper-total').textContent=fmt(stockQty('ing:rolling_paper'));
+  if($('greenhouse-bank-balance'))$('greenhouse-bank-balance').textContent=cash(S.remote.bank?.balanceCents||0);
+  if($('greenhouse-bank-owed'))$('greenhouse-bank-owed').textContent=cash(S.remote.bank?.owedCents||0);
+  if($('greenhouse-recent'))$('greenhouse-recent').innerHTML=greenhouseRecentMarkup(10);
+  greenhouseBuyPreview();greenhouseRollPreview();greenhouseMovePreview();
+}
+
 function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add stock item</button>
 <div class="sep"></div><h3 class="panel-title">Other items from any shop</h3>
 <p class="panel-desc">Use this for things not listed above. These items go on the <strong>receipt and reimbursement only</strong>; they do not change stock inventory or recipe ingredient quantities. For a custom-only purchase, add your custom item, then remove the default stock line.</p>
