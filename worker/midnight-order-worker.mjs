@@ -825,13 +825,35 @@ async function mo2Stock(env,body,origin){
   assert(body.action===undefined||medicalUse,'Unknown stock action');
   assert(typeof delta==='number'&&Number.isFinite(delta)&&Math.abs(delta)>=.001&&Math.abs(delta)<=1000000&&Math.abs(delta*1000-Math.round(delta*1000))<0.00001,'Enter a non-zero stock adjustment');
   if(MO2_MEDICAL_SKUS.has(sku))assert(Number.isInteger(delta),'Medical supplies require whole item counts');
-  if(medicalUse){
-    assert(MO2_MEDICAL_SKUS.has(sku)&&delta<0,'Medical use must remove a registered medical supply');
-    const row=await env.DB.prepare('SELECT COALESCE(SUM(delta),0) AS qty FROM mo_stock_moves WHERE sku=?').bind(sku).first();
-    assert((Number(row?.qty)||0)>=-delta,'Not enough medical stock recorded. Refresh and check the quantity.',409);
-  }
+  if(medicalUse)assert(MO2_MEDICAL_SKUS.has(sku)&&delta<0,'Medical use must remove a registered medical supply');
   const d={id:mo2NewId(body.id),kind:'stock',actor:name(body.actor),product:sku.startsWith('product:')?sku.slice(8):'',action:medicalUse?'medical_use':'',sku,quantity:delta,delta,amountCents:0,bankDelta:0,status:'na',reason:mo2Text(body.reason,180,'Reason',true),notes:mo2Text(body.notes,400,'Notes')};
-  return mo2Commit(env,d,[{sku,delta}],mo2Receipt(medicalUse?"TINK'S MEDICAL BAY • STOCK USED":'STOCK CORRECTION',d,'No bank movement',mo2StockDescription([{sku,delta}]),`**Reason:** ${md(d.reason)}`),origin);
+  const embed=mo2Receipt(medicalUse?"TINK'S MEDICAL BAY • STOCK USED":'STOCK CORRECTION',d,'No bank movement',mo2StockDescription([{sku,delta}]),`**Reason:** ${md(d.reason)}`);
+  if(!medicalUse)return mo2Commit(env,d,[{sku,delta}],embed,origin);
+
+  // Atomically ensure medical stock cannot be used twice from stale browser tabs.
+  // The conditional insert and stock move run together inside D1's batch transaction.
+  const prior=await mo2Existing(env,d.id);
+  if(prior)return mo2Duplicate(prior,d.id,origin);
+  const required=-delta;
+  const conditional=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku=?)>=?');
+  const insert=env.DB.prepare(conditional).bind(d.id,d.kind,d.product,d.actor,d.action,d.quantity,0,0,d.status,null,JSON.stringify(d),sku,required);
+  const move=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM mo_events WHERE id=? AND kind='stock' AND action='medical_use')`)
+    .bind(d.id,sku,delta,d.id);
+  let results;
+  try{results=await env.DB.batch([insert,move]);}
+  catch(error){
+    const duplicate=await mo2Existing(env,d.id);
+    if(duplicate)return mo2Duplicate(duplicate,d.id,origin);
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&results[1]?.meta?.changes===1,
+    'Not enough medical stock recorded. Refresh and check the quantity.',409);
+  try{await moCheckInventoryAlerts(env);}catch(e){console.error('Medical stock alert check failed',String(e));}
+  const sent=await postDiscord(env,embed);
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
+  return json({ok:true,recorded:true,reportId:d.id,discordPosted:sent,bankDeltaCents:0,stockUpdated:true},200,origin);
 }
 
 /* Set a physically counted exact stock quantity using a conditional ledger delta.
