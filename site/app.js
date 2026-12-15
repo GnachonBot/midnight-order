@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -32,7 +32,13 @@ const cents=n=>Math.round(Number(n||0)*100);
 const date=s=>{try{return new Date(s).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}catch{return s||''}};
 const schemaRows=Object.entries(CFG.recipes||{}).flatMap(([product,r])=>r.ingredients.map(i=>({...i,product})));
 const skuMap=new Map(schemaRows.map(i=>[i.sku,i]));
+// A separate medical stock category. Unknown prices are deliberately $0.00
+// until changed in site/config.js; past receipts are never silently repriced.
+const MEDICAL_SUPPLIES=(Array.isArray(CFG.medicalSupplies)?CFG.medicalSupplies:[])
+  .filter(i=>i&&typeof i.sku==='string'&&i.sku.startsWith('med:'))
+  .map(i=>({sku:i.sku,name:String(i.name||i.sku),cost:Number(i.cost)||0}));
 Object.entries(PRODUCTS).forEach(([key,name])=>skuMap.set('product:'+key,{sku:'product:'+key,name:name+(key==='molly'?' Pill':key==='meth'?' Bag':''),cost:0}));
+MEDICAL_SUPPLIES.forEach(i=>skuMap.set(i.sku,i));
 function listSkus(){return [...skuMap.entries()].map(([sku,i])=>({sku,name:i.name,cost:i.cost}));}
 function persist(){try{localStorage.setItem(localKey,JSON.stringify({name:S.name,refs:S.refs}))}catch{}}
 function notify(text,type=''){let t=$('toast');t.textContent=text;t.className='toast show '+type;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),6500);}
@@ -81,7 +87,7 @@ function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({pai
 function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -755,6 +761,195 @@ function purchaseCustomRow(){
   row.querySelector('.r-custom-name').focus();
   purchasePreview();
 }
+function medicalBaySupported(){
+  return S.connected&&S.remote.capabilities?.medicalBay===true;
+}
+
+function medicalRecentMarkup(){
+  const events=(S.remote.events||[]).filter(e=>
+    (e.kind==='supplies'&&e.details?.department==='medical')||
+    (e.kind==='stock'&&String(e.details?.sku||'').startsWith('med:'))
+  ).slice(0,6);
+  return events.length?events.map(e=>{
+    const d=e.details||{};
+    const isPurchase=e.kind==='supplies';
+    const title=isPurchase?'Medical Bay restock':e.action==='medical_use'?'Medical supplies used':e.action==='set_exact'?'Medical stock counted':'Medical stock adjusted';
+    const movement=isPurchase?(d.items||[]).map(i=>i.name+' +'+fmt(i.quantity)).join(' · '):
+      (skuMap.get(d.sku)?.name||d.sku||'Medical supply')+' '+(Number(d.delta)>0?'+':'')+fmt(d.delta);
+    return `<div class="medical-recent-entry"><div><strong>${esc(title)}</strong><small>${esc(date(e.createdAt))} • ${esc(e.actor)} • ${esc(movement)}</small></div>
+      <span class="medical-entry-amount">${isPurchase?cash(e.amountCents):'STOCK'}</span></div>`;
+  }).join(''):'<p class="panel-desc">No Medical Bay movements have been recorded yet. Your first stock purchase or use will appear here.</p>';
+}
+
+function medicalPage(){
+  const ready=medicalBaySupported();
+  const total=MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0);
+  const cards=MEDICAL_SUPPLIES.map(i=>`<div class="medical-stock-card">
+    <span class="medical-item-name">${esc(i.name)}</span>
+    <strong data-med-stock="${esc(i.sku)}" class="${stockQty(i.sku)<0?'negative':''}">${fmt(stockQty(i.sku))}</strong>
+    <small>Currently recorded in shared stock</small>
+    <div class="medical-card-footer"><span>UNIT PRICE</span><span>${cash(cents(i.cost))}${i.cost===0?' • TBD':''}</span></div>
+  </div>`).join('');
+  const rows=MEDICAL_SUPPLIES.map(i=>`<div class="medical-buy-row">
+    <div><strong>${esc(i.name)}</strong><small>In stock: <span data-med-stock-inline="${esc(i.sku)}">${fmt(stockQty(i.sku))}</span></small></div>
+    <input class="form-input medical-buy-qty" type="number" min="0" max="1000000" step="1"
+      inputmode="numeric" value="0" data-med-buy="${esc(i.sku)}" aria-label="Quantity of ${esc(i.name)} to buy">
+    <div class="medical-unit-price">${cash(cents(i.cost))}<small>${i.cost===0?'PRICE TBD':'per unit'}</small></div>
+  </div>`).join('');
+  const supportedMessage=ready?'':note('Cloudflare Worker update required.','The latest Worker must be deployed before Medical Bay purchases and usage can be recorded. Live stock still displays any existing quantities.','warning');
+  APP.innerHTML=page("Tink's Medical Bay",'Purchase, count and track the family’s RP medical supplies.','STOCK / TINK • APOTHECARY')+offline()+`
+<div class="medical-bay">
+  <section class="medical-hero">
+    <div><span class="medical-overline">MIDNIGHT ORDER • MEDICAL INVENTORY</span>
+      <h2>TINK'S MEDICAL BAY</h2>
+      <p>Every bandage and every supply on the record. Tink keeps the bay stocked and the family ready.</p>
+      <div class="medical-status"><span>✚ Tink / Apothecary</span><span id="medical-total-items">${fmt(total)} total items recorded</span><span>Shared Cloudflare inventory</span></div>
+    </div><div class="medical-hero-symbol" aria-hidden="true">✚</div>
+  </section>
+  ${supportedMessage}
+  <section class="card card-pad">
+    <div class="medical-section-heading"><h3>Full medical stock</h3>
+      <button type="button" class="button button-quiet" data-go="stock">View / correct exact counts ↗</button></div>
+    <div class="medical-stock-grid">${cards}</div>
+    <p class="medical-note">All prices are currently set to $0.00 pending confirmation. They are placeholders, not confirmed free supplies. Updating prices later affects new receipts only; old $0 receipts will not change.</p>
+  </section>
+  <div class="medical-bay-workspace">
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">＋</span><div>
+        <h3>Buy medical supplies</h3><p>Record a buy-in; purchased items are added to shared stock.</p></div></div>
+      <div class="medical-buy-row"><strong>SUPPLY</strong><strong>BUY QTY</strong><strong class="medical-unit-price">UNIT PRICE</strong></div>
+      ${rows}
+      <div class="medical-buy-amount"><span>RECEIPT TOTAL</span><strong id="medical-buy-total">$0.00</strong></div>
+      <div class="form-grid">
+        ${field('medical-payee','Who bought these? (RP name)',NAME.value.trim(),'text','maxlength="80"')}
+        ${field('medical-vendor','Bought from (optional)','','text','maxlength="80"')}
+      </div>
+      <div class="medical-payment">
+        <label><input type="radio" name="medical-pay-status" value="pending" checked> Price/payment pending (default)</label>
+        <label><input type="radio" name="medical-pay-status" value="paid"> Already paid from joint bank</label>
+      </div>
+      ${field('medical-buy-notes','Purchase notes (optional)','','text','maxlength="400"')}
+      <p class="medical-note" id="medical-buy-preview">Select the quantities you purchased. All four prices are currently $0.00 placeholders.</p>
+      <div class="submit-area"><button type="button" class="button" id="medical-buy-submit" disabled>✚ Record medical purchase</button>${identity()}</div>
+    </section>
+    <section class="card card-pad">
+      <div class="medical-panel-heading"><span class="medical-panel-icon">−</span><div>
+        <h3>Log supplies used</h3><p>Record stock taken out of the bay, so counts stay accurate.</p></div></div>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label" for="medical-use-sku">Supply used</label>
+          <select class="form-select" id="medical-use-sku">${MEDICAL_SUPPLIES.map(i=>`<option value="${esc(i.sku)}">${esc(i.name)}</option>`).join('')}</select>
+        </div>
+        ${field('medical-use-qty','Quantity used','','number','min="1" max="1000000" step="1" placeholder="0"')}
+      </div>
+      <div class="medical-use-preview" id="medical-use-preview">Enter a quantity to preview the new stock level.</div>
+      ${field('medical-use-reason','Used for / reason','Medical supplies used in RP','text','maxlength="180"')}
+      ${field('medical-use-notes','Usage notes (optional)','','text','maxlength="400"')}
+      <div class="submit-area"><button type="button" class="button" id="medical-use-submit" disabled>− Record supplies used</button>${identity()}</div>
+      <p class="medical-note">Usage removes items from the recorded stock only. It does not affect money, create a purchase or change earlier receipts. For an inventory count correction, use <strong>Stock inventory → Set exact</strong>.</p>
+    </section>
+  </div>
+  <section class="card card-pad">
+    <div class="medical-section-heading"><h3>Latest medical movements</h3><small>Recorded in the shared activity ledger</small></div>
+    <div class="medical-recent" id="medical-recent">${medicalRecentMarkup()}</div>
+  </section>
+</div>`;
+  APP.querySelectorAll('[data-med-buy]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
+  $('medical-buy-submit').addEventListener('click',submitMedicalPurchase);
+  ['medical-use-sku','medical-use-qty','medical-use-reason'].forEach(id=>
+    $(id).addEventListener(id==='medical-use-sku'?'change':'input',medicalUsePreview)
+  );
+  $('medical-use-submit').addEventListener('click',submitMedicalUse);
+  medicalBuyPreview();
+  medicalUsePreview();
+}
+
+function medicalPurchaseDraft(){
+  const items=[...APP.querySelectorAll('[data-med-buy]')].map(el=>{
+    const p=MEDICAL_SUPPLIES.find(i=>i.sku===el.dataset.medBuy);
+    const raw=el.value.trim();
+    const quantity=raw===''?NaN:Number(raw);
+    return {sku:p.sku,name:p.name,quantity,unitCost:p.cost};
+  });
+  const valid=items.every(i=>Number.isInteger(i.quantity)&&i.quantity>=0&&i.quantity<=1000000);
+  const selected=items.filter(i=>i.quantity>0);
+  const total=selected.reduce((n,i)=>n+cents(i.quantity*i.unitCost),0);
+  return {items:selected,valid:valid&&selected.length>0,total};
+}
+
+function medicalBuyPreview(){
+  if(!$('medical-buy-total'))return;
+  const d=medicalPurchaseDraft(),ready=medicalBaySupported();
+  $('medical-buy-total').textContent=cash(d.total);
+  $('medical-buy-submit').disabled=!d.valid||!ready;
+  $('medical-buy-preview').textContent=!ready
+    ?'Deploy the updated Cloudflare Worker to enable medical purchases.'
+    :!d.valid?'Enter whole-number quantities of at least one medical supply.'
+      :`${d.items.map(i=>i.name+' × '+fmt(i.quantity)).join(', ')} • Total ${cash(d.total)}. The new quantities will be added to shared stock.`;
+}
+
+async function submitMedicalPurchase(){
+  const d=medicalPurchaseDraft();
+  if(!d.valid){notify('Choose at least one item, using whole-number quantities.','error');return;}
+  if(!medicalBaySupported()){notify('Deploy the new Worker to enable Medical Bay purchases.','error');return;}
+  if(!actor())return;
+  const payee=$('medical-payee').value.trim()||NAME.value.trim();
+  const paymentStatus=APP.querySelector('[name="medical-pay-status"]:checked')?.value||'pending';
+  const text='RECORD MEDICAL BAY PURCHASE?\n\n'+d.items.map(i=>i.name+' × '+fmt(i.quantity)).join('\n')+
+    '\n\nTotal: '+cash(d.total)+' ('+(d.total===0?'prices not confirmed':'configured prices')+')'+
+    '\nPayment status: '+paymentStatus+
+    '\n\nEach item will be added to shared stock. Previous receipt amounts are not repriced later.';
+  if(!confirm(text))return;
+  await send('supplies',{
+    department:'medical',items:d.items,customItems:[],deliveryFee:false,
+    paymentStatus,payee,vendor:$('medical-vendor').value.trim(),
+    notes:$('medical-buy-notes').value.trim()
+  },'medical-buy');
+}
+
+function medicalUseDraft(){
+  const sku=$('medical-use-sku')?.value||'',quantity=Number($('medical-use-qty')?.value),
+    reason=$('medical-use-reason')?.value.trim()||'',current=stockQty(sku);
+  const valid=sku.startsWith('med:')&&$('medical-use-qty')?.value.trim()!==''
+    &&Number.isInteger(quantity)&&quantity>0&&quantity<=1000000
+    &&quantity<=current&&reason.length>0;
+  return {sku,quantity,reason,current,valid};
+}
+
+function medicalUsePreview(){
+  if(!$('medical-use-preview'))return;
+  const d=medicalUseDraft(),name=skuMap.get(d.sku)?.name||d.sku;
+  $('medical-use-preview').textContent=!d.quantity||!Number.isInteger(d.quantity)||d.quantity<1
+    ?`${name}: ${fmt(d.current)} recorded. Enter a whole number of items used.`
+    :d.quantity>d.current?`Not enough ${name} in stock: only ${fmt(d.current)} recorded.`
+      :`${name}: ${fmt(d.current)} currently → ${fmt(d.current-d.quantity)} after use.`;
+  $('medical-use-submit').disabled=!d.valid||!medicalBaySupported();
+}
+
+async function submitMedicalUse(){
+  const d=medicalUseDraft();
+  if(!d.valid){notify('Check the medical item, quantity in stock, and reason.','error');return;}
+  if(!medicalBaySupported()){notify('Deploy the new Worker to log Medical Bay usage.','error');return;}
+  if(!actor())return;
+  const name=skuMap.get(d.sku)?.name||d.sku;
+  if(!confirm('RECORD MEDICAL STOCK USED?\n\n'+name+' × '+fmt(d.quantity)+
+      '\nCurrent stock: '+fmt(d.current)+' → '+fmt(d.current-d.quantity)+
+      '\nReason: '+d.reason+'\nNo joint-bank movement will occur.'))return;
+  await send('stock',{action:'medical_use',sku:d.sku,delta:-d.quantity,
+    reason:d.reason,notes:$('medical-use-notes').value.trim()},'medical-use-'+d.sku);
+}
+
+function syncMedicalLive(){
+  if(S.view!=='medical')return;
+  APP.querySelectorAll('[data-med-stock]').forEach(el=>{
+    const q=stockQty(el.dataset.medStock);
+    el.textContent=fmt(q);el.classList.toggle('negative',q<0);
+  });
+  APP.querySelectorAll('[data-med-stock-inline]').forEach(el=>el.textContent=fmt(stockQty(el.dataset.medStockInline)));
+  if($('medical-total-items'))$('medical-total-items').textContent=fmt(MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0))+' total items recorded';
+  if($('medical-recent'))$('medical-recent').innerHTML=medicalRecentMarkup();
+  medicalBuyPreview();medicalUsePreview();
+}
+
 function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add stock item</button>
 <div class="sep"></div><h3 class="panel-title">Other items from any shop</h3>
 <p class="panel-desc">Use this for things not listed above. These items go on the <strong>receipt and reimbursement only</strong>; they do not change stock inventory or recipe ingredient quantities. For a custom-only purchase, add your custom item, then remove the default stock line.</p>
@@ -1104,7 +1299,8 @@ function stockCokeSummary(c){
 }
 function stockPage(){
   const all=listSkus(),productRows=all.filter(x=>x.sku.startsWith('product:')),
-    ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),c=cokeEstimateInfo();
+    ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),
+    medicalRows=all.filter(x=>x.sku.startsWith('med:')),c=cokeEstimateInfo();
   const table=items=>`<div class="history-table-wrap"><table class="history-table stock-items-table">
   <thead><tr><th>ITEM</th><th>RECORDED QUANTITY</th><th>CORRECT</th></tr></thead>
   <tbody>${items.map(x=>`<tr><td>${esc(x.name)}</td><td data-stock-total="${esc(x.sku)}" class="${stockQty(x.sku)<0?'negative':''}">${stockDisplayQty(x.sku)}</td>
@@ -1114,6 +1310,12 @@ function stockPage(){
 <section class="card card-pad"><h3 class="panel-title">Finished products</h3>${table(productRows)}</section>
 <section class="card card-pad"><h3 class="panel-title">Ingredients and supplies</h3>${table(ingredientRows)}</section>
 </div>
+<section class="card card-pad medical-stock-page">
+  <div class="history-tools"><h3 class="panel-title">✚ TINK'S MEDICAL BAY • CURRENT STOCK</h3>
+    <button type="button" class="button button-quiet" data-go="medical">Open Medical Bay →</button></div>
+  <p class="panel-desc">Medical supplies are tracked separately from production ingredients. These are shared live counts from the stock ledger.</p>
+  ${table(medicalRows)}
+</section>
 <section class="card card-pad coke-stock-estimate" style="margin-top:19px">
 <div class="history-tools"><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST / ESTIMATED BAGS</h3>
 <button type="button" class="button button-quiet" data-go="coke">Record Coke Run →</button></div>
@@ -1179,7 +1381,7 @@ function stockInputValues(){
   const sku=$('stock-sku')?.value||'',
     mode=$('stock-mode')?.value||'add',raw=$('stock-amount')?.value.trim()||'';
   const amount=raw===''?NaN:Number(raw),current=stockQty(sku);
-  const isWhole=sku.startsWith('product:')||sku==='ing:brick';
+  const isWhole=sku.startsWith('product:')||sku==='ing:brick'||sku.startsWith('med:');
   const valid=raw!==''&&Number.isFinite(amount)&&amount>=0&&amount<=1000000&&
     Math.abs(amount*1000-Math.round(amount*1000))<.00001&&
     (!isWhole||Number.isInteger(amount))&&(mode==='set'||amount>0);
@@ -1311,6 +1513,7 @@ async function refresh(redraw=false){
   if(['dashboard','activity','dcollect','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
   if(S.view==='stock'){syncStockLive();return;}
+  if(S.view==='medical'){syncMedicalLive();return;}
   if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
