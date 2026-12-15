@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-bay-v1-20261215/);
+  assert.match(html,/app\.js\?v=medical-bay-fix-v2-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1117,6 +1117,27 @@ test('Cloudflare saver: ten-minute Cron documented and old minute Cron skips D1 
 });
 
 
+test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',async()=>{
+  // A previous Worker may have saved a valid JSON snapshot that lacks the new
+  // Medical Bay capability. It must be rebuilt immediately, not served for 5 mins.
+  const stale=JSON.stringify({ok:true,version:7,capabilities:{stockExact:true},stock:{}});
+  await DB.prepare(`INSERT INTO mo_state_snapshot(id,payload,updated_at) VALUES(1,?,?)
+    ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`)
+    .bind(stale,new Date().toISOString()).run();
+  const live=await s();
+  assert.equal(live.capabilities.medicalBay,true);
+  assert.equal(live.stateCacheVersion,'medical-bay-20261215-v2');
+  const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'medical-bay-20261215-v2');
+});
+
+test('Medical Bay backend announces its build through health diagnostics',async()=>{
+  const r=await call('/api/health');
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.medicalBay,true);
+  assert.equal(r.body.workerBuild,'medical-bay-20261215-v2');
+});
+
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
   // The first dashboard read builds the expensive ledger summary once.
   await DB.prepare('UPDATE mo_state_snapshot SET payload=NULL,updated_at=NULL WHERE id=1').run();
@@ -1623,6 +1644,9 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   assert.match(app,/action:'medical_use'/);
   assert.match(app,/medicalRows=all\.filter/);
   assert.match(app,/medicalBaySupported/);
+  assert.match(app,/function medicalBayConfirmed/);
+  assert.match(app,/function medicalCheckWorker/);
+  assert.match(app,/The Worker connection is live, but its Medical Bay version has not been confirmed/);
   assert.match(app,/if\(S\.view==='medical'\)\{syncMedicalLive\(\);return;\}/);
   assert.match(css,/medical-stock-grid/);
   for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
