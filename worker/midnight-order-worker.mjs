@@ -185,7 +185,9 @@ const MO2_MEDICAL_CATALOG = Object.freeze({
   'med:bandages':'Bandages',
   'med:oxy':'Oxy',
   'med:morphine':'Morphine',
-  'med:xanax':'Xanax'
+  'med:xanax':'Xanax',
+  'med:ephedriane':'Ephedriane',
+  'med:promethazine':'Promethazine'
 });
 const MO2_MEDICAL_SKUS = new Set(Object.keys(MO2_MEDICAL_CATALOG));
 const MO2_GREENHOUSE_JOINTS = Object.freeze({
@@ -271,6 +273,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
   'med:bandages':'Bandages','med:oxy':'Oxy','med:morphine':'Morphine','med:xanax':'Xanax',
+  'med:ephedriane':'Ephedriane','med:promethazine':'Promethazine',
   'joint:og_kush':'OG Kush Joints','joint:gelato':'Gelato Joints','joint:shake':'Shake Joints',
   'joint:ak47':'AK47 Joint','joint:purple_haze':'Purple Haze Joint',
   'ing:rolling_paper':'Rolling Paper',
@@ -1392,7 +1395,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='logistics-20261215-v1';
+const MO_STATE_CACHE_SCHEMA_VERSION='medical-six-items-20261215-v2';
 async function mo2State(env,origin){
   let cached=null;
   try{
