@@ -1682,7 +1682,7 @@ export default {
       if(path==="/api/v2/logistics-save"||path==="/api/v2/logistics-delete"){
         const body=await parseBody(request,18000);
         return path==="/api/v2/logistics-save"
-          ?moLogisticsSave(env,body,origin):moLogisticsDelete(env,body,origin);
+          ?await moLogisticsSave(env,body,origin):await moLogisticsDelete(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
