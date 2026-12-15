@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-bay-fix-v3-20261215/);
+  assert.match(html,/app\.js\?v=medical-ledger-v2-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-bay-v1-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-ledger-v2-20261215/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
@@ -1654,4 +1654,79 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
     assert.match(config,new RegExp(sku));
   assert.equal((config.match(/cost:0/g)||[]).length>=4,true);
+});
+
+test("Medical Bay paid receipts update stock, joint bank and payment ledger together",async()=>{
+  const before=await s(),id='MO-20261215-MEDPAA';
+  const r=await call('/api/v2/supplies',{
+    id,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:oxy','Oxy',3,18.25)],
+    customItems:[],deliveryFee:false,vendor:'RP clinic shop',
+    paymentStatus:'paid',notes:'Medical Bay price known for this receipt'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.stockUpdated,true);
+  assert.equal(r.body.bankDeltaCents,-5475);
+  const after=await s();
+  assert.equal(after.stock['med:oxy'],(before.stock['med:oxy']||0)+3);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents-5475);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  const evt=after.events.find(e=>e.id===id);
+  assert.equal(evt.amountCents,5475);
+  assert.equal(evt.bankDeltaCents,-5475);
+  assert.equal(evt.details.department,'medical');
+  assert.equal(evt.details.items[0].unitCents,1825);
+  const receipt=after.paymentLedger.find(x=>x.id===id);
+  assert.ok(receipt,'Priced Medical Bay purchase appears in the shared Payments ledger');
+  assert.equal(receipt.person,'Tink RP');
+  assert.equal(receipt.paymentStatus,'paid');
+  assert.equal(receipt.amountCents,5475);
+  assert.match(posted.at(-1).embeds[0].title,/MEDICAL BAY/);
+});
+test("Medical Bay pending receipts show money owed and can be paid exactly once",async()=>{
+  const before=await s(),id='MO-20261215-MEDPAB';
+  let r=await call('/api/v2/supplies',{
+    id,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:xanax','Xanax',2,7.50)],
+    customItems:[],deliveryFee:false,paymentStatus:'pending',notes:'Awaiting reimbursement'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  let state=await s();
+  assert.equal(state.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(state.bank.owedCents,before.bank.owedCents+1500);
+  assert.equal(state.paymentLedger.find(x=>x.id===id)?.paymentStatus,'pending');
+  r=await call('/api/v2/payment',{
+    id:'PC-20261215-MEDPAC',actor:'Bank RP',reportId:id,paymentStatus:'paid',notes:'Tink reimbursed'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,-1500);
+  state=await s();
+  assert.equal(state.bank.balanceCents,before.bank.balanceCents-1500);
+  assert.equal(state.bank.owedCents,before.bank.owedCents);
+  assert.equal(state.paymentLedger.find(x=>x.id===id)?.paymentStatus,'paid');
+  assert.ok(state.events.some(x=>x.kind==='payment'&&x.relatedId===id));
+  const duplicate=await call('/api/v2/payment',{
+    id:'PC-20261215-MEDPAC',actor:'Bank RP',reportId:id,paymentStatus:'paid',notes:'Tink reimbursed'
+  });
+  assert.equal(duplicate.status,200);
+  assert.equal(duplicate.body.alreadyProcessed,true);
+  assert.equal((await s()).bank.balanceCents,before.bank.balanceCents-1500);
+});
+test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one ledger",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.match(app,/data-med-price/);
+  assert.match(app,/data-med-line-total/);
+  assert.match(app,/function medicalPurchaseDraft/);
+  assert.match(app,/function medicalBuyPreview/);
+  assert.match(app,/function isMedicalLedgerEvent/);
+  assert.match(app,/medicalRecentMarkup\(10\)/);
+  assert.match(app,/S\.filter==='medical'\?isMedicalLedgerEvent\(e\)/);
+  assert.match(app,/medical-bank-linked/);
+  assert.match(app,/TINK’S MEDICAL BAY • LIVE CHEST STOCK/);
+  assert.match(app,/ENTER THE MEDICAL BAY/);
+  assert.match(css,/medical-buy-price/);
+  assert.match(css,/medical-line-total/);
+  assert.match(html,/app\.js\?v=medical-ledger-v2-20261215/);
 });
