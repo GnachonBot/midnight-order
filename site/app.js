@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -97,6 +97,7 @@ function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink
   if(isGreenhouseLedgerEvent(e)){
     if(e.kind==='supplies')return "Ice & Frost's Greenhouse • supply purchase";
     if(e.kind==='payment')return "Greenhouse • payment confirmation";
+    if(e.action==='greenhouse_grow')return 'Greenhouse • completed grow';
     if(e.action==='greenhouse_roll')return 'Greenhouse • joints rolled';
     if(e.action==='greenhouse_in')return 'Greenhouse • joints added';
     if(e.action==='greenhouse_out')return 'Greenhouse • joints removed';
@@ -105,7 +106,7 @@ function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink
     return 'Greenhouse • stock correction';
   }if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
-function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
@@ -1072,7 +1073,7 @@ function isGreenhouseLedgerEvent(e){
   const d=e.details||{},sku=String(d.sku||e.sku||'');
   if(e.kind==='supplies')return d.department==='greenhouse'||
     (d.items||[]).some(i=>['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(i.sku));
-  if(e.kind==='stock')return sku.startsWith('joint:')||
+  if(e.kind==='stock')return e.action==='greenhouse_grow'||sku.startsWith('joint:')||
     ['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(sku);
   if(e.kind==='production')return e.product==='weed';
   if(e.kind==='payment'){
@@ -1089,6 +1090,10 @@ function greenhouseRecentMarkup(limit=8){
     const items=e.kind==='supplies'
       ?(d.items||[]).map(i=>i.name+' +'+fmt(i.quantity)).join(' • ')
       :e.kind==='payment'?'Related report '+(e.relatedId||'')
+      :e.action==='greenhouse_grow'
+        ?'Made: '+(d.joints||[]).map(row=>(skuMap.get(row.sku)?.name||row.name||row.sku)+' +'+fmt(row.quantity)).join(', ')+
+          ' • Used: Water '+fmt(d.waterUsed)+', Plant Nutrition '+fmt(d.plantNutritionUsed)+
+          ', Rolling Paper '+fmt(d.rollingPaperUsed)
       :e.action==='greenhouse_roll'
         ?(skuMap.get(d.sku)?.name||d.sku)+' +'+fmt(d.quantity)+' / Rolling Paper −'+fmt(d.paperUsed)
         :e.kind==='stock'
@@ -1126,7 +1131,7 @@ function greenhousePage(){
     <strong class="greenhouse-line-total" data-gh-line="${esc(i.sku)}">$0.00</strong>
   </div>`).join('');
   APP.innerHTML=page("Ice & Frost's Greenhouse",
-    'Track five joint varieties, buy growing supplies and log rolling paper used.',
+    'Record a completed multi-variety grow, its actual ingredient use, and all finished stock.',
     'GREENHOUSE / ICE & FROST • BOTANISTS')+offline()+`
 <div class="greenhouse">
   <section class="greenhouse-hero">
@@ -1146,7 +1151,7 @@ function greenhousePage(){
     <div class="medical-section-heading"><h3>Full finished-joint stock</h3>
       <button class="button button-quiet" type="button" data-go="stock">View exact stock counts ↗</button></div>
     <div class="greenhouse-joints">${jointCards}</div>
-    <p class="greenhouse-note">Each variety has its own shared quantity. Rolling a joint adds one to the chosen variety and removes exactly one Rolling Paper. Other material quantities are not guessed or changed automatically.</p>
+    <p class="greenhouse-note">Each variety has its own shared quantity. Completed grows add each recorded variety and subtract the Water, Plant Nutrition and Rolling Paper actually reported by the grower. There is no assumed yield or ingredient quantity.</p>
   </section>
   <div class="greenhouse-workspace">
     <section class="card card-pad">
@@ -1168,19 +1173,7 @@ function greenhousePage(){
       <p class="greenhouse-note" id="greenhouse-buy-preview">Select quantities to see the total and bank effect.</p>
       <div class="submit-area"><button class="button" type="button" id="greenhouse-buy-submit" disabled>＋ Record greenhouse purchase</button>${identity()}</div>
     </section>
-    <section class="card card-pad">
-      <div class="medical-panel-heading"><span class="medical-panel-icon">❧</span>
-        <div><h3>Roll joints</h3><p>One Rolling Paper is used for every joint made.</p></div></div>
-      <div class="form-grid">
-        <div class="form-group"><label class="form-label" for="gh-roll-joint">Joint variety</label>
-          <select class="form-select" id="gh-roll-joint">${joints.map(i=>`<option value="${esc(i.sku)}">${esc(i.name)}</option>`).join('')}</select></div>
-        ${field('gh-roll-qty','Joints rolled','1','number','min="1" max="1000000" step="1"')}
-      </div>
-      <div class="greenhouse-preview" id="greenhouse-roll-preview">Checking available Rolling Paper…</div>
-      ${field('gh-roll-notes','Rolling notes (optional)','','text','maxlength="400"')}
-      <div class="submit-area"><button class="button" type="button" id="greenhouse-roll-submit" disabled>❧ Record joints made</button>${identity()}</div>
-      <p class="greenhouse-note">Recorded in one operation: <strong>+1 selected joint</strong> and <strong>−1 Rolling Paper</strong> per joint. No cash movement. Water and Plant Nutrition are consumed by the existing Weed production page, not by this rolling action.</p>
-    </section>
+    ${greenhouseGrowFormMarkup()}
   </div>
   <div class="greenhouse-workspace">
     <section class="card card-pad">
@@ -1202,9 +1195,9 @@ function greenhousePage(){
       <div class="medical-panel-heading"><span class="medical-panel-icon">❧</span>
         <div><h3>Shared growing ingredients</h3><p>Rolling Paper, Water and Plant Nutrition are connected to the existing inventory.</p></div></div>
       <div class="greenhouse-supplies">${ingredientCards}</div>
-      <p class="greenhouse-note">Rolling Paper <strong>$5</strong> • Water <strong>$10</strong> • Plant Nutrition <strong>$25</strong>. Water and Plant Nutrition use the same stock SKUs as Weed production, so buying them here updates the Weed page too.</p>
+      <p class="greenhouse-note">Rolling Paper <strong>$5</strong> • Water <strong>$10</strong> • Plant Nutrition <strong>$25</strong>. These are the same Water and Plant Nutrition SKUs as older Weed records, so historic purchases and consumption remain in the stock ledger.</p>
+      <p class="greenhouse-note">Legacy, unsorted Weed stock from the old form: <strong data-gh-stock="product:weed">${fmt(stockQty('product:weed'))}</strong>. This count is kept separately rather than assigned to a joint variety without a physical count.</p>
       <div class="medical-controls">
-        <button type="button" class="button button-quiet" data-go="weed">Open Weed production ↗</button>
         <button type="button" class="button button-quiet" data-go="stock">Correct exact inventory ↗</button>
         <button type="button" class="button button-quiet" data-go="bank">Joint bank ↗</button>
         <button type="button" class="button button-quiet" data-go="payment">Payments ↗</button>
@@ -1220,13 +1213,13 @@ function greenhousePage(){
   APP.querySelectorAll('[data-gh-buy],[data-gh-price]').forEach(el=>el.addEventListener('input',greenhouseBuyPreview));
   APP.querySelectorAll('[name="gh-pay-status"]').forEach(el=>el.addEventListener('change',greenhouseBuyPreview));
   $('greenhouse-buy-submit').addEventListener('click',submitGreenhouseBuy);
-  $('gh-roll-joint').addEventListener('change',greenhouseRollPreview);
-  $('gh-roll-qty').addEventListener('input',greenhouseRollPreview);
-  $('greenhouse-roll-submit').addEventListener('click',submitGreenhouseRoll);
+  APP.querySelectorAll('[data-gh-grow-joint]').forEach(el=>el.addEventListener('input',greenhouseGrowPreview));
+  ['gh-grow-water','gh-grow-nutrition','gh-grow-paper'].forEach(id=>$(id).addEventListener('input',greenhouseGrowPreview));
+  $('greenhouse-grow-submit').addEventListener('click',submitGreenhouseGrow);
   ['gh-move-sku','gh-move-mode','gh-move-qty','gh-move-reason'].forEach(id=>
     $(id).addEventListener(id==='gh-move-sku'||id==='gh-move-mode'?'change':'input',greenhouseMovePreview));
   $('greenhouse-move-submit').addEventListener('click',submitGreenhouseMove);
-  greenhouseBuyPreview();greenhouseRollPreview();greenhouseMovePreview();
+  greenhouseBuyPreview();greenhouseGrowPreview();greenhouseMovePreview();
 }
 
 function greenhouseBuyDraft(){
@@ -1356,7 +1349,7 @@ function syncGreenhouseLive(){
   if($('greenhouse-bank-balance'))$('greenhouse-bank-balance').textContent=cash(S.remote.bank?.balanceCents||0);
   if($('greenhouse-bank-owed'))$('greenhouse-bank-owed').textContent=cash(S.remote.bank?.owedCents||0);
   if($('greenhouse-recent'))$('greenhouse-recent').innerHTML=greenhouseRecentMarkup(10);
-  greenhouseBuyPreview();greenhouseRollPreview();greenhouseMovePreview();
+  greenhouseBuyPreview();greenhouseGrowPreview();greenhouseMovePreview();
 }
 
 function supplies(){APP.innerHTML=page('Buy ingredients','Create a receipt for supplies bought, so money can be claimed from the joint bank.','STOCK & ACCOUNTS / PURCHASES')+offline()+`<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Supplies purchased</h2><p class="panel-desc">Choose items, add quantity and the price paid. Each receipt adds purchased items to shared stock.</p><div class="ingredients-wrap"><table class="ingredient-table"><thead><tr><th>ITEM</th><th>QUANTITY</th><th>UNIT PRICE</th><th>AMOUNT</th></tr></thead><tbody id="purchase-rows"></tbody></table></div><button type="button" class="button button-quiet" id="purchase-add" style="margin-top:15px">＋ Add stock item</button>
