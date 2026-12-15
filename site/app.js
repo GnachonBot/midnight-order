@@ -1184,7 +1184,7 @@ function greenhousePage(){
     <div class="greenhouse-joints">${jointCards}</div>
     <p class="greenhouse-note">Each variety has its own shared quantity. Completed grows add each recorded variety and subtract the Water, Plant Nutrition and Rolling Paper actually reported by the grower. There is no assumed yield or ingredient quantity.</p>
   </section>
-  <div class="greenhouse-workspace">
+  <div class="greenhouse-workspace greenhouse-grow-workspace">
     <section class="card card-pad">
       <div class="medical-panel-heading"><span class="medical-panel-icon">＋</span>
         <div><h3>Buy greenhouse supplies</h3><p>Purchased stock appears in the same family inventory and payment ledger.</p></div></div>
