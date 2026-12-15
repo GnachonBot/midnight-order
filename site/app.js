@@ -800,7 +800,9 @@ function medicalPage(){
     <div><strong>${esc(i.name)}</strong><small>In stock: <span data-med-stock-inline="${esc(i.sku)}">${fmt(stockQty(i.sku))}</span></small></div>
     <input class="form-input medical-buy-qty" type="number" min="0" max="1000000" step="1"
       inputmode="numeric" value="0" data-med-buy="${esc(i.sku)}" aria-label="Quantity of ${esc(i.name)} to buy">
-    <div class="medical-unit-price">${cash(cents(i.cost))}<small>${i.cost===0?'PRICE TBD':'per unit'}</small></div>
+    <input class="form-input medical-buy-price" type="number" min="0" max="1000000" step="0.01" inputmode="decimal"
+      value="${i.cost}" data-med-price="${esc(i.sku)}" aria-label="Price paid per unit of ${esc(i.name)}">
+    <strong class="medical-line-total" data-med-line-total="${esc(i.sku)}">$0.00</strong>
   </div>`).join('');
   const supportedMessage='<div class="medical-note"><span id="medical-worker-status">'+
     (!ready?'The website is not currently connected to Cloudflare. Check the Worker URL, D1 binding, webhook and origin settings.'
@@ -822,13 +824,13 @@ function medicalPage(){
     <div class="medical-section-heading"><h3>Full medical stock</h3>
       <button type="button" class="button button-quiet" data-go="stock">View / correct exact counts ↗</button></div>
     <div class="medical-stock-grid">${cards}</div>
-    <p class="medical-note">All prices are currently set to $0.00 pending confirmation. They are placeholders, not confirmed free supplies. Updating prices later affects new receipts only; old $0 receipts will not change.</p>
+    <p class="medical-note">The default prices are $0.00 because the real costs are not yet known. Enter the actual unit price on any purchase receipt. Paid receipts deduct from the joint bank; pending receipts appear in Payments. Old receipts keep their original values.</p>
   </section>
   <div class="medical-bay-workspace">
     <section class="card card-pad">
       <div class="medical-panel-heading"><span class="medical-panel-icon">＋</span><div>
         <h3>Buy medical supplies</h3><p>Record a buy-in; purchased items are added to shared stock.</p></div></div>
-      <div class="medical-buy-row"><strong>SUPPLY</strong><strong>BUY QTY</strong><strong class="medical-unit-price">UNIT PRICE</strong></div>
+      <div class="medical-buy-row medical-buy-heading"><strong>SUPPLY</strong><strong>BUY QTY</strong><strong>PRICE / UNIT</strong><strong>LINE TOTAL</strong></div>
       ${rows}
       <div class="medical-buy-amount"><span>RECEIPT TOTAL</span><strong id="medical-buy-total">$0.00</strong></div>
       <div class="form-grid">
@@ -836,11 +838,17 @@ function medicalPage(){
         ${field('medical-vendor','Bought from (optional)','','text','maxlength="80"')}
       </div>
       <div class="medical-payment">
-        <label><input type="radio" name="medical-pay-status" value="pending" checked> Price/payment pending (default)</label>
-        <label><input type="radio" name="medical-pay-status" value="paid"> Already paid from joint bank</label>
+        <label><input type="radio" name="medical-pay-status" value="pending" checked> PENDING • Still waiting to confirm payment</label>
+        <label><input type="radio" name="medical-pay-status" value="unpaid"> NOT PAID • Money still owed</label>
+        <label><input type="radio" name="medical-pay-status" value="paid"> PAID • Money already sent from the joint bank</label>
       </div>
       ${field('medical-buy-notes','Purchase notes (optional)','','text','maxlength="400"')}
-      <p class="medical-note" id="medical-buy-preview">Select the quantities you purchased. All four prices are currently $0.00 placeholders.</p>
+      <p class="medical-note" id="medical-buy-preview">Enter quantities and prices paid. A $0.00 receipt records stock and the log, but cannot move bank funds or create a payment debt.</p>
+      <div class="medical-controls">
+        <button type="button" class="button button-quiet" data-go="bank">View joint bank ↗</button>
+        <button type="button" class="button button-quiet" data-go="payment">View unpaid receipts ↗</button>
+        <button type="button" class="button button-quiet" data-go="activity">Full report log ↗</button>
+      </div>
       <div class="submit-area"><button type="button" class="button" id="medical-buy-submit" disabled>✚ Record medical purchase</button>${identity()}</div>
     </section>
     <section class="card card-pad">
@@ -860,11 +868,14 @@ function medicalPage(){
     </section>
   </div>
   <section class="card card-pad">
-    <div class="medical-section-heading"><h3>Latest medical movements</h3><small>Recorded in the shared activity ledger</small></div>
+    <div class="medical-section-heading"><h3>Latest medical movements</h3><div class="medical-controls">
+      <button type="button" class="button button-quiet" data-go="activity" data-medical-history="true">See medical reports ↗</button>
+      <button type="button" class="button button-quiet" data-go="bank">Joint bank ↗</button>
+    </div></div>
     <div class="medical-recent" id="medical-recent">${medicalRecentMarkup()}</div>
   </section>
 </div>`;
-  APP.querySelectorAll('[data-med-buy]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
+  APP.querySelectorAll('[data-med-buy],[data-med-price]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
   $('medical-buy-submit').addEventListener('click',submitMedicalPurchase);
   $('medical-check-worker')?.addEventListener('click',()=>void medicalCheckWorker());
   ['medical-use-sku','medical-use-qty','medical-use-reason'].forEach(id=>
