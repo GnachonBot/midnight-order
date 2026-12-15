@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=dossier-particles-v5-20261214/);
+  assert.match(html,/app\.js\?v=medical-bay-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1492,4 +1492,132 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   assert.match(workerCode,/MO_DOSSIER_TABLE/);
   assert.match(workerCode,/moDossierLoadRows/);
   assert.match(workerCode,/"\/api\/v2\/dossiers":"GET"/);
+});
+
+
+test("Tink's Medical Bay records four $0-priced stock purchases without changing cash",async()=>{
+  const before=await s();
+  const receipt='MO-20261215-MEDAAA';
+  const supplies=[
+    ingred('med:bandages','Bandages',12,0),
+    ingred('med:oxy','Oxy',7,0),
+    ingred('med:morphine','Morphine',4,0),
+    ingred('med:xanax','Xanax',9,0)
+  ];
+  const payload={id:receipt,actor:'Tink RP',department:'medical',
+    payee:'Tink RP',vendor:'RP Medical Bay Supplier',paymentStatus:'pending',
+    deliveryFee:false,customItems:[],items:supplies,notes:'First Medical Bay intake'};
+  let r=await call('/api/v2/supplies',payload);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.discordPosted,true);
+  assert.equal(r.body.stockUpdated,true);
+  assert.equal(r.body.bankDeltaCents,0);
+  let after=await s();
+  for(const x of supplies)assert.equal(after.stock[x.sku],(before.stock[x.sku]||0)+x.quantity);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  const e=after.events.find(x=>x.id===receipt);
+  assert.equal(e.amountCents,0);
+  assert.equal(e.details.department,'medical');
+  assert.equal(e.details.items.length,4);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mo_stock_moves WHERE event_id=?').get(receipt).n,4);
+  assert.match(posted.at(-1).embeds[0].title,/MEDICAL BAY/);
+  assert.match(posted.at(-1).embeds[0].description,/placeholders/i);
+  const oldPosts=posted.length;
+  r=await call('/api/v2/supplies',payload);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.alreadyProcessed,true);
+  assert.equal(posted.length,oldPosts);
+  after=await s();
+  assert.equal(after.stock['med:bandages'],(before.stock['med:bandages']||0)+12);
+  assert.equal(after.capabilities.medicalBay,true);
+});
+
+test("Medical Bay usage removes shared stock and never changes bank cash",async()=>{
+  const before=await s(),reportId='MO-20261215-MEDAAB';
+  const r=await call('/api/v2/stock',{id:reportId,actor:'Tink RP',
+    action:'medical_use',sku:'med:bandages',delta:-3,
+    reason:'RP family first aid supplies used',notes:'Inventory record only'});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  const after=await s();
+  assert.equal(after.stock['med:bandages'],before.stock['med:bandages']-3);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  const e=after.events.find(x=>x.id===reportId);
+  assert.equal(e.action,'medical_use');
+  assert.equal(e.details.reason,'RP family first aid supplies used');
+  assert.match(posted.at(-1).embeds[0].title,/MEDICAL BAY.*STOCK USED/);
+});
+
+test("Medical Bay rejects unlisted supplies, fractions, and using stock not held",async()=>{
+  const original=await s();
+  const invalidBuy=[
+    {items:[ingred('med:bandages','Bandages',0.5,0)]},
+    {items:[ingred('med:other','Other item',1,0)]},
+    {items:[ingred('ing:water','Water',1,0)]},
+    {items:[ingred('med:bandages','Bandages',1,0)],customItems:[{name:'Other',quantity:1,unitCost:0}]},
+    {items:[ingred('med:bandages','Bandages',1,0)],deliveryFee:true}
+  ];
+  for(let i=0;i<invalidBuy.length;i++){
+    const id='MO-20261215-MEDAB'+String.fromCharCode(65+i);
+    const r=await call('/api/v2/supplies',{
+      id,actor:'Tink RP',department:'medical',items:[],paymentStatus:'pending',...invalidBuy[i]
+    });
+    assert.equal(r.status,422,JSON.stringify(r.body));
+  }
+  const invalidUse=[
+    {sku:'med:bandages',delta:0.5,action:'medical_use',status:422},
+    {sku:'med:bandages',delta:1,action:'medical_use',status:422},
+    {sku:'ing:water',delta:-1,action:'medical_use',status:422},
+    {sku:'med:bandages',delta:-10000,action:'medical_use',status:409},
+    {sku:'med:bandages',delta:0.5,status:422}
+  ];
+  for(let i=0;i<invalidUse.length;i++){
+    const x=invalidUse[i],id='MO-20261215-MEDAC'+String.fromCharCode(65+i);
+    const r=await call('/api/v2/stock',{
+      id,actor:'Tink RP',sku:x.sku,delta:x.delta,action:x.action,
+      reason:'Invalid Medical Bay stock check',notes:''
+    });
+    assert.equal(r.status,x.status,JSON.stringify({index:i,body:r.body}));
+  }
+  const after=await s();
+  assert.equal(after.stock['med:bandages'],original.stock['med:bandages']);
+  assert.equal(after.bank.balanceCents,original.bank.balanceCents);
+});
+
+test("Medical Bay exact stock counting supports whole items only",async()=>{
+  const before=await s();
+  const sku='med:morphine',previous=before.stock[sku]||0;
+  let r=await call('/api/v2/stock-set',{id:'MO-20261215-MEDADA',actor:'Tink RP',
+    sku,expectedQuantity:previous,exactQuantity:11,reason:'Medical cabinet count',notes:''});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  let after=await s();
+  assert.equal(after.stock[sku],11);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  r=await call('/api/v2/stock-set',{id:'MO-20261215-MEDADB',actor:'Tink RP',
+    sku,expectedQuantity:11,exactQuantity:11.5,reason:'Fractional count',notes:''});
+  assert.equal(r.status,422,JSON.stringify(r.body));
+  assert.equal((await s()).stock[sku],11);
+});
+
+test("Medical Bay frontend integrates with stock, navigation and price configuration",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
+  assert.match(html,/data-view="medical"/);
+  assert.match(html,/medical-bay\.css\?v=medical-bay-v1-20261215/);
+  assert.match(app,/function medicalPage/);
+  assert.match(app,/function medicalPurchaseDraft/);
+  assert.match(app,/function submitMedicalPurchase/);
+  assert.match(app,/function submitMedicalUse/);
+  assert.match(app,/department:'medical'/);
+  assert.match(app,/action:'medical_use'/);
+  assert.match(app,/medicalRows=all\.filter/);
+  assert.match(app,/medicalBaySupported/);
+  assert.match(app,/if\(S\.view==='medical'\)\{syncMedicalLive\(\);return;\}/);
+  assert.match(css,/medical-stock-grid/);
+  for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
+    assert.match(config,new RegExp(sku));
+  assert.equal((config.match(/cost:0/g)||[]).length>=4,true);
 });
