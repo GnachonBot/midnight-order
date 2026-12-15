@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'medical-six-items-20261215-v2');
+  assert.equal(live.stateCacheVersion,'david-city-intel-20261215-v1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'medical-six-items-20261215-v2');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'david-city-intel-20261215-v1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'medical-six-items-20261215-v2');
+  assert.equal(r.body.workerBuild,'david-city-intel-20261215-v1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(index,/app\.js\?v=david-intel-v1-20261215/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2220,7 +2220,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2344,7 +2344,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
 });
 
 test("Four uploaded full-resolution personnel portraits preserve the exact original image sizes",()=>{
@@ -2378,7 +2378,167 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
+});
+
+test("David's City Intelligence creates shared D1 tables without a database reset",async()=>{
+  db.exec("DROP TABLE IF EXISTS mo_david_pins; DROP TABLE IF EXISTS mo_david_people;");
+  const before=await s(),discordCount=posted.length;
+  const r=await call('/api/v2/david-intel');
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.deepEqual(r.body.pins,[]);
+  assert.deepEqual(r.body.people,[]);
+  assert.equal(r.body.feature,'david-city-intelligence');
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE name='mo_david_pins'").get());
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE name='mo_david_people'").get());
+  assert.equal(posted.length,discordCount,'Scout map views must not send purchase receipts');
+  assert.deepEqual((await s()).bank,before.bank);
+});
+test("Any crew RP character can add searchable map pins and edit with safe revisions",async()=>{
+  const before=await s(),n=posted.length;
+  const examples=[
+    {id:'MO-20261215-DAVAAA',title:'East LS hand-off',category:'handoff',
+      x:4213.45,y:5732.16,district:'East Los Santos',faction:'Example gang',
+      details:'Roleplay-only hand-off observation. Reported by Ana.',
+      tags:['gang','handoff','evening'],confidence:'reported',actor:'Ana RP',revision:0},
+    {id:'MO-20261215-DAVAAB',title:'Rival territory',category:'turf',
+      x:2700,y:4020,district:'Blaine County',faction:'RP rival crew',
+      details:'Roleplay territory boundaries, unverified.',tags:['territory'],confidence:'confirmed',
+      actor:'David RP',revision:0},
+    {id:'MO-20261215-DAVAAC',title:'Downtown selling zone',category:'selling',
+      x:5300,y:6700,district:'Downtown LS',faction:'',
+      details:'Fictional RP selling zone.',tags:['selling'],confidence:'reported',
+      actor:'Megan RP',revision:0}
+  ];
+  for(const pin of examples){
+    const r=await call('/api/v2/david-save',{...pin,kind:'pin'});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    assert.equal(r.body.saved,true);
+    assert.equal(r.body.record.revision,1);
+    assert.equal(r.body.record.createdBy,pin.actor);
+    assert.equal(r.body.record.x,pin.x);
+    assert.equal(r.body.noBankChange,true);
+  }
+  let state=(await call('/api/v2/david-intel')).body;
+  assert.equal(state.pins.length,3);
+  assert.deepEqual(state.pins.find(p=>p.category==='handoff').tags,['gang','handoff','evening']);
+  const updated=await call('/api/v2/david-save',{
+    ...examples[0],kind:'pin',actor:'Rick RP',revision:1,
+    title:'East LS hand-off (rechecked)',confidence:'confirmed'
+  });
+  assert.equal(updated.status,200,JSON.stringify(updated.body));
+  assert.equal(updated.body.record.revision,2);
+  assert.equal(updated.body.record.updatedBy,'Rick RP');
+  const stale=await call('/api/v2/david-save',{
+    ...examples[0],kind:'pin',actor:'Ana RP',revision:1,title:'Old edit'
+  });
+  assert.equal(stale.status,409,JSON.stringify(stale.body));
+  state=(await call('/api/v2/david-intel')).body;
+  assert.equal(state.pins.find(p=>p.id===examples[0].id).title,'East LS hand-off (rechecked)');
+  assert.deepEqual((await s()).bank,before.bank);
+  assert.deepEqual((await s()).stock,before.stock);
+  assert.equal(posted.length,n);
+});
+test("David's people dossiers link to map intel and retain other characters' edits",async()=>{
+  const before=await s();
+  const id='MO-20261215-DAVBAA';
+  const r=await call('/api/v2/david-save',{
+    id,kind:'person',actor:'Frost RP',revision:0,
+    title:'RP Contact',alias:'The Driver',faction:'Example faction',
+    description:'Fictional character encountered around the city.',
+    details:'Last RP conversation notes.',lastSeen:'East Los Santos',
+    linkedPins:['MO-20261215-DAVAAA','MO-20261215-DAVAAC'],
+    confidence:'reported'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.record.title,'RP Contact');
+  assert.equal(r.body.record.alias,'The Driver');
+  assert.equal(r.body.record.createdBy,'Frost RP');
+  assert.deepEqual(r.body.record.linkedPins,['MO-20261215-DAVAAA','MO-20261215-DAVAAC']);
+  const changed=await call('/api/v2/david-save',{
+    id,kind:'person',actor:'Ice RP',revision:1,
+    title:'RP Contact',alias:'The Driver',faction:'Example faction',
+    description:'Updated fictional contact file.',details:'New RP encounter',
+    lastSeen:'Vespucci Beach',linkedPins:['MO-20261215-DAVAAA'],
+    confidence:'confirmed'
+  });
+  assert.equal(changed.status,200,JSON.stringify(changed.body));
+  assert.equal(changed.body.record.updatedBy,'Ice RP');
+  assert.equal(changed.body.record.revision,2);
+  assert.equal(changed.body.record.confidence,'confirmed');
+  const list=(await call('/api/v2/david-intel')).body;
+  const record=list.people.find(p=>p.id===id);
+  assert.deepEqual(record.linkedPins,['MO-20261215-DAVAAA']);
+  assert.equal(record.lastSeen,'Vespucci Beach');
+  assert.deepEqual((await s()).bank,before.bank);
+  assert.deepEqual((await s()).stock,before.stock);
+});
+test("David's intelligence refuses invalid map positions, duplicate tags and unrecognised references",async()=>{
+  const base={id:'MO-20261215-DAVCAA',actor:'David RP',kind:'pin',revision:0,
+    title:'Example RP location',category:'turf',x:4096,y:4096,district:'Los Santos',
+    faction:'',details:'',tags:[],confidence:'reported'};
+  for(const changed of [
+    {x:-1},{y:8193},{x:'42'},{category:'real_world'},
+    {confidence:'bogus'},{title:''},{tags:['one','ONE']},
+    {tags:'string instead of array'},{revision:-1},
+    {title:'X'.repeat(101)}
+  ]){
+    const r=await call('/api/v2/david-save',{...base,...changed});
+    assert.equal(r.status,422,JSON.stringify({changed,body:r.body}));
+  }
+  const person={id:'MO-20261215-DAVCAB',actor:'Ana RP',kind:'person',revision:0,
+    title:'Fictional person',alias:'',faction:'',description:'',details:'',lastSeen:'',
+    confidence:'reported',linkedPins:['not-a-valid-id']};
+  assert.equal((await call('/api/v2/david-save',person)).status,422);
+  const board=(await call('/api/v2/david-intel')).body;
+  assert.ok(!board.pins.some(p=>p.id===base.id));
+  assert.ok(!board.people.some(p=>p.id===person.id));
+});
+test("Deleting a map marker or person file checks latest revision and preserves joint bank",async()=>{
+  const before=await s();
+  const conflict=await call('/api/v2/david-delete',{
+    id:'MO-20261215-DAVAAA',kind:'pin',revision:1,actor:'David RP'
+  });
+  assert.equal(conflict.status,409,JSON.stringify(conflict.body));
+  const good=await call('/api/v2/david-delete',{
+    id:'MO-20261215-DAVAAA',kind:'pin',revision:2,actor:'David RP'
+  });
+  assert.equal(good.status,200,JSON.stringify(good.body));
+  const people=await call('/api/v2/david-delete',{
+    id:'MO-20261215-DAVBAA',kind:'person',revision:2,actor:'Megan RP'
+  });
+  assert.equal(people.status,200,JSON.stringify(people.body));
+  const board=(await call('/api/v2/david-intel')).body;
+  assert.equal(board.pins.some(p=>p.id==='MO-20261215-DAVAAA'),false);
+  assert.equal(board.people.some(p=>p.id==='MO-20261215-DAVBAA'),false);
+  assert.deepEqual((await s()).bank,before.bank);
+  assert.deepEqual((await s()).stock,before.stock);
+});
+test("David's new GTA V command room has a real interactive map, searchable pin types and person files",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const index=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  assert.match(index,/data-view="david"/);
+  assert.match(index,/david-intel\.css\?v=david-intel-v1-20261215/);
+  assert.match(index,/david-intel\.js\?v=david-intel-v1-20261215/);
+  assert.match(index,/leaflet@1\.9\.4\/dist\/leaflet\.js/);
+  assert.match(app,/david:"David's City Intelligence"/);
+  assert.match(app,/MIDNIGHT_DAVID_INTEL\?\.mount/);
+  assert.match(app,/OPEN THE CITY INTELLIGENCE MAP/);
+  assert.match(js,/viruxe\.github\.io\/gtav-map-tiles/);
+  assert.match(js,/new L\.Transformation\(1\/32,0,1\/32,0\)/);
+  assert.match(js,/function diOpenEditor/);
+  assert.match(js,/function diReadForm/);
+  assert.match(js,/function diUpdateMarkers/);
+  assert.match(js,/function diDelete/);
+  assert.match(js,/function diFilteredPins/);
+  assert.match(js,/function diFilteredPeople/);
+  assert.match(js,/MO-|map pixel positions/);
+  assert.match(css,/@keyframes diSweep/);
+  assert.match(css,/@media\(max-width:900px\)/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
+  assert.doesNotThrow(()=>new Function(js));
 });
