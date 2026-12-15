@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-ledger-v3-20261215/);
+  assert.match(html,/app\.js\?v=medical-bandages-v4-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-ledger-v3-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-bandages-v4-20261215/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
@@ -1653,7 +1653,9 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   assert.match(css,/medical-stock-grid/);
   for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
     assert.match(config,new RegExp(sku));
-  assert.equal((config.match(/cost:0/g)||[]).length>=4,true);
+  assert.equal((config.match(/cost:0/g)||[]).length>=3,true);
+  assert.match(config,/sku:"med:bandages",name:"Bandages",cost:10/);
+  assert.match(html,/config\.js\?v=medical-bandages-v4-20261215/);
 });
 
 test("Medical Bay paid receipts update stock, joint bank and payment ledger together",async()=>{
@@ -1731,5 +1733,48 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=medical-ledger-v3-20261215/);
+  assert.match(html,/app\.js\?v=medical-bandages-v4-20261215/);
+});
+
+test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
+  const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+  assert.match(config,/sku:"med:bandages",name:"Bandages",cost:10/);
+  const price=10;
+  const before=await s();
+  const paid='MO-20261215-BNDGAA';
+  let r=await call('/api/v2/supplies',{
+    id:paid,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:bandages','Bandages',3,price)],
+    customItems:[],deliveryFee:false,paymentStatus:'paid',notes:'Purchased bandages'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,-3000);
+  assert.equal(posted.at(-1).embeds[0].color,0xD4AF37,'Paid medical purchases use the same gold colour as normal paid purchases');
+  assert.match(posted.at(-1).embeds[0].title,/MEDICAL BAY/);
+  assert.match(posted.at(-1).embeds[0].fields.find(x=>x.name==='PAYMENT STATUS')?.value,/PAID/);
+  const pending='MO-20261215-BNDGAB';
+  r=await call('/api/v2/supplies',{
+    id:pending,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:bandages','Bandages',2,price)],
+    customItems:[],deliveryFee:false,paymentStatus:'pending',notes:'Pending bandages reimbursement'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,0);
+  assert.equal(posted.at(-1).embeds[0].color,0xE24A4A,'Pending medical receipts use normal unpaid red');
+  const unpaid='MO-20261215-BNDGAC';
+  r=await call('/api/v2/supplies',{
+    id:unpaid,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:bandages','Bandages',1,price)],
+    customItems:[],deliveryFee:false,paymentStatus:'unpaid',notes:'Unpaid bandages'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.bankDeltaCents,0);
+  assert.equal(posted.at(-1).embeds[0].color,0xE24A4A,'Unpaid medical receipts use normal unpaid red');
+  const after=await s();
+  assert.equal(after.stock['med:bandages'],(before.stock['med:bandages']||0)+6);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents-3000);
+  assert.equal(after.bank.owedCents,before.bank.owedCents+3000);
+  const receipt=after.paymentLedger.find(x=>x.id===paid);
+  assert.equal(receipt?.amountCents,3000);
+  assert.equal(receipt?.paymentStatus,'paid');
 });
