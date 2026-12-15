@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-bandages-v4-20261215/);
+  assert.match(html,/app\.js\?v=greenhouse-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'medical-bay-20261215-v2');
+  assert.equal(live.stateCacheVersion,'greenhouse-20261215-v1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'medical-bay-20261215-v2');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'greenhouse-20261215-v1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'medical-bay-20261215-v2');
+  assert.equal(r.body.workerBuild,'greenhouse-20261215-v1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1655,7 +1655,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
     assert.match(config,new RegExp(sku));
   assert.equal((config.match(/cost:0/g)||[]).length>=3,true);
   assert.match(config,/sku:"med:bandages",name:"Bandages",cost:10/);
-  assert.match(html,/config\.js\?v=medical-bandages-v4-20261215/);
+  assert.match(html,/config\.js\?v=greenhouse-v1-20261215/);
 });
 
 test("Medical Bay paid receipts update stock, joint bank and payment ledger together",async()=>{
@@ -1733,7 +1733,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=medical-bandages-v4-20261215/);
+  assert.match(html,/app\.js\?v=greenhouse-v1-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
