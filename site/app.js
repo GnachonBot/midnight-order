@@ -111,6 +111,112 @@ function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink
     return 'Greenhouse • stock correction';
   }if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
+function logisticsPlayGlitchSound(){
+  if(!logisticsSoundEnabled)return;
+  try{
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
+    const Ctx=window.AudioContext||window.webkitAudioContext;
+    if(!Ctx)return;
+    const ctx=logisticsAudioCtx||(logisticsAudioCtx=new Ctx());
+    if(ctx.state==='suspended')void ctx.resume().catch(()=>{});
+    const start=ctx.currentTime+.004;
+    const slices=[
+      {at:0,from:570,to:265,span:.056,type:'square',gain:.019},
+      {at:.060,from:1050,to:690,span:.055,type:'sawtooth',gain:.014},
+      {at:.123,from:330,to:90,span:.082,type:'square',gain:.014}
+    ];
+    slices.forEach(slice=>{
+      const osc=ctx.createOscillator(),gain=ctx.createGain();
+      osc.type=slice.type;
+      osc.frequency.setValueAtTime(slice.from,start+slice.at);
+      osc.frequency.exponentialRampToValueAtTime(slice.to,start+slice.at+slice.span);
+      gain.gain.setValueAtTime(.0001,start+slice.at);
+      gain.gain.linearRampToValueAtTime(slice.gain,start+slice.at+.009);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+slice.at+slice.span);
+      osc.connect(gain);gain.connect(ctx.destination);
+      osc.start(start+slice.at);osc.stop(start+slice.at+slice.span+.009);
+    });
+  }catch{}
+}
+
+function logisticsSoundButtonMarkup(){
+  return `<button type="button" class="button button-quiet logi-sound-button" id="logi-sound-toggle" aria-pressed="${logisticsSoundEnabled}">${logisticsSoundEnabled?'◖)) GLITCH SFX ON':'◖) GLITCH SFX OFF'}</button>`;
+}
+
+function logisticsToggleSound(){
+  logisticsSoundEnabled=!logisticsSoundEnabled;
+  try{localStorage.setItem('midnight-order-logistics-sound',logisticsSoundEnabled?'on':'off');}catch{}
+  const button=$('logi-sound-toggle');
+  if(button){button.textContent=logisticsSoundEnabled?'◖)) GLITCH SFX ON':'◖) GLITCH SFX OFF';button.setAttribute('aria-pressed',String(logisticsSoundEnabled));}
+  if(logisticsSoundEnabled)logisticsPlayGlitchSound();
+}
+
+function logisticsStatusLabel(status){
+  return {planning:'Planning',ready:'Ready',active:'In progress',complete:'Complete',archived:'Archived'}[status]||'Planning';
+}
+
+function logisticsStatusBadge(status){
+  const id=['planning','ready','active','complete','archived'].includes(status)?status:'planning';
+  return `<span class="logi-status logi-status-${id}">${logisticsStatusLabel(id)}</span>`;
+}
+
+function logisticsFindJob(id){return logisticsJobs.find(job=>job.id===id)||null;}
+
+async function logisticsFetchJobs(){
+  if(logisticsPending)return logisticsPending;
+  if(!S.connected){logisticsError='Cloudflare is not connected. Job dossiers cannot be loaded or saved.';if(S.view==='logistics'&&logisticsMode!=='edit')logisticsPage();return;}
+  logisticsError='';
+  logisticsPending=api('logistics').then(result=>{
+    logisticsJobs=Array.isArray(result.jobs)?result.jobs:[];
+    logisticsLoaded=true;
+    logisticsError='';
+  }).catch(error=>{
+    logisticsError='Could not load the shared job dossiers: '+error.message+
+      '. Check that the latest Cloudflare Worker has been deployed.';
+  }).finally(()=>{
+    logisticsPending=null;
+    if(S.view==='logistics'&&logisticsMode!=='edit')logisticsPage();
+  });
+  return logisticsPending;
+}
+
+function logisticsBoardMarkup(){
+  const jobs=logisticsJobs;
+  const open=jobs.filter(job=>!['complete','archived'].includes(job.status)).length;
+  const ready=jobs.filter(job=>job.status==='ready').length;
+  const packed=jobs.reduce((n,job)=>n+(Array.isArray(job.backpacks)?job.backpacks.reduce((sum,p)=>sum+(Number(p.quantity)||0),0):0),0);
+  const summary=`<div class="logi-summary">
+    <div><small>ALL JOB DOSSIERS</small><strong>${jobs.length}</strong></div>
+    <div><small>OPEN OPERATIONS</small><strong>${open}</strong></div>
+    <div><small>READY TO BRIEF</small><strong>${ready}</strong></div>
+    <div><small>BACKPACKS ON MANIFESTS</small><strong>${packed}</strong></div>
+  </div>`;
+  const cards=jobs.map(job=>{
+    const places=Array.isArray(job.places)?job.places:[],tools=Array.isArray(job.tools)?job.tools:[],bags=Array.isArray(job.backpacks)?job.backpacks:[];
+    const bagCount=bags.reduce((n,row)=>n+(Number(row.quantity)||0),0);
+    return `<article class="logi-job-card">
+      <button type="button" class="logi-job-open" data-logi-open="${esc(job.id)}" aria-label="Open job dossier for ${esc(job.title)}">
+        <div class="logi-card-top"><span class="logi-card-id">${esc(job.id)}</span>${logisticsStatusBadge(job.status)}</div>
+        <h4>${esc(job.title)}</h4>
+        <p class="logi-card-desc">${esc(job.objective||'Objective not set yet. Open the dossier to complete the brief.')}</p>
+        <div class="logi-card-meta"><span>⌖ ${places.length} PLACES</span><span>⚒ ${tools.length} TOOLS</span><span>▣ ${bagCount} BACKPACKS</span></div>
+        <div class="logi-card-footer"><span>Updated ${esc(date(job.updatedAt))}</span><strong>OPEN DOSSIER ↗</strong></div>
+      </button>
+    </article>`;
+  }).join('');
+  return summary+`<section class="card card-pad">
+    <div class="logi-toolbar"><div><h3>Mission register</h3><p>Open a job name to see every location, tool and required storage backpack.</p></div>
+      <div class="logi-actions">
+        <button type="button" class="button button-quiet" id="logi-refresh">↻ Sync jobs</button>
+        <button type="button" class="button" id="logi-create" ${S.connected?'':'disabled'}>＋ Create custom job</button>
+      </div>
+    </div></section>`+
+    (logisticsError?`<div class="logi-error" role="alert">${esc(logisticsError)}</div>`:'')+
+    (jobs.length?`<div class="logi-job-grid">${cards}</div>`:
+      `<div class="logi-empty"><strong>${logisticsPending?'Connecting to Glitch’s network…':'No jobs on the board'}</strong>
+        <p>${logisticsPending?'Reading the shared command-centre database.':'Create a custom job to put the first briefing on the register.'}</p></div>`);
+}
+
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
   if(enteringLogistics)logisticsPlayGlitchSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
