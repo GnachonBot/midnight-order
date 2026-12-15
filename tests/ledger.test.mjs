@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1479,7 +1479,7 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
   assert.match(html,/dossier-world\.js\?v=megan-dossier-v1-20261215/);
-  assert.match(html,/dossier-world\.css\?v=rick-portrait-v3-20261215/);
+  assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-particles\.js\?v=dossier-particles-v5-20261214/);
   assert.match(html,/dossier-particles\.css\?v=dossier-particles-v5-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(index,/app\.js\?v=hd-portraits-v4-20261215/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2217,16 +2217,16 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.history,/now, her allegiance has a home\./);
   assert.ok(profile.description.length>900&&profile.description.length<=1600);
   assert.ok(profile.history.length<4000);
-  assert.match(profile.photo,/assets\/megan-dexter-portrait\.webp$/);
-  assert.match(html,/megan-dossier\.js\?v=megan-dossier-v1-20261215/);
-  assert.match(html,/dossier-world\.css\?v=rick-portrait-v3-20261215/);
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
+  assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
   assert.match(worker,/mo2Text\(body\.description\?\?'',1600,'Description'\)/);
   assert.match(world,/THE GLITCH’S PLANNING ROOM/);
-  const image=readFileSync(new URL('../site/assets/megan-dexter-portrait.webp',import.meta.url));
+  const image=readFileSync(new URL('../site/assets/megan-dexter-portrait-hd.webp',import.meta.url));
   assert.ok(image.length>=4000);
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
@@ -2267,17 +2267,17 @@ test("Megan's supplied profile is shown until a new D1 dossier is deliberately s
 test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 dossier",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  const image=readFileSync(new URL('../site/assets/tiff-portrait.webp',import.meta.url));
+  const image=readFileSync(new URL('../site/assets/tiff-portrait-hd.webp',import.meta.url));
   assert.ok(image.length>=3500);
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
-  assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait\.webp'/);
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const source=app.slice(app.indexOf('function dossierMembers(){'),app.indexOf('function dossierEnsureAudio(){'));
-  const defaults={tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait.webp'};
+  const defaults={tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait-hd.webp'};
   const roster=[{id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',level:1},
     {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2}];
   const fn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
@@ -2298,18 +2298,18 @@ test("Tiff's official portrait appears by default but an existing custom D1 pict
 
 
 test("Rick's user-supplied WebP portrait is shipped with the site, not just referenced",()=>{
-  const bytes=readFileSync(new URL('../site/assets/rick-portrait.webp',import.meta.url));
+  const bytes=readFileSync(new URL('../site/assets/rick-portrait-hd.webp',import.meta.url));
   assert.ok(bytes.length>9000,'Portrait should be a genuine image, not a tiny placeholder');
   assert.equal(bytes.subarray(0,4).toString(),'RIFF');
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
-  assert.match(app,/rick:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/rick-portrait\.webp'/);
+  assert.match(app,/rick:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/rick-portrait-hd\.webp'/);
 });
 
 test("Rick's Underboss / Ironkeeper dossier receives his picture without touching anyone else's profile",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const src=app.slice(app.indexOf('function dossierMembers(){'),app.indexOf('function dossierEnsureAudio(){'));
-  const defaults={tiff:'https://example.com/tiff.webp',rick:'https://example.com/rick.webp'};
+  const defaults={tiff:'https://example.com/tiff.webp',rick:'https://example.com/rick.webp',ana:'https://example.com/ana.webp'};
   const roster=[{id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2},
     {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}];
   const get=(cache)=>new Function(
@@ -2321,7 +2321,7 @@ test("Rick's Underboss / Ironkeeper dossier receives his picture without touchin
   assert.equal(first[0].rank,'UNDERBOSS');
   assert.equal(first[0].role,'Ironkeeper');
   assert.equal(first[0].level,2);
-  assert.equal(first[1].photo,undefined,'Other members do not inherit Rick portrait');
+  assert.equal(first[1].photo,defaults.ana,'Ana receives her own portrait rather than inheriting Rick’s');
   const updated=get({profiles:[{id:'rick',photo:'https://example.com/custom.webp',description:'Family lore',updatedAt:'2026-12-15T05:00:00Z'}]});
   assert.equal(updated[0].photo,'https://example.com/custom.webp','Existing custom portraits take priority');
   assert.equal(updated[0].description,'Family lore','Existing Rick lore is left unchanged');
@@ -2339,6 +2339,42 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-file-body \.dossier-game-room-stage:has\(\.mo-room-portrait\)/);
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
-  assert.match(html,/dossier-world\.css\?v=rick-portrait-v3-20261215/);
-  assert.match(html,/app\.js\?v=rick-portrait-v3-20261215/);
+  assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+});
+
+test("Four uploaded full-resolution personnel portraits preserve the exact original image sizes",()=>{
+  const originals=[
+    {name:'Ana',path:'ana-portrait-hd.webp',width:1292,height:1218,minBytes:130000},
+    {name:'Rick',path:'rick-portrait-hd.webp',width:1122,height:1402,minBytes:140000},
+    {name:'Tiff',path:'tiff-portrait-hd.webp',width:1121,height:1403,minBytes:125000},
+    {name:'Megan',path:'megan-dexter-portrait-hd.webp',width:1254,height:1254,minBytes:280000}
+  ];
+  for(const item of originals){
+    const image=readFileSync(new URL('../site/assets/'+item.path,import.meta.url));
+    assert.equal(image.subarray(0,4).toString(),'RIFF',item.name);
+    assert.equal(image.subarray(8,12).toString(),'WEBP',item.name);
+    assert.equal(image.subarray(12,16).toString(),'VP8X',item.name);
+    assert.equal(image.readUIntLE(24,3)+1,item.width,item.name+' width');
+    assert.equal(image.readUIntLE(27,3)+1,item.height,item.name+' height');
+    assert.ok(image.length>=item.minBytes,item.name+' should not be recompressed to thumbnail quality');
+  }
+});
+test("Dossier uses HD files for every supplied photo and preserves custom D1 image overrides",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const megan=readFileSync(new URL('../site/megan-dossier.js',import.meta.url),'utf8');
+  for(const basename of ['ana-portrait-hd.webp','rick-portrait-hd.webp',
+    'tiff-portrait-hd.webp','megan-dexter-portrait-hd.webp']){
+    assert.ok(app.includes('/assets/'+basename),'Current dossier defaults reference '+basename);
+  }
+  assert.match(megan,/megan-dexter-portrait-hd\.webp/);
+  assert.match(app,/if\(builtin&&\(!saved\.photo\|\|oldBuiltin\)\)member\.photo=builtin/);
+  assert.match(app,/fetchpriority="high"/);
+  assert.match(css,/image-rendering:auto/);
+  assert.match(css,/filter:none/);
+  assert.match(html,/app\.js\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
+  assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
