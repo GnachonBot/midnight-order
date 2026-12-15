@@ -849,7 +849,7 @@ function medicalPage(){
     <div class="medical-section-heading"><h3>Full medical stock</h3>
       <button type="button" class="button button-quiet" data-go="stock">View / correct exact counts ↗</button></div>
     <div class="medical-stock-grid">${cards}</div>
-    <p class="medical-note">The default prices are $0.00 because the real costs are not yet known. Enter the actual unit price on any purchase receipt. Paid receipts deduct from the joint bank; pending receipts appear in Payments. Old receipts keep their original values.</p>
+    <p class="medical-note">Bandages are $10.00 each. Oxy, Morphine and Xanax still default to $0.00 until their prices are confirmed. You can edit unit prices on each receipt. PAID purchases deduct from the joint bank; PENDING or NOT PAID purchases appear in Payments. Earlier receipts keep their original values.</p>
   </section>
   <div class="medical-bay-workspace">
     <section class="card card-pad">
