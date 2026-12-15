@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:'Weed production',coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -39,6 +39,15 @@ const MEDICAL_SUPPLIES=(Array.isArray(CFG.medicalSupplies)?CFG.medicalSupplies:[
   .map(i=>({sku:i.sku,name:String(i.name||i.sku),cost:Number(i.cost)||0}));
 Object.entries(PRODUCTS).forEach(([key,name])=>skuMap.set('product:'+key,{sku:'product:'+key,name:name+(key==='molly'?' Pill':key==='meth'?' Bag':''),cost:0}));
 MEDICAL_SUPPLIES.forEach(i=>skuMap.set(i.sku,i));
+const GREENHOUSE_JOINTS=(Array.isArray(CFG.greenhouseJoints)?CFG.greenhouseJoints:[])
+  .filter(x=>x&&typeof x.sku==='string'&&x.sku.startsWith('joint:'))
+  .map(x=>({sku:x.sku,name:String(x.name||x.sku),cost:0}));
+const GREENHOUSE_SUPPLIES=[
+  ...(Array.isArray(CFG.greenhouseSupplies)?CFG.greenhouseSupplies:[]),
+  ...((CFG.recipes?.weed?.ingredients||[]).filter(x=>x.sku==='ing:water'||x.sku==='ing:plant_nutrition'))
+].map(x=>({sku:x.sku,name:String(x.name||x.sku),cost:Number(x.cost)||0}));
+GREENHOUSE_JOINTS.forEach(i=>skuMap.set(i.sku,i));
+GREENHOUSE_SUPPLIES.forEach(i=>skuMap.set(i.sku,i));
 function listSkus(){return [...skuMap.entries()].map(([sku,i])=>({sku,name:i.name,cost:i.cost}));}
 function persist(){try{localStorage.setItem(localKey,JSON.stringify({name:S.name,refs:S.refs}))}catch{}}
 function notify(text,type=''){let t=$('toast');t.textContent=text;t.className='toast show '+type;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),6500);}
@@ -84,10 +93,20 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
+function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';
+  if(isGreenhouseLedgerEvent(e)){
+    if(e.kind==='supplies')return "Ice & Frost's Greenhouse • supply purchase";
+    if(e.kind==='payment')return "Greenhouse • payment confirmation";
+    if(e.action==='greenhouse_roll')return 'Greenhouse • joints rolled';
+    if(e.action==='greenhouse_in')return 'Greenhouse • joints added';
+    if(e.action==='greenhouse_out')return 'Greenhouse • joints removed';
+    if(e.action==='set_exact')return 'Greenhouse • stock count';
+    if(e.kind==='production'&&e.product==='weed')return 'Greenhouse • Weed production';
+    return 'Greenhouse • stock correction';
+  }if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -124,7 +143,8 @@ function dossierActivity(member){
   const events=(S.remote.events||[]).filter(e=>dossierPersonId(e.actor)===member.id||
     dossierPersonId(e.details?.payee)===member.id||
     dossierPersonId(e.details?.seller)===member.id||
-    (member.id==='tink'&&isMedicalLedgerEvent(e))).slice(0,3);
+    (member.id==='tink'&&isMedicalLedgerEvent(e))||
+    ((member.id==='ice'||member.id==='frost')&&isGreenhouseLedgerEvent(e))).slice(0,3);
   return events.length?events.map(e=>'<li><span>'+esc(date(e.createdAt))+'</span><strong>'+
     esc(jobName(e))+'</strong></li>').join(''):
     '<li class="dossier-empty-text">No recent activity recorded in the latest reports.</li>';
@@ -1407,7 +1427,9 @@ function stockCokeSummary(c){
 function stockPage(){
   const all=listSkus(),productRows=all.filter(x=>x.sku.startsWith('product:')),
     ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),
-    medicalRows=all.filter(x=>x.sku.startsWith('med:')),c=cokeEstimateInfo();
+    medicalRows=all.filter(x=>x.sku.startsWith('med:')),
+    jointRows=all.filter(x=>x.sku.startsWith('joint:')),
+    greenhouseSupplyRows=all.filter(x=>['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(x.sku)),c=cokeEstimateInfo();
   const table=items=>`<div class="history-table-wrap"><table class="history-table stock-items-table">
   <thead><tr><th>ITEM</th><th>RECORDED QUANTITY</th><th>CORRECT</th></tr></thead>
   <tbody>${items.map(x=>`<tr><td>${esc(x.name)}</td><td data-stock-total="${esc(x.sku)}" class="${stockQty(x.sku)<0?'negative':''}">${stockDisplayQty(x.sku)}</td>
@@ -1422,6 +1444,13 @@ function stockPage(){
     <button type="button" class="button button-quiet" data-go="medical">Open Medical Bay →</button></div>
   <p class="panel-desc">Medical supplies are tracked separately from production ingredients. These are shared live counts from the stock ledger.</p>
   ${table(medicalRows)}
+</section>
+<section class="card card-pad greenhouse-stock-page" style="margin-top:19px">
+  <div class="history-tools"><h3 class="panel-title">❧ ICE & FROST'S GREENHOUSE • LIVE STOCK</h3>
+    <button type="button" class="button button-quiet" data-go="greenhouse">Open Greenhouse →</button></div>
+  <p class="panel-desc">Joint varieties and Rolling Paper are separately counted. Water and Plant Nutrition use the same recorded quantities as Weed production.</p>
+  <div class="grid-two"><div><h4>Finished joints</h4>${table(jointRows)}</div>
+  <div><h4>Greenhouse ingredients</h4>${table(greenhouseSupplyRows)}</div></div>
 </section>
 <section class="card card-pad coke-stock-estimate" style="margin-top:19px">
 <div class="history-tools"><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST / ESTIMATED BAGS</h3>
@@ -1488,7 +1517,7 @@ function stockInputValues(){
   const sku=$('stock-sku')?.value||'',
     mode=$('stock-mode')?.value||'add',raw=$('stock-amount')?.value.trim()||'';
   const amount=raw===''?NaN:Number(raw),current=stockQty(sku);
-  const isWhole=sku.startsWith('product:')||sku==='ing:brick'||sku.startsWith('med:');
+  const isWhole=sku.startsWith('product:')||sku==='ing:brick'||sku.startsWith('med:')||sku.startsWith('joint:')||sku==='ing:rolling_paper';
   const valid=raw!==''&&Number.isFinite(amount)&&amount>=0&&amount<=1000000&&
     Math.abs(amount*1000-Math.round(amount*1000))<.00001&&
     (!isWhole||Number.isInteger(amount))&&(mode==='set'||amount>0);
@@ -1577,7 +1606,7 @@ async function submitStock(){
     await send('stock',{sku:v.sku,delta:v.delta,reason,notes},'stock-'+v.sku);
   }
 }
-function historyPage(){const entries=(S.remote.events||[]).filter(e=>S.filter==='all'||(S.filter==='medical'?isMedicalLedgerEvent(e):S.filter==='deleted'?e.action==='deleted':e.kind===S.filter&&e.action!=='deleted'));const legacy=S.remote.legacy||[];APP.innerHTML=page('Report history','View your reports and delete test orders. Removed entries no longer affect stock or the joint bank.','REPORTS / AUDIT TRAIL')+offline()+`<section class="card card-pad"><div class="history-tools"><h3 class="panel-title">Latest reports</h3><div class="form-actions"><select class="form-select" id="history-filter"><option value="all">All records</option>${['production','supplies','molly_buy','d_collection','withdrawal','payment','bank','stock','medical','deleted'].map(k=>`<option value="${k}" ${S.filter===k?'selected':''}>${k.replace('_',' ')}</option>`).join('')}</select><button class="button button-quiet" type="button" id="history-refresh">↻ Refresh</button></div></div>${note("Remove test orders safely.","Use Delete beside a report to remove it from the live ledger. Linked payment confirmations are removed with the original report, and bank/stock totals recalculate. A short Discord deletion receipt and an audit record remain.")}<div class="history-table-wrap"><table class="history-table"><thead><tr><th>DATE</th><th>EVENT</th><th>RP NAME • PERSON</th><th>QTY</th><th>VALUE</th><th>BANK</th><th>STATUS</th><th>REPORT ID</th></tr></thead><tbody>${entries.length?entries.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td><strong>${esc(jobName(e))}</strong></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Reported by ${rpName(e.actor)}</small></td><td>${e.kind==='supplies'&&isMedicalLedgerEvent(e)?fmt((e.details?.items||[]).reduce((n,item)=>n+(Number(item.quantity)||0),0)):fmt(e.quantity||0)}</td><td>${cash(e.amountCents||0)}</td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${e.bankDeltaCents?signed(e.bankDeltaCents):'—'}</td><td>${isPaymentReceipt(e)?receiptStatus(e):e.kind==='payment'?bankStatus(e):statusPill(e.paymentStatus)}</td><td><button type="button" class="small-link" data-copy="${esc(e.id)}">${esc(e.id)} ⧉</button>${e.action==="deleted"?"":`<button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete report ${esc(e.id)}">Delete</button>`}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">No records match your filter.</td></tr>'}</tbody></table></div></section>
+function historyPage(){const entries=(S.remote.events||[]).filter(e=>S.filter==='all'||(S.filter==='medical'?isMedicalLedgerEvent(e):S.filter==='greenhouse'?isGreenhouseLedgerEvent(e):S.filter==='deleted'?e.action==='deleted':e.kind===S.filter&&e.action!=='deleted'));const legacy=S.remote.legacy||[];APP.innerHTML=page('Report history','View your reports and delete test orders. Removed entries no longer affect stock or the joint bank.','REPORTS / AUDIT TRAIL')+offline()+`<section class="card card-pad"><div class="history-tools"><h3 class="panel-title">Latest reports</h3><div class="form-actions"><select class="form-select" id="history-filter"><option value="all">All records</option>${['production','supplies','molly_buy','d_collection','withdrawal','payment','bank','stock','medical','greenhouse','deleted'].map(k=>`<option value="${k}" ${S.filter===k?'selected':''}>${k.replace('_',' ')}</option>`).join('')}</select><button class="button button-quiet" type="button" id="history-refresh">↻ Refresh</button></div></div>${note("Remove test orders safely.","Use Delete beside a report to remove it from the live ledger. Linked payment confirmations are removed with the original report, and bank/stock totals recalculate. A short Discord deletion receipt and an audit record remain.")}<div class="history-table-wrap"><table class="history-table"><thead><tr><th>DATE</th><th>EVENT</th><th>RP NAME • PERSON</th><th>QTY</th><th>VALUE</th><th>BANK</th><th>STATUS</th><th>REPORT ID</th></tr></thead><tbody>${entries.length?entries.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td><strong>${esc(jobName(e))}</strong></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Reported by ${rpName(e.actor)}</small></td><td>${e.kind==='supplies'&&isMedicalLedgerEvent(e)?fmt((e.details?.items||[]).reduce((n,item)=>n+(Number(item.quantity)||0),0)):fmt(e.quantity||0)}</td><td>${cash(e.amountCents||0)}</td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${e.bankDeltaCents?signed(e.bankDeltaCents):'—'}</td><td>${isPaymentReceipt(e)?receiptStatus(e):e.kind==='payment'?bankStatus(e):statusPill(e.paymentStatus)}</td><td><button type="button" class="small-link" data-copy="${esc(e.id)}">${esc(e.id)} ⧉</button>${e.action==="deleted"?"":`<button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete report ${esc(e.id)}">Delete</button>`}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">No records match your filter.</td></tr>'}</tbody></table></div></section>
 <section class="card card-pad" style="margin-top:19px"><h3 class="panel-title">Earlier reports — before bank update</h3><p class="panel-desc">Earlier reports remain saved and included in finished stock. They do not change the new bank opening balance.</p><div class="report-list">${legacy.length?legacy.slice(0,30).map(e=>`<div class="report-row"><div><strong>${esc(e.product)} ${esc(e.type)}</strong><small>${rpName(e.actor)} · ${fmt(e.quantity)} units · ${date(e.created_at)}</small></div><span class="mono">${esc(e.id)} <button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete earlier report ${esc(e.id)}">Delete</button></span></div>`).join(''):'<div class="empty">No earlier reports found.</div>'}</div></section>`;$('history-filter').addEventListener('change',e=>{S.filter=e.target.value;historyPage();});$('history-refresh').addEventListener('click',async()=>{try{await refresh(true);notify('Report history updated.','success');}catch(e){notify(e.message,'error');}});}
 async function deleteReport(reportId){
   if(S.busy)return;
@@ -1621,6 +1650,7 @@ async function refresh(redraw=false){
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
   if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='medical'){syncMedicalLive();return;}
+  if(S.view==='greenhouse'){syncGreenhouseLive();return;}
   if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
@@ -1641,7 +1671,7 @@ async function refresh(redraw=false){
   }
 }
 async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await loadState();S.connected=r.version>=7;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
-function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const overview=e.target.closest('[data-discord-overview]');if(overview){await sendDiscordOverview();return;}const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){if(go.dataset.go==='activity')S.filter=go.dataset.medicalHistory==='true'?'medical':'all';open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();$('refresh-now').addEventListener('click',async()=>{
+function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const overview=e.target.closest('[data-discord-overview]');if(overview){await sendDiscordOverview();return;}const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){if(go.dataset.go==='activity')S.filter=go.dataset.medicalHistory==='true'?'medical':go.dataset.greenhouseHistory==='true'?'greenhouse':'all';open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();$('refresh-now').addEventListener('click',async()=>{
   if(S.busy)return;
   const btn=$('refresh-now');
   btn.disabled=true;
