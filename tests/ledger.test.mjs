@@ -1838,7 +1838,7 @@ test("Greenhouse UI shows five joints and $5/$10/$25 supply prices",()=>{
   assert.match(app,/function submitGreenhouseGrow/);
   assert.match(app,/greenhouseGrowFormMarkup/);
   assert.match(app,/function isGreenhouseLedgerEvent/);
-  assert.match(app,/greenhouse-roll/);
+  assert.match(app,/greenhouse-grow/);
   assert.match(config,/sku:"ing:rolling_paper",name:"Rolling Paper",cost:5/);
   assert.match(config,/sku:"ing:water",name:"Water",qty:5,cost:10/);
   assert.match(config,/sku:"ing:plant_nutrition",name:"Plant Nutrition",qty:5,cost:25/);
@@ -1860,7 +1860,7 @@ test("Completed Greenhouse grow records multiple joint varieties and exactly rep
   const id='MO-20261215-GROAAB';
   const grow={
     id,actor:'Frost RP',growLabel:'Evening harvest mixed strains',
-    waterUsed:7.5,plantNutritionUsed:3.25,rollingPaperUsed:11,
+    waterUsed:7.5,plantNutritionUsed:3.25,rollingPaperUsed:17,
     joints:[{sku:'joint:og_kush',quantity:8},{sku:'joint:gelato',quantity:3},
       {sku:'joint:purple_haze',quantity:4}],
     notes:'Grower reported actual amounts'
@@ -1873,7 +1873,7 @@ test("Completed Greenhouse grow records multiple joint varieties and exactly rep
   const now=await s();
   assert.equal(now.stock['ing:water'],ready.stock['ing:water']-7.5);
   assert.equal(now.stock['ing:plant_nutrition'],ready.stock['ing:plant_nutrition']-3.25);
-  assert.equal(now.stock['ing:rolling_paper'],ready.stock['ing:rolling_paper']-11);
+  assert.equal(now.stock['ing:rolling_paper'],ready.stock['ing:rolling_paper']-17);
   for(const [sku,qty] of [['joint:og_kush',8],['joint:gelato',3],['joint:purple_haze',4]])
     assert.equal(now.stock[sku],(ready.stock[sku]||0)+qty,sku);
   assert.equal(now.stock['joint:ak47']||0,ready.stock['joint:ak47']||0);
@@ -1882,7 +1882,7 @@ test("Completed Greenhouse grow records multiple joint varieties and exactly rep
   const evt=now.events.find(e=>e.id===id);
   assert.equal(evt.action,'greenhouse_grow');
   assert.equal(evt.details.joints.length,3);
-  assert.equal(evt.details.rollingPaperUsed,11);
+  assert.equal(evt.details.rollingPaperUsed,17);
   assert.equal(evt.details.growLabel,'Evening harvest mixed strains');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mo_stock_moves WHERE event_id=?').get(id).n,6);
   assert.match(posted.at(-1).embeds[0].title,/COMPLETED GROW/);
@@ -1899,7 +1899,7 @@ test("Completed Greenhouse grows reject missing stock and bad multi-variety entr
   const previous=await s();
   const tooMuch=await call('/api/v2/greenhouse-grow',{
     id:'MO-20261215-GROAAC',actor:'Ice RP',waterUsed:1000000,
-    plantNutritionUsed:0,rollingPaperUsed:0,
+    plantNutritionUsed:1,rollingPaperUsed:2,
     joints:[{sku:'joint:shake',quantity:2}]
   });
   assert.equal(tooMuch.status,409,JSON.stringify(tooMuch.body));
@@ -1914,6 +1914,8 @@ test("Completed Greenhouse grows reject missing stock and bad multi-variety entr
     {waterUsed:0,plantNutritionUsed:1,rollingPaperUsed:1.5,joints:[{sku:'joint:shake',quantity:1}]},
     {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:1.5}]},
     {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:1},{sku:'joint:shake',quantity:1}]},
+    {waterUsed:1,plantNutritionUsed:1,rollingPaperUsed:1,joints:[{sku:'joint:shake',quantity:2}]},
+    {waterUsed:1,plantNutritionUsed:0,rollingPaperUsed:1,joints:[{sku:'joint:shake',quantity:1}]},
     {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'product:weed',quantity:1}]}
   ];
   for(let i=0;i<cases.length;i++){
