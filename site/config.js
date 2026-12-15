@@ -15,6 +15,18 @@ window.MIDNIGHT_CONFIG = {
     {sku:"med:morphine",name:"Morphine",cost:0},
     {sku:"med:xanax",name:"Xanax",cost:0}
   ],
+  // Greenhouse: distinct finished-joint stock. Rolling one joint uses one
+  // Rolling Paper; Water and Plant Nutrition keep the existing Weed recipe stock.
+  greenhouseJoints: [
+    {sku:"joint:og_kush",name:"OG Kush Joints"},
+    {sku:"joint:gelato",name:"Gelato Joints"},
+    {sku:"joint:shake",name:"Shake Joints"},
+    {sku:"joint:ak47",name:"AK47 Joint"},
+    {sku:"joint:purple_haze",name:"Purple Haze Joint"}
+  ],
+  greenhouseSupplies: [
+    {sku:"ing:rolling_paper",name:"Rolling Paper",cost:5}
+  ],
   recipes: {
     meth: {
       title:"Meth", description:"5 ingredients • 12 bags per batch", yield:12, wage:300,
