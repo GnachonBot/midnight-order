@@ -17,11 +17,15 @@
   <link rel="stylesheet" href="greenhouse.css?v=greenhouse-grow-v2-20261215" />
   <link rel="stylesheet" href="logistics.css?v=logistics-v1-20261215" />
   <link rel="stylesheet" href="alchemist-chamber.css?v=alchemist-v1-20261215" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="david-intel.css?v=david-intel-v1-20261215" />
   <script src="config.js?v=medical-six-v2-20261215" defer></script>
   <script src="dossier-world.js?v=megan-dossier-v1-20261215" defer></script>
   <script src="megan-dossier.js?v=hd-portraits-v4-20261215" defer></script>
   <script src="dossier-particles.js?v=dossier-particles-v5-20261214" defer></script>
-  <script src="app.js?v=hd-portraits-v4-20261215" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="david-intel.js?v=david-intel-v1-20261215" defer></script>
+  <script src="app.js?v=david-intel-v1-20261215" defer></script>
 </head>
 <body>
   <div class="layout">
@@ -35,6 +39,7 @@
         <div class="nav-label">COMMAND CENTRE</div>
         <button class="nav-item selected" data-view="dashboard" type="button"><span class="nav-icon">◈</span><span>Overview</span></button>
         <button class="nav-item" data-view="logistics" type="button"><span class="nav-icon">⌁</span><span>Glitch's Logistics</span><span class="nav-tag">OPS</span></button>
+        <button class="nav-item" data-view="david" type="button"><span class="nav-icon">⌖</span><span>David’s City Intelligence</span><span class="nav-tag">MAP</span></button>
         <div class="nav-label">PRODUCTION & RUNS</div>
         <button class="nav-item" data-view="meth" type="button"><span class="nav-icon">◧</span><span>Meth</span><span class="nav-tag">12</span></button>
         <button class="nav-item" data-view="coke" type="button"><span class="nav-icon">◆</span><span>Coke Run</span></button>
