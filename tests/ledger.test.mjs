@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=greenhouse-grow-v2-20261215/);
+  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'greenhouse-grow-20261215-v2');
+  assert.equal(live.stateCacheVersion,'logistics-20261215-v1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'greenhouse-grow-20261215-v2');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'logistics-20261215-v1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'greenhouse-grow-20261215-v2');
+  assert.equal(r.body.workerBuild,'logistics-20261215-v1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1733,7 +1733,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=greenhouse-grow-v2-20261215/);
+  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -1942,4 +1942,135 @@ test("Weed navigation is consolidated into Greenhouse without touching historica
   assert.match(app,/data-gh-stock="product:weed"/);
   assert.match(config,/recipes:\s*\{/); // Preserve historic Weed configuration and API compatibility.
   assert.match(html,/greenhouse\.css\?v=greenhouse-grow-v2-20261215/);
+});
+
+test("Glitch Logistics lazily creates shared job table without a D1 migration",async()=>{
+  db.exec('DROP TABLE IF EXISTS mo_logistics_jobs');
+  const before=await s(),posts=posted.length;
+  const result=await call('/api/v2/logistics');
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.deepEqual(result.body.jobs,[]);
+  assert.equal(result.body.feature,'glitches-logistics');
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='mo_logistics_jobs'").get());
+  assert.equal(posted.length,posts,'Job list does not produce Discord financial receipts');
+  assert.equal((await s()).bank.balanceCents,before.bank.balanceCents);
+});
+test("Glitch creates clickable job dossier with places, tools, storage backpack quantities and author",async()=>{
+  const before=await s(),posts=posted.length;
+  const id='MO-20261215-GLITAA';
+  const payload={id,revision:0,actor:'Glitch RP',title:'Operation Nightfall',
+    objective:'Fictional RP mission briefing for the crew.',
+    places:['RP Warehouse District','Grand Arcade','Old Clock Tower'],
+    tools:['Radio','Access Card','Repair Kit'],
+    backpacks:[{name:'Blue Equipment Pack',quantity:2,storage:'Locker A3'},
+      {name:'Supply Satchel',quantity:1,storage:'Upper storage shelf'}],
+    crew:'Glitch / Megan / Ana',notes:'Bring the listed bags and review the dossier.',
+    status:'planning'};
+  const saved=await call('/api/v2/logistics-save',payload);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.equal(saved.body.saved,true);
+  assert.equal(saved.body.job.title,'Operation Nightfall');
+  assert.equal(saved.body.job.revision,1);
+  assert.equal(saved.body.job.createdBy,'Glitch RP');
+  assert.deepEqual(saved.body.job.places,payload.places);
+  assert.deepEqual(saved.body.job.tools,payload.tools);
+  assert.deepEqual(saved.body.job.backpacks,payload.backpacks);
+  assert.equal(saved.body.noBankChange,true);
+  assert.equal(saved.body.noStockChange,true);
+  const list=await call('/api/v2/logistics');
+  assert.equal(list.status,200,JSON.stringify(list.body));
+  assert.equal(list.body.jobs.find(x=>x.id===id).backpacks[0].storage,'Locker A3');
+  assert.equal(posted.length,posts,'Planning jobs must not send finance/stock Discord receipts');
+  const after=await s();
+  assert.deepEqual(after.stock,before.stock);
+  assert.deepEqual(after.bank,before.bank);
+});
+test("Glitch updates job dossiers safely and rejects stale simultaneous edits",async()=>{
+  const id='MO-20261215-GLITAA';
+  const current=(await call('/api/v2/logistics')).body.jobs.find(x=>x.id===id);
+  assert.equal(current.revision,1);
+  let r=await call('/api/v2/logistics-save',{
+    id,revision:current.revision,actor:'Glitch RP',title:current.title,
+    objective:current.objective,places:current.places,tools:[...current.tools,'Flashlight'],
+    backpacks:[{name:'Blue Equipment Pack',quantity:3,storage:'Locker A3'}],
+    crew:current.crew,notes:'Updated kit list',status:'ready'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.job.revision,2);
+  assert.equal(r.body.job.status,'ready');
+  assert.equal(r.body.job.backpacks[0].quantity,3);
+  const stale=await call('/api/v2/logistics-save',{
+    id,revision:1,actor:'Another RP',title:'Stale copy',objective:'old',
+    places:[],tools:[],backpacks:[],crew:'',notes:'',status:'planning'
+  });
+  assert.equal(stale.status,409,JSON.stringify(stale.body));
+  const list=await call('/api/v2/logistics');
+  const job=list.body.jobs.find(x=>x.id===id);
+  assert.equal(job.revision,2);
+  assert.equal(job.title,'Operation Nightfall');
+  assert.equal(job.tools.at(-1),'Flashlight');
+  assert.equal(job.updatedBy,'Glitch RP');
+});
+test("Glitch job deletes require current revision and do not touch bank or stock",async()=>{
+  const before=await s();
+  const stale=await call('/api/v2/logistics-delete',{
+    id:'MO-20261215-GLITAA',revision:1,actor:'Glitch RP'
+  });
+  assert.equal(stale.status,409,JSON.stringify(stale.body));
+  const deleted=await call('/api/v2/logistics-delete',{
+    id:'MO-20261215-GLITAA',revision:2,actor:'Glitch RP'
+  });
+  assert.equal(deleted.status,200,JSON.stringify(deleted.body));
+  assert.equal(deleted.body.deleted,true);
+  const list=(await call('/api/v2/logistics')).body;
+  assert.equal(list.jobs.some(x=>x.id==='MO-20261215-GLITAA'),false);
+  const repeat=await call('/api/v2/logistics-delete',{
+    id:'MO-20261215-GLITAA',revision:2,actor:'Glitch RP'
+  });
+  assert.equal(repeat.status,409);
+  const after=await s();
+  assert.deepEqual(after.stock,before.stock);
+  assert.deepEqual(after.bank,before.bank);
+});
+test("Glitch Logistics validates job names, tools, backpacks, statuses and duplicates",async()=>{
+  const base={id:'MO-20261215-GLITAB',revision:0,actor:'Glitch RP',title:'Equipment audit',
+    objective:'RP preparation',places:['RP Hangar'],tools:['Radio'],backpacks:[],
+    crew:'Glitch',notes:'',status:'planning'};
+  const invalid=[
+    {...base,title:''},
+    {...base,status:'unlisted'},
+    {...base,places:['Same place','same place']},
+    {...base,places:'not a list'},
+    {...base,tools:['Radio','radio']},
+    {...base,backpacks:[{name:'Missing count',quantity:0,storage:'Locker'}]},
+    {...base,backpacks:[{name:'Kit',quantity:1.5,storage:''}]},
+    {...base,backpacks:[{name:'Kit',quantity:1,storage:'Shelf'},{name:'kit',quantity:2,storage:'Shelf'}]}
+  ];
+  for(const payload of invalid){
+    const r=await call('/api/v2/logistics-save',payload);
+    assert.equal(r.status,422,JSON.stringify({payload,body:r.body}));
+  }
+  assert.equal((await call('/api/v2/logistics')).body.jobs.some(x=>x.id===base.id),false);
+});
+test("Glitch Logistics frontend includes responsive job board, accessible glitch sound and job editing",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
+  assert.match(html,/data-view="logistics"/);
+  assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
+  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
+  assert.match(app,/function logisticsPage\(/);
+  assert.match(app,/function logisticsDossierMarkup/);
+  assert.match(app,/function logisticsSaveJob/);
+  assert.match(app,/function logisticsDeleteJob/);
+  assert.match(app,/function logisticsCopyBackpacks/);
+  assert.match(app,/function logisticsPlayGlitchSound/);
+  assert.match(app,/window\.AudioContext\|\|window\.webkitAudioContext/);
+  assert.match(app,/logisticsSoundEnabled/);
+  assert.match(app,/logisticsFetchJobs/);
+  assert.match(app,/data-logi-open/);
+  assert.match(app,/logi-backpack-rows/);
+  assert.match(css,/@keyframes logiPageEnter/);
+  assert.match(css,/prefers-reduced-motion:reduce/);
+  assert.match(css,/pointer-events:none/);
 });
