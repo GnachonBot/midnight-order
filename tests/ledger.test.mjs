@@ -1547,6 +1547,14 @@ test("Medical Bay usage removes shared stock and never changes bank cash",async(
   assert.equal(e.action,'medical_use');
   assert.equal(e.details.reason,'RP family first aid supplies used');
   assert.match(posted.at(-1).embeds[0].title,/MEDICAL BAY.*STOCK USED/);
+  const earlierPosts=posted.length;
+  const duplicate=await call('/api/v2/stock',{id:reportId,actor:'Tink RP',
+    action:'medical_use',sku:'med:bandages',delta:-3,
+    reason:'RP family first aid supplies used',notes:'Inventory record only'});
+  assert.equal(duplicate.status,200,JSON.stringify(duplicate.body));
+  assert.equal(duplicate.body.alreadyProcessed,true);
+  assert.equal(posted.length,earlierPosts);
+  assert.equal((await s()).stock['med:bandages'],after.stock['med:bandages']);
 });
 
 test("Medical Bay rejects unlisted supplies, fractions, and using stock not held",async()=>{
