@@ -11,7 +11,7 @@
 .medical-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .medical-section-heading h3{margin:0;color:#dff5eb;font-family:'Cinzel',Georgia,serif;font-size:18px}
 .medical-section-heading small{color:#9db7ae;font-size:11px}
-.medical-stock-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.medical-stock-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .medical-stock-card{padding:17px;background:linear-gradient(145deg,#213b37,#161d24);border:1px solid #628d7c72;border-radius:10px;box-shadow:inset 0 1px #ffffff0a;position:relative;overflow:hidden}
 .medical-stock-card:after{content:"✚";position:absolute;right:14px;top:9px;font-size:27px;color:#8bdbc320}
 .medical-stock-card .medical-item-name{display:block;color:#cee9dc;letter-spacing:.08em;text-transform:uppercase;font-weight:800;font-size:11px}
