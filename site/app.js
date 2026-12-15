@@ -733,7 +733,8 @@ function dossierMembers(){
       if(official){
         member.fullName=official.fullName;
         member.alias=official.alias;
-        if(!saved.updatedAt){
+        const isNewerSaved=Date.parse(saved.updatedAt||'')>Date.parse('2026-12-15T03:00:50Z');
+        if(!isNewerSaved){
           member.description=official.description;
           member.history=official.history;
           member.photo=official.photo;
@@ -936,7 +937,7 @@ function renderDossierPage(){
     :
       '<section class="dossier-game-home"><div class="dossier-game-intro"><div class="dossier-game-ornament">✦</div><span>THE DONNA’S PRIVATE COLLECTION</span><h1>THE <em>FAMILY</em></h1><p>Every door has a story. Choose a name to enter their world.</p>'+
       (!dossierCache?'<small>'+(S.connected?'Retrieving confidential personnel files…':'Showing the family roster. Shared records are currently offline.')+'</small>':'')+'</div>'+
-      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.fullName||m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">'+(m.level?'RANK 0'+m.level+' • '+esc(m.level===1?'THE DONNA':m.rank):'DOOR '+String(i+1).padStart(2,'0'))+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
+      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.fullName||m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">'+(m.level?'RANK 0'+m.level+' • '+esc(m.level===1?'THE DONNA':m.rank):'DOOR '+String(i+1).padStart(2,'0'))+'</span><strong>'+esc(m.fullName||m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
       '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A DOOR TO ENTER</span></div></section>')+
     '</main>';
   APP.querySelector('.dossier-exit').addEventListener('click',()=>open('dashboard'));
@@ -1005,7 +1006,7 @@ async function saveDossierFile(id){
   const url=wrap.querySelector('.dossier-photo-url').value.trim();
   const upload=wrap.querySelector('.dossier-photo-file').files[0];
   const removing=wrap.querySelector('.dossier-clear-photo').checked;
-  let photo=dossierCache.profiles.find(m=>m.id===id)?.photo||'';
+  let photo=dossierMembers().find(m=>m.id===id)?.photo||'';
   if(removing)photo='';
   else if(upload)try{photo=await dossierCompressImage(upload);}
     catch(e){notify(e.message,'error');return;}
