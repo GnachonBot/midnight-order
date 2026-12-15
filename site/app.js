@@ -1118,12 +1118,12 @@ function greenhouseGrowFormMarkup(){
   return `<section class="card card-pad greenhouse-grow-card">
     <div class="medical-panel-heading"><span class="medical-panel-icon">❧</span>
       <div><h3>Log a completed grow</h3><p>One grow report • actual supplies used • multiple joint varieties made.</p></div></div>
-    <p class="greenhouse-note">Enter the real quantities reported by the grower. There is no preset yield or fertiliser, water or paper deduction. Enter 0 for anything not used; no field is silently estimated.</p>
+    <p class="greenhouse-note">Enter the real quantities reported by the grower. There is no preset yield or fertiliser, water or paper deduction. Each material amount is required, including Rolling Paper. No field is silently estimated.</p>
     <h4 class="greenhouse-subheading">1 / Supplies used during this grow</h4>
     <div class="greenhouse-grow-used">${inputs.map(x=>`<div class="greenhouse-grow-used-item">
       <label for="${x.id}">${esc(x.name)}</label>
       <span class="greenhouse-grow-have">Recorded in stock: <b data-gh-stock="${esc(x.sku)}">${fmt(stockQty(x.sku))}</b></span>
-      <input class="form-input" id="${x.id}" type="number" min="0" max="1000000" step="${x.step}" value="0" inputmode="decimal" aria-label="${esc(x.name)}">
+      <input class="form-input" id="${x.id}" type="number" min="0.001" max="1000000" step="${x.step}" value="" placeholder="Amount used" required inputmode="decimal" aria-label="${esc(x.name)}">
     </div>`).join('')}</div>
     <h4 class="greenhouse-subheading">2 / Finished joint varieties — enter all types made</h4>
     <p class="panel-desc">Enter a quantity for every variety produced in this grow. Leave the other types at 0.</p>
@@ -1314,8 +1314,8 @@ function greenhouseGrowDraft(){
   ];
   const ingredients=specs.map(spec=>{
     const input=$(spec.id),raw=input?.value.trim()??'',quantity=raw===''?NaN:Number(raw);
-    const enough=quantity===0||stockQty(spec.sku)>=quantity;
-    const valid=Number.isFinite(quantity)&&quantity>=0&&quantity<=1000000&&
+    const enough=stockQty(spec.sku)>=quantity;
+    const valid=Number.isFinite(quantity)&&quantity>0&&quantity<=1000000&&
       Math.abs(quantity*1000-Math.round(quantity*1000))<.00001&&
       (spec.sku!=='ing:rolling_paper'||Number.isInteger(quantity));
     return {...spec,quantity,available:stockQty(spec.sku),valid,enough};
@@ -1327,9 +1327,10 @@ function greenhouseGrowDraft(){
   });
   const joints=outputRows.filter(row=>row.quantity>0);
   const total=joints.reduce((sum,row)=>sum+row.quantity,0);
+  const paperCoversJoints=ingredients[2].quantity>=total;
   const valid=ingredients.every(row=>row.valid)&&outputRows.length===GREENHOUSE_JOINTS.length&&
-    outputRows.every(row=>row.valid)&&total>0&&total<=1000000;
-  return {ingredients,joints,total,valid,enough:ingredients.every(row=>row.enough),
+    outputRows.every(row=>row.valid)&&total>0&&total<=1000000&&paperCoversJoints;
+  return {ingredients,joints,total,valid,paperCoversJoints,enough:ingredients.every(row=>row.enough),
     waterUsed:ingredients[0].quantity,plantNutritionUsed:ingredients[1].quantity,
     rollingPaperUsed:ingredients[2].quantity};
 }
@@ -1339,8 +1340,10 @@ function greenhouseGrowPreview(){
   if(!preview||!button)return;
   const d=greenhouseGrowDraft();
   const low=d.ingredients.filter(row=>row.valid&&!row.enough);
-  if(!d.valid){
-    preview.textContent='Enter non-negative recorded amounts for Water, Plant Nutrition and Rolling Paper. Enter a positive whole-number yield for one or more joint varieties (up to five).';
+  if(!d.paperCoversJoints&&d.total>0&&d.ingredients.every(row=>row.valid)){
+    preview.textContent='NOT ENOUGH ROLLING PAPER REPORTED: '+fmt(d.total)+' finished joints require at least '+fmt(d.total)+' sheets. Enter the actual sheets used, including any extra discarded.';
+  }else if(!d.valid){
+    preview.textContent='Enter the actual positive quantities used for Water, Plant Nutrition and whole Rolling Papers; then enter joint quantities for one or more varieties.';
   }else if(low.length){
     preview.textContent='NOT ENOUGH SUPPLIES IN STOCK: '+low.map(row=>row.label+' needs '+fmt(row.quantity)+' but only '+fmt(row.available)+' recorded').join(' • ')+'. Correct stock counts or record purchases first.';
   }else{
@@ -1353,7 +1356,7 @@ function greenhouseGrowPreview(){
 
 async function submitGreenhouseGrow(){
   const d=greenhouseGrowDraft();
-  if(!d.valid||!d.enough){notify('Check the exact ingredients used, joint varieties made and available stock.','error');return;}
+  if(!d.valid||!d.enough){notify('Check actual Water, Plant Nutrition and Rolling Paper use, one sheet per joint at minimum, the joint yields and available stock.','error');return;}
   if(!S.connected){notify('Connect to the updated Cloudflare Worker before recording a grow.','error');return;}
   if(!actor())return;
   const summary='COMPLETE GREENHOUSE GROW?\n\nJOINTS MADE\n'+
