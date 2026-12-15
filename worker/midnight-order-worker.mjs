@@ -627,7 +627,7 @@ async function moDossierList(env,origin){
 async function moDossierSave(env,body,origin){
   assert(typeof body.id==='string'&&MO_DOSSIER_IDS.has(body.id),'Choose an existing family dossier');
   const id=body.id,actor=name(body.actor);
-  const description=mo2Text(body.description??'',900,'Description'),
+  const description=mo2Text(body.description??'',1600,'Description'),
     history=mo2Text(body.history??'',4000,'History'),
     photo=moDossierPhoto(body.photo??'');
   const updatedAt=new Date().toISOString();
