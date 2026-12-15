@@ -1,0 +1,67 @@
+/* TIFF'S ALCHEMIST CHAMBER — fictional Midnight Order RP page.
+   Visual theatre only; the existing Molly production calculations remain untouched. */
+.alchemist-chamber{--alch-green:#b5f0c3;--alch-brass:#d5b47b;--alch-night:#111b1b;position:relative;isolation:isolate;display:grid;gap:19px;min-width:0}
+.alchemist-chamber:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;background:radial-gradient(ellipse at 85% 10%,#3a885524,transparent 52%);opacity:.65}
+.alchemist-chamber>*{position:relative;z-index:1}
+.alch-hero{border:1px solid #779a728f;border-radius:16px;min-height:310px;background:radial-gradient(ellipse at 73% 45%,#2c654043,transparent 43%),linear-gradient(110deg,#11191d 0%,#192824 56%,#191f20 100%);box-shadow:0 20px 55px #0007,inset 0 1px #d0e7b916;position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(215px,35%);align-items:center;padding:clamp(20px,3.4vw,38px);gap:10px}
+.alch-hero:before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(105deg,transparent 0,transparent 46px,#d6c88c06 47px,#d6c88c06 48px);opacity:.7}
+.alch-hero:after{content:"✧  ✦  ◇  ✧";position:absolute;left:12px;right:12px;top:11px;text-align:center;color:#cfbb7d1e;letter-spacing:6vw;font-size:20px;pointer-events:none}
+.alch-hero-copy{position:relative;z-index:5;min-width:0;align-self:center}
+.alch-overline{font-size:10px;font-weight:800;color:#d3b987;letter-spacing:.19em;display:block;margin-bottom:10px}
+.alch-hero h2{font:clamp(27px,3.6vw,45px)/1.14 'Cinzel',Georgia,serif;color:#f3edce;margin:0 0 14px;text-shadow:0 2px 20px #b7cf7945}
+.alch-hero h2 span{color:#a5dfbd;text-shadow:0 0 15px #83edac3e}
+.alch-hero p{font-size:12px;color:#b8d5bd;line-height:1.7;max-width:510px;margin:0 0 19px}
+.alch-controls{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.alch-controls .button{border-color:#668b70aa;min-height:38px;font-size:11px}
+.alch-sfx[aria-pressed="false"]{opacity:.72}
+.alch-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:18px}
+.alch-tags span{font-size:10px;letter-spacing:.075em;padding:6px 10px;background:#23382d8c;border:1px solid #6c8d7166;border-radius:25px;color:#d1ddc0}
+.alch-visual{position:relative;align-self:stretch;min-height:245px;z-index:2;pointer-events:none;overflow:visible}
+.alch-sigil{position:absolute;left:50%;top:52%;width:min(260px,91%);aspect-ratio:1;transform:translate(-50%,-50%);border:1px solid #92ad7954;border-radius:50%;box-shadow:0 0 0 12px #a2c67d05,0 0 0 28px #8ba05f0a,0 0 46px #8edf8544;animation:alchSigil 27s linear infinite}
+.alch-sigil:before,.alch-sigil:after{content:"";position:absolute;inset:14px;border-radius:50%;border:1px dashed #a5c98655;transform:rotate(33deg)}
+.alch-sigil:after{inset:40px;border-style:solid;border-color:#d3bd8d3f;transform:rotate(-22deg)}
+.alch-steam{position:absolute;bottom:42%;left:52%;width:12px;height:60px;z-index:4;border-radius:50%;background:radial-gradient(ellipse at 50% 30%,#bafde56c,transparent 65%);filter:blur(7px);opacity:0;animation:alchSteam 5.3s ease-in-out infinite;animation-delay:var(--steam-delay,0s);transform:translateX(var(--steam-x,0px))}
+.alch-steam:nth-of-type(2){left:44%}.alch-steam:nth-of-type(3){left:58%}.alch-steam:nth-of-type(4){left:36%}.alch-steam:nth-of-type(5){left:62%}
+.alch-pot{position:absolute;left:50%;bottom:6%;width:min(210px,82%);height:136px;transform:translateX(-50%);z-index:5;filter:drop-shadow(0 15px 15px #0007)}
+.alch-pot-body{position:absolute;inset:30px 8px 3px;border:2px solid #938765;border-radius:22% 22% 48% 48% / 13% 13% 62% 62%;background:radial-gradient(ellipse at 50% 40%,#295744 0%,#202f2e 56%,#101a1b 100%);box-shadow:inset 0 12px 20px #050d0eb9,inset 0 -5px 12px #5a685064}
+.alch-pot-body:before,.alch-pot-body:after{content:"";position:absolute;top:24px;width:18px;height:38px;border:3px solid #a99b74;border-radius:50%}
+.alch-pot-body:before{left:-18px;border-right:0}.alch-pot-body:after{right:-18px;border-left:0}
+.alch-pot-rim{position:absolute;top:20px;left:0;right:0;height:38px;border-radius:50%;z-index:7;border:4px solid #b7a87c;background:radial-gradient(ellipse at center,#78d5a9 0%,#3b9274 65%,#193a36 83%);box-shadow:inset 0 2px 12px #caffb877,0 0 20px #79f6a38e,0 5px 3px #050e0e}
+.alch-pot-rim:after{content:"";position:absolute;inset:4px 12px;border-radius:50%;border:1px solid #d2ffd76a;animation:alchLiquidPulse 2.8s ease-in-out infinite}
+.alch-pot-mark{position:absolute;top:72px;left:0;right:0;text-align:center;font-size:32px;color:#b8c9947d;text-shadow:0 0 11px #a7ee9c5c;z-index:8}
+.alch-pot-foot{position:absolute;bottom:0;width:24px;height:21px;border-radius:4px;background:#313b32;border:1px solid #93845b;z-index:1}.alch-pot-foot.a{left:28%}.alch-pot-foot.b{right:28%}
+.alch-glow{position:absolute;width:195px;height:72px;left:50%;bottom:0;transform:translateX(-50%);background:radial-gradient(ellipse,#b2e7774b 0%,transparent 66%);filter:blur(10px);z-index:0}
+.alch-bubble{position:absolute;z-index:6;left:calc(50% + var(--bubble-x));bottom:38%;width:var(--bubble-size);height:var(--bubble-size);border-radius:50%;border:1px solid #c9ffcfab;background:radial-gradient(circle at 30% 28%,#edffe7dc 0,#9bfcbb63 35%,#63bd9796 75%);box-shadow:0 0 9px #83fbbb99;opacity:0;animation:alchBubble var(--bubble-time) ease-in var(--bubble-delay) infinite}
+.alch-mote{position:absolute;left:var(--mote-x);top:var(--mote-y);width:var(--mote-size);height:var(--mote-size);border-radius:50%;background:#bbefaa;box-shadow:0 0 7px #b6f9a278;opacity:0;animation:alchMote var(--mote-time) linear var(--mote-delay) infinite}
+.alch-intro{position:absolute;inset:0;pointer-events:none;z-index:8;opacity:0;border-radius:16px;background:radial-gradient(ellipse at 74% 55%,#99fc9445,transparent 55%);mix-blend-mode:screen}
+.alch-entering .alch-intro{animation:alchIntro 8.2s ease-out both}
+.alch-entering .alch-hero{animation:alchHeroEnter 8.2s ease-out both}
+.alch-entering .alch-pot{animation:alchCauldronEntrance 8.2s ease-in-out both}
+.alch-form-layout{align-items:start}
+.alchemist-chamber .card{border-color:#688b744c}
+.alchemist-chamber .panel-title{color:#e3eed6}
+.alchemist-chamber .form-input:focus{border-color:#a4ca9b}
+.alchemist-chamber .summary-card{border:1px solid #7a976985;background:linear-gradient(145deg,#1d2928,#191f26)}
+.alchemist-chamber .summary-header{background:#26352f;color:#e1efce}
+.alchemist-chamber .summary-total strong{color:#c7eab4}
+.alchemist-chamber .button:not(.button-quiet){background:linear-gradient(115deg,#4c6947,#294d48);border-color:#7b987a;color:#f5f8ea}
+.alchemist-chamber .button:not(.button-quiet):hover{filter:brightness(1.15)}
+.alch-ledger-bridge{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.alch-ledger-bridge>div{border-radius:9px;border:1px solid #6d946e64;background:linear-gradient(130deg,#182927,#202621);padding:13px 15px}
+.alch-ledger-bridge small{display:block;color:#a8c9b3;font-size:10px;letter-spacing:.1em}
+.alch-ledger-bridge strong{display:block;font:23px 'Cinzel',Georgia,serif;color:#f4e7c0;margin:7px 0;font-variant-numeric:tabular-nums}
+.alch-ledger-bridge p{font-size:10px;color:#b7c9b7;margin:0;line-height:1.45}
+.alch-ledger-note{border-left:3px solid #8cbe8e;background:#27443147;padding:13px 15px;font-size:11px;color:#c7d8c8;line-height:1.6;border-radius:0 8px 8px 0}
+@keyframes alchSigil{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
+@keyframes alchSteam{0%,100%{opacity:0;transform:translate3d(0,15px,0) scale(.4)}27%{opacity:.36}77%{opacity:.18}90%{opacity:0;transform:translate3d(12px,-98px,0) scale(2.2)}}
+@keyframes alchBubble{0%{opacity:0;transform:translate3d(0,0,0) scale(.4)}12%{opacity:.74}75%{opacity:.6}100%{opacity:0;transform:translate3d(var(--bubble-dx),-110px,0) scale(1.5)}}
+@keyframes alchMote{0%,100%{opacity:0;transform:translateY(10px)}40%,70%{opacity:.52}90%{transform:translateY(-35px)}}
+@keyframes alchLiquidPulse{0%,100%{opacity:.65;transform:scale(1)}50%{opacity:1;transform:scale(.93)}}
+@keyframes alchHeroEnter{0%{box-shadow:0 0 0 #000,inset 0 1px #d0e7b916}10%{box-shadow:0 0 52px #9cff9c70,inset 0 1px #e7fbb545}38%{box-shadow:0 0 23px #8cfa9d5a,inset 0 1px #d0e7b916}80%{box-shadow:0 15px 48px #0008,inset 0 1px #d0e7b916}100%{box-shadow:0 20px 55px #0007,inset 0 1px #d0e7b916}}
+@keyframes alchIntro{0%,4%{opacity:0}10%{opacity:.65}23%{opacity:.19}35%{opacity:.6}58%{opacity:.2}75%{opacity:.3}100%{opacity:0}}
+@keyframes alchCauldronEntrance{0%{transform:translateX(-50%) scale(.8);filter:drop-shadow(0 0 1px #9affac)}15%{transform:translateX(-50%) scale(1.06);filter:drop-shadow(0 0 24px #88f2ac)}38%{transform:translateX(-50%) scale(.99)}65%{transform:translateX(-50%) scale(1.04)}100%{transform:translateX(-50%) scale(1);filter:drop-shadow(0 15px 15px #0007)}}
+@media(max-width:950px){.alch-hero{grid-template-columns:minmax(0,1fr) 190px}.alch-hero h2{font-size:clamp(27px,3.8vw,38px)}}
+@media(max-width:680px){.alch-hero{grid-template-columns:1fr;gap:0;min-height:365px}.alch-visual{min-height:190px;width:100%;max-width:280px;justify-self:center}.alch-pot{height:130px;bottom:-8px}.alch-sigil{width:185px;top:52%}.alch-steam{bottom:28%}.alch-bubble{bottom:28%}.alch-ledger-bridge{grid-template-columns:1fr 1fr}.alch-hero-copy{align-self:start}.alch-hero:after{display:none}}
+@media(max-width:430px){.alch-ledger-bridge{grid-template-columns:1fr}.alch-hero{padding:19px}.alch-hero h2{font-size:29px}}
+@media(prefers-reduced-motion:reduce){.alchemist-chamber *, .alchemist-chamber *:before,.alchemist-chamber *:after{animation:none!important;transition:none!important}.alch-intro,.alch-bubble,.alch-steam,.alch-mote{display:none!important}}
+@media(prefers-reduced-data:reduce){.alch-mote{display:none}}
