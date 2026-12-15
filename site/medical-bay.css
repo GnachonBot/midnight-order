@@ -68,3 +68,12 @@
 .medical-dossier-link h4{margin:0 0 12px;color:#a2d6b7;font-family:'Cinzel',Georgia,serif;font-size:13px}
 .medical-dossier-link p{font-size:11px;line-height:1.6;color:#b4d0bd}
 .medical-dossier-link button{margin:8px 0 0}
+
+/* Live joint-bank and payment figures, drawn from the same /state ledger as Treasury. */
+.medical-bay-finance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.medical-finance-kpi{padding:16px 18px;border:1px solid #688f7f63;border-radius:10px;background:linear-gradient(135deg,#1e3c3369,#151d238f)}
+.medical-finance-kpi span{display:block;color:#a8ddc0;font-weight:800;font-size:10px;letter-spacing:.09em}
+.medical-finance-kpi strong{display:block;font:24px/1.5 'Cinzel',Georgia,serif;color:#d6f8e2;margin:7px 0;font-variant-numeric:tabular-nums}
+.medical-finance-kpi small{color:#b4cdbd;font-size:11px;line-height:1.5}
+@media(max-width:800px){.medical-bay-finance{grid-template-columns:1fr 1fr}}
+@media(max-width:500px){.medical-bay-finance{grid-template-columns:1fr}.medical-finance-kpi{padding:12px 15px}.medical-finance-kpi strong{font-size:21px}}
