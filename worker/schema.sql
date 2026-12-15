@@ -95,3 +95,23 @@ CREATE TABLE IF NOT EXISTS mo_family_dossiers (
   updated_by TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT ''
 );
+
+-- Glitches Logistics: in-universe, shared job dossiers and storage kit manifests.
+-- This table is also created lazily by the Worker for existing D1 databases.
+-- No effect on bank, stock, or existing personnel dossiers.
+CREATE TABLE IF NOT EXISTS mo_logistics_jobs (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  objective TEXT NOT NULL DEFAULT '',
+  places_json TEXT NOT NULL DEFAULT '[]',
+  tools_json TEXT NOT NULL DEFAULT '[]',
+  backpacks_json TEXT NOT NULL DEFAULT '[]',
+  crew TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'planning',
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
