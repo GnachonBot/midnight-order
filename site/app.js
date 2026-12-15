@@ -373,6 +373,98 @@ function logisticsPage(animate=false){
   if(!logisticsLoaded&&!logisticsPending&&!logisticsError&&S.connected)void logisticsFetchJobs();
 }
 
+function logisticsLinesFromTextarea(text){
+  return String(text||'').split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
+}
+
+function logisticsEditorDraft(){
+  const rows=[...APP.querySelectorAll('[data-logi-backpack-row]')];
+  const backpacks=[];
+  for(const row of rows){
+    const name=row.querySelector('.logi-bag-name-input')?.value.trim()||'';
+    const storage=row.querySelector('.logi-bag-storage')?.value.trim()||'';
+    const quantity=Number(row.querySelector('.logi-bag-qty-input')?.value);
+    if(!name&&!storage)continue;
+    if(!name||!Number.isInteger(quantity)||quantity<1||quantity>1000){
+      throw Error('Each storage backpack needs a name and a whole quantity from 1 to 1000.');
+    }
+    backpacks.push({name,quantity,storage});
+  }
+  return {
+    title:$('logi-title')?.value.trim()||'',
+    status:$('logi-status')?.value||'planning',
+    objective:$('logi-objective')?.value.trim()||'',
+    places:logisticsLinesFromTextarea($('logi-places')?.value),
+    tools:logisticsLinesFromTextarea($('logi-tools')?.value),
+    backpacks,
+    crew:$('logi-crew')?.value.trim()||'',
+    notes:$('logi-notes')?.value.trim()||''
+  };
+}
+
+async function logisticsSaveJob(){
+  if(!S.connected){notify('Connect to the Cloudflare Worker before saving a job dossier.','error');return;}
+  const author=actor();if(!author)return;
+  const existing=logisticsEditingId?logisticsFindJob(logisticsEditingId):null;
+  if(logisticsEditingId&&!existing){notify('This job was changed or removed. Refresh the command centre.','error');return;}
+  let draft;
+  try{draft=logisticsEditorDraft();}catch(error){notify(error.message,'error');return;}
+  if(!draft.title){notify('Give the job a name before saving.','error');$('logi-title')?.focus();return;}
+  if(draft.places.length>25||draft.tools.length>35||draft.backpacks.length>20){
+    notify('Too many location, tool or backpack entries for one job dossier.','error');return;
+  }
+  const id=existing?.id||(logisticsNewId||(logisticsNewId=makeRef()));
+  const button=$('logi-save');if(button)button.disabled=true;
+  try{
+    const result=await api('logistics-save',{method:'POST',body:JSON.stringify({
+      id,revision:existing?.revision||0,actor:author,...draft
+    })});
+    const saved=result.job;
+    logisticsJobs=[saved,...logisticsJobs.filter(job=>job.id!==saved.id)];
+    logisticsSelectedId=saved.id;logisticsEditingId='';logisticsNewId='';
+    logisticsLoaded=true;logisticsError='';logisticsMode='dossier';
+    logisticsPage();
+    notify('Job dossier saved to the shared command centre.','success');
+  }catch(error){
+    notify('Job not saved: '+error.message,'error');
+  }finally{
+    const saveButton=$('logi-save');if(saveButton)saveButton.disabled=false;
+  }
+}
+
+async function logisticsDeleteJob(){
+  const job=logisticsFindJob(logisticsSelectedId);
+  if(!job||!S.connected){notify('This job is not available to delete.','error');return;}
+  const author=actor();if(!author)return;
+  if(!confirm('DELETE THE JOB DOSSIER "'+job.title+'"?\n\nThis permanently removes its shared places, tools and backpack manifest. It will not change stock or bank records.'))return;
+  const button=$('logi-delete');if(button)button.disabled=true;
+  try{
+    await api('logistics-delete',{method:'POST',body:JSON.stringify({id:job.id,revision:job.revision,actor:author})});
+    logisticsJobs=logisticsJobs.filter(item=>item.id!==job.id);
+    logisticsMode='board';logisticsSelectedId='';logisticsEditingId='';logisticsPage();
+    notify('Job dossier deleted from the shared command centre.','success');
+  }catch(error){
+    notify('Unable to delete job: '+error.message,'error');
+  }finally{
+    const deleteButton=$('logi-delete');if(deleteButton)deleteButton.disabled=false;
+  }
+}
+
+async function logisticsCopyBackpacks(){
+  const job=logisticsFindJob(logisticsSelectedId);
+  if(!job)return;
+  const bags=Array.isArray(job.backpacks)?job.backpacks:[];
+  const text=['GLITCHES LOGISTICS // '+job.title,'Backpacks to collect from storage:',
+    ...(bags.length?bags.map(bag=>'• '+bag.quantity+'× '+bag.name+' — '+(bag.storage||'storage location not recorded')):['No backpack requirements recorded.']),
+    'Job reference: '+job.id].join('\n');
+  try{
+    await navigator.clipboard.writeText(text);
+    notify('Backpack retrieval list copied.','success');
+  }catch{
+    notify('Clipboard unavailable; you can still view or print the backpack manifest.','error');
+  }
+}
+
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
   if(enteringLogistics)logisticsPlayGlitchSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
