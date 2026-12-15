@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -593,12 +593,14 @@ function alchemistBindScene(){
 }
 
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
+  if(S.view==='david'&&view!=='david')window.MIDNIGHT_DAVID_INTEL?.leave?.();
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
   const enteringAlchemy=view==='molly'&&S.view!=='molly';
   if(enteringLogistics)logisticsPlayGlitchSound();
   if(enteringAlchemy)alchemistPlaySound();
   else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);
+  else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -911,6 +913,9 @@ function dossierPanelMarkup(p){
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
+      (p.id==='david'?'<div class="medical-dossier-link"><h4>⌖ DAVID’S CITY INTELLIGENCE • SCOUT ARCHIVE</h4>'+
+      '<p>Shared GTA V map intelligence, marked locations, gang-territory reports and files on known in-game people. Everyone in the family can add scouting records under their RP name.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="david">OPEN THE CITY INTELLIGENCE MAP ↗</button></div>':'')+
       (p.id==='tink'?'<div class="medical-dossier-link"><h4>✚ TINK’S MEDICAL BAY • LIVE CHEST STOCK</h4>'+
       '<div class="dossier-game-metrics">'+MEDICAL_SUPPLIES.map(item=>'<div><small>'+esc(item.name)+'</small><strong>'+fmt(stockQty(item.sku))+'</strong></div>').join('')+'</div>'+
       '<p>Shared inventory • receipts and payments are logged in the same bank and activity ledger as other family supplies.</p>'+
@@ -2548,6 +2553,7 @@ async function refresh(redraw=false){
     if(logisticsMode!=='edit')void logisticsFetchJobs();
     return;
   }
+  if(S.view==='david'){window.MIDNIGHT_DAVID_INTEL?.refresh?.(S.connected);return;}
   if(S.view==='coke'){const focused=document.activeElement;const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);if(!editing)open('coke',false);return;}
   const focused=document.activeElement;
   const editing=APP.contains(focused)&&['INPUT','TEXTAREA','SELECT'].includes(focused?.tagName);
