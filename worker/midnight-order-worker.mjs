@@ -838,6 +838,88 @@ async function mo2Bank(env,body,origin){
   const embed=mo2Receipt('JOINT BANK • '+action.toUpperCase(),d,mo2Signed(d.bankDelta),'',`**Reason:** ${md(d.reason)}\n**Bank change:** ${mo2Signed(d.bankDelta)}`);
   return mo2Commit(env,d,[],embed,origin);
 }
+/* A completed grow is one atomic ledger transaction: each actual material used
+   is deducted and all finished joint varieties are added together. No invented
+   fixed recipe/yield or bank movement. Old greenhouse-roll reports still work. */
+async function mo2GreenhouseGrow(env,body,origin){
+  const id=mo2NewId(body.id),actor=name(body.actor);
+  const water=mo2Count(body.waterUsed,'Water used',true);
+  const nutrients=mo2Count(body.plantNutritionUsed,'Plant Nutrition used',true);
+  const paper=mo2Count(body.rollingPaperUsed,'Rolling Paper used',true);
+  assert(Number.isInteger(paper),'Rolling Paper used must be a whole number');
+  assert(Array.isArray(body.joints)&&body.joints.length>=1&&body.joints.length<=5,
+    'Select at least one joint variety grown, up to five varieties');
+  const seen=new Set();
+  const joints=body.joints.map((row)=>{
+    assert(row&&typeof row==='object'&&!Array.isArray(row),'Invalid joint row');
+    const sku=mo2Sku(row.sku);
+    assert(MO2_GREENHOUSE_JOINT_SKUS.has(sku),'Select a registered joint variety');
+    assert(!seen.has(sku),'A joint variety can appear only once per grow');
+    seen.add(sku);
+    const quantity=mo2Count(row.quantity,'Joints made');
+    assert(Number.isInteger(quantity),'Joint yield must use whole joints');
+    return {sku,name:MO2_GREENHOUSE_JOINTS[sku],quantity};
+  });
+  const totalJoints=joints.reduce((n,row)=>n+row.quantity,0);
+  assert(totalJoints<=1000000,'Total joints made must be 1,000,000 or fewer');
+  const label=mo2Text(body.growLabel,65,'Grow label');
+  const notes=mo2Text(body.notes,400,'Grow notes');
+  const moves=[
+    {sku:'ing:water',delta:-water},
+    {sku:'ing:plant_nutrition',delta:-nutrients},
+    {sku:'ing:rolling_paper',delta:-paper},
+    ...joints.map(row=>({sku:row.sku,delta:row.quantity}))
+  ].filter(row=>row.delta!==0);
+  const d={id,kind:'stock',actor,action:'greenhouse_grow',product:'',
+    quantity:totalJoints,joints,waterUsed:water,plantNutritionUsed:nutrients,
+    rollingPaperUsed:paper,amountCents:0,bankDelta:0,status:'na',
+    growLabel:label,reason:'Completed multi-variety grow',notes};
+  const existing=await mo2Existing(env,id);
+  if(existing)return mo2Duplicate(existing,id,origin);
+  // Conditional event creation and all stock moves happen in one D1 batch.
+  // This protects against overlapping growers or stale browser inventory.
+  const conditions=[
+    {sku:'ing:water',used:water},
+    {sku:'ing:plant_nutrition',used:nutrients},
+    {sku:'ing:rolling_paper',used:paper}
+  ];
+  const checks=conditions.map(row=>
+    '(?=0 OR COALESCE((SELECT SUM(delta) FROM mo_stock_moves WHERE sku=\''+row.sku+'\'),0)>=?)').join(' AND ');
+  const conditional=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE '+checks);
+  const bind=[id,d.kind,d.product,d.actor,d.action,d.quantity,0,0,d.status,null,JSON.stringify(d)];
+  for(const row of conditions)bind.push(row.used,row.used);
+  const insert=env.DB.prepare(conditional).bind(...bind);
+  const updates=moves.map(move=>env.DB.prepare(
+    'INSERT INTO mo_stock_moves(event_id,sku,delta) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM mo_events WHERE id=? AND action=?)'
+  ).bind(id,move.sku,move.delta,id,'greenhouse_grow'));
+  let results;
+  try{results=await env.DB.batch([insert,...updates]);}
+  catch(error){
+    const duplicate=await mo2Existing(env,id);
+    if(duplicate)return mo2Duplicate(duplicate,id,origin);
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&results.slice(1).every(result=>result.meta?.changes===1),
+    'Not enough Water, Plant Nutrition or Rolling Paper. Refresh the Greenhouse and check ingredient stock.',409);
+  try{await moCheckInventoryAlerts(env);}catch(error){console.error('Greenhouse stock alert failed',String(error));}
+  const lines=[
+    '**Joint varieties made:**',
+    ...joints.map(row=>'• '+md(row.name)+': **+'+row.quantity+'**'),
+    '**Water used:** '+water,
+    '**Plant Nutrition used:** '+nutrients,
+    '**Rolling Paper used:** '+paper,
+    label?'**Grow label:** '+md(label):'',
+    '*All amounts are the grower’s reported actual quantities; no fixed recipe or bank movement was assumed.*'
+  ].filter(Boolean).join('\n').slice(0,3800);
+  const embed=mo2Receipt("ICE & FROST'S GREENHOUSE • COMPLETED GROW",d,
+    'No bank movement (materials were already purchased)',mo2StockDescription(moves),lines);
+  const sent=await postDiscord(env,embed);
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',id).run();
+  return json({ok:true,recorded:true,reportId:id,discordPosted:sent,
+    bankDeltaCents:0,stockUpdated:true,jointsMade:totalJoints},200,origin);
+}
+
 async function mo2GreenhouseRoll(env,body,origin){
   const id=mo2NewId(body.id),sku=mo2Sku(body.sku);
   assert(MO2_GREENHOUSE_JOINT_SKUS.has(sku),'Choose a registered Greenhouse joint variety');
@@ -1225,7 +1307,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='greenhouse-20261215-v1';
+const MO_STATE_CACHE_SCHEMA_VERSION='greenhouse-grow-20261215-v2';
 async function mo2State(env,origin){
   let cached=null;
   try{
@@ -1429,7 +1511,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1491,14 +1573,14 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
@@ -1520,6 +1602,7 @@ export default {
       if(path==="/api/v2/payment")return await mo2Mutation(env,()=>mo2Payment(env,body,origin));
       if(path==="/api/v2/bank")return await mo2Mutation(env,()=>mo2Bank(env,body,origin));
       if(path==="/api/v2/greenhouse-roll")return await mo2Mutation(env,()=>mo2GreenhouseRoll(env,body,origin));
+      if(path==="/api/v2/greenhouse-grow")return await mo2Mutation(env,()=>mo2GreenhouseGrow(env,body,origin));
       if(path==="/api/v2/stock")return await mo2Mutation(env,()=>mo2Stock(env,body,origin));
       if(path==="/api/v2/stock-set")return await mo2Mutation(env,()=>mo2SetExactStock(env,body,origin));
       if(path==="/api/v2/d-collect")return await mo2Mutation(env,()=>mo3CollectD(env,body,origin));
