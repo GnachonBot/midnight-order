@@ -1778,3 +1778,69 @@ test("Bandages cost $10 and Medical Bay Discord colours match regular purchase r
   assert.equal(receipt?.amountCents,3000);
   assert.equal(receipt?.paymentStatus,'paid');
 });
+
+test("Greenhouse rolling one joint consumes exactly one Rolling Paper atomically",async()=>{
+  const before=await s();
+  const buyId='MO-20261215-GHPAAB';
+  let response=await call('/api/v2/supplies',{
+    id:buyId,actor:'Ice RP',department:'greenhouse',payee:'Ice RP',
+    items:[ingred('ing:rolling_paper','Rolling Paper',12,5),
+      ingred('ing:water','Water',5,10),
+      ingred('ing:plant_nutrition','Plant Nutrition',5,25)],
+    customItems:[],deliveryFee:false,paymentStatus:'paid',notes:'Greenhouse purchasing'
+  });
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  assert.equal(response.body.bankDeltaCents,-23500);
+  const afterBuy=await s();
+  assert.equal(afterBuy.stock['ing:rolling_paper'],(before.stock['ing:rolling_paper']||0)+12);
+  assert.equal(afterBuy.stock['ing:water'],(before.stock['ing:water']||0)+5);
+  assert.equal(afterBuy.stock['ing:plant_nutrition'],(before.stock['ing:plant_nutrition']||0)+5);
+  assert.equal(afterBuy.bank.balanceCents,before.bank.balanceCents-23500);
+  assert.equal(afterBuy.paymentLedger.find(x=>x.id===buyId)?.amountCents,23500);
+  assert.equal(posted.at(-1).embeds[0].color,0xD4AF37);
+  const rollId='MO-20261215-GHPAAC';
+  response=await call('/api/v2/greenhouse-roll',{id:rollId,actor:'Frost RP',sku:'joint:og_kush',quantity:4,notes:'Four joints rolled'});
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  const afterRoll=await s();
+  assert.equal(afterRoll.stock['ing:rolling_paper'],afterBuy.stock['ing:rolling_paper']-4);
+  assert.equal(afterRoll.stock['joint:og_kush'],(afterBuy.stock['joint:og_kush']||0)+4);
+  assert.equal(afterRoll.stock['ing:water'],afterBuy.stock['ing:water']);
+  assert.equal(afterRoll.stock['ing:plant_nutrition'],afterBuy.stock['ing:plant_nutrition']);
+  assert.equal(afterRoll.bank.balanceCents,afterBuy.bank.balanceCents);
+  assert.equal(afterRoll.events.find(e=>e.id===rollId)?.details?.paperUsed,4);
+  assert.match(posted.at(-1).embeds[0].description,/Rolling Paper consumed.*4/);
+  const postedCount=posted.length;
+  response=await call('/api/v2/greenhouse-roll',{id:rollId,actor:'Frost RP',sku:'joint:og_kush',quantity:4,notes:'Four joints rolled'});
+  assert.equal(response.status,200);
+  assert.equal(response.body.alreadyProcessed,true);
+  assert.equal(posted.length,postedCount);
+  assert.equal((await s()).stock['ing:rolling_paper'],afterRoll.stock['ing:rolling_paper']);
+});
+test("Greenhouse prevents rolling more than paper held, with no partial joint stock",async()=>{
+  const before=await s();
+  const response=await call('/api/v2/greenhouse-roll',{
+    id:'MO-20261215-GHPAAD',actor:'Ice RP',sku:'joint:gelato',
+    quantity:1000000,notes:'Expected shortage'
+  });
+  assert.equal(response.status,409,JSON.stringify(response.body));
+  const after=await s();
+  assert.equal(after.stock['joint:gelato']||0,before.stock['joint:gelato']||0);
+  assert.equal(after.stock['ing:rolling_paper'],before.stock['ing:rolling_paper']);
+  assert.equal(after.events.some(e=>e.id==='MO-20261215-GHPAAD'),false);
+});
+test("Greenhouse UI shows five joints and $5/$10/$25 supply prices",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.match(html,/data-view="greenhouse"/);
+  assert.match(html,/greenhouse\.css/);
+  assert.match(app,/function greenhouseRollDraft/);
+  assert.match(app,/function submitGreenhouseRoll/);
+  assert.match(app,/function isGreenhouseLedgerEvent/);
+  assert.match(app,/greenhouse-roll/);
+  assert.match(config,/sku:"ing:rolling_paper",name:"Rolling Paper",cost:5/);
+  assert.match(config,/sku:"ing:water",name:"Water",qty:5,cost:10/);
+  assert.match(config,/sku:"ing:plant_nutrition",name:"Plant Nutrition",qty:5,cost:25/);
+  for(const sku of ['joint:og_kush','joint:gelato','joint:shake','joint:ak47','joint:purple_haze'])
+    assert.match(config,new RegExp(sku));
+});
