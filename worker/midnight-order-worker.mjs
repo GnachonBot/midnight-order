@@ -838,6 +838,47 @@ async function mo2Bank(env,body,origin){
   const embed=mo2Receipt('JOINT BANK • '+action.toUpperCase(),d,mo2Signed(d.bankDelta),'',`**Reason:** ${md(d.reason)}\n**Bank change:** ${mo2Signed(d.bankDelta)}`);
   return mo2Commit(env,d,[],embed,origin);
 }
+async function mo2GreenhouseRoll(env,body,origin){
+  const id=mo2NewId(body.id),sku=mo2Sku(body.sku);
+  assert(MO2_GREENHOUSE_JOINT_SKUS.has(sku),'Choose a registered Greenhouse joint variety');
+  const quantity=mo2Count(body.quantity,'Joints rolled');
+  assert(Number.isInteger(quantity),'Joint quantities must be whole numbers');
+  const previous=await mo2Existing(env,id);
+  if(previous)return mo2Duplicate(previous,id,origin);
+  const d={id,kind:'stock',actor:name(body.actor),action:'greenhouse_roll',product:'',
+    sku,quantity,delta:quantity,paperUsed:quantity,amountCents:0,bankDelta:0,status:'na',
+    reason:'Rolled joint inventory',notes:mo2Text(body.notes,400,'Notes')};
+  const conditional=MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    "SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku='ing:rolling_paper')>=?");
+  const insert=env.DB.prepare(conditional).bind(
+    d.id,d.kind,d.product,d.actor,d.action,d.quantity,0,0,d.status,null,JSON.stringify(d),quantity);
+  const movePaper=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+    SELECT ?,'ing:rolling_paper',? WHERE EXISTS(SELECT 1 FROM mo_events WHERE id=? AND action='greenhouse_roll')`)
+    .bind(id,-quantity,id);
+  const moveJoint=env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+    SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM mo_events WHERE id=? AND action='greenhouse_roll')`)
+    .bind(id,sku,quantity,id);
+  let result;
+  try{result=await env.DB.batch([insert,movePaper,moveJoint]);}
+  catch(err){
+    const duplicate=await mo2Existing(env,id);
+    if(duplicate)return mo2Duplicate(duplicate,id,origin);
+    throw err;
+  }
+  assert(result[0]?.meta?.changes===1&&result[1]?.meta?.changes===1&&result[2]?.meta?.changes===1,
+    'Not enough Rolling Paper in stock. Refresh the Greenhouse and buy or count the missing sheets.',409);
+  try{await moCheckInventoryAlerts(env);}catch(e){console.error('Greenhouse inventory alert failed',String(e));}
+  const detail='**Joint variety:** '+md(MO2_GREENHOUSE_JOINTS[sku])+
+    '\n**Joints recorded:** '+quantity+
+    '\n**Rolling Paper consumed:** '+quantity+' (1 per joint)'+
+    '\n**Water / Plant Nutrition:** no additional consumption from rolling alone.';
+  const embed=mo2Receipt("ICE & FROST'S GREENHOUSE • JOINTS ROLLED",d,'No bank movement',
+    mo2StockDescription([{sku:'ing:rolling_paper',delta:-quantity},{sku,delta:quantity}]),detail);
+  const sent=await postDiscord(env,embed);
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',id).run();
+  return json({ok:true,recorded:true,reportId:id,discordPosted:sent,bankDeltaCents:0,stockUpdated:true},200,origin);
+}
+
 async function mo2Stock(env,body,origin){
   const sku=mo2Sku(body.sku),delta=body.delta,medicalUse=body.action==='medical_use',
     greenhouseIn=body.action==='greenhouse_in',greenhouseOut=body.action==='greenhouse_out';
@@ -1478,6 +1519,7 @@ export default {
       if(path==="/api/v2/withdrawal")return await mo2Mutation(env,()=>mo2Withdrawal(env,body,origin));
       if(path==="/api/v2/payment")return await mo2Mutation(env,()=>mo2Payment(env,body,origin));
       if(path==="/api/v2/bank")return await mo2Mutation(env,()=>mo2Bank(env,body,origin));
+      if(path==="/api/v2/greenhouse-roll")return await mo2Mutation(env,()=>mo2GreenhouseRoll(env,body,origin));
       if(path==="/api/v2/stock")return await mo2Mutation(env,()=>mo2Stock(env,body,origin));
       if(path==="/api/v2/stock-set")return await mo2Mutation(env,()=>mo2SetExactStock(env,body,origin));
       if(path==="/api/v2/d-collect")return await mo2Mutation(env,()=>mo3CollectD(env,body,origin));
