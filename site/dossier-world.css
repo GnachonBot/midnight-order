@@ -180,3 +180,83 @@
 /* Megan Dexter's full-length, original RP chronicle keeps paragraph breaks. */
 .dossier-game-page-text{white-space:pre-line;overflow-wrap:anywhere}
 .mo-dossier-alias{margin:5px 0 0!important;color:#e4b3c9!important;font-size:11px!important;letter-spacing:.16em;text-transform:uppercase;font-weight:800}
+
+
+/* Family archive portrait upgrade.
+   The room portrait was a 120px tilted polaroid; member photographs now
+   occupy most of the room stage, without changing roster thumbnails.
+   Background dioramas and the inspect-room interaction remain visible. */
+@media (min-width:701px){
+  .dossier-game-file-body:has(.mo-room-portrait){
+    grid-template-columns:minmax(270px,1.14fr) minmax(0,1.36fr);
+    gap:clamp(18px,3vw,46px);
+  }
+}
+.dossier-game-room-stage .mo-room-portrait{
+  z-index:6;
+  left:50%;
+  right:auto;
+  top:51%;
+  bottom:auto;
+  width:min(78%,460px);
+  max-width:none;
+  height:min(80%,650px);
+  max-height:none;
+  aspect-ratio:auto;
+  border:4px solid #544739;
+  outline:1px solid #e1c487b3;
+  border-radius:3px;
+  background:linear-gradient(145deg,#312b29,#161419);
+  box-shadow:0 20px 55px #000e,0 0 30px #cbaa7533,inset 0 1px #fff4;
+  transform:translate(-50%,-49%);
+  overflow:hidden;
+}
+.dossier-game-room-stage .mo-room-portrait img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:center 27%;
+  filter:none;
+}
+.dossier-game-room-stage .mo-room-portrait:after{
+  content:'MIDNIGHT ORDER • PERSONNEL';
+  padding:9px 4px;
+  font-size:9px;
+  letter-spacing:.12em;
+  color:#f4dcad;
+  background:linear-gradient(0deg,#101014ed,#10101499);
+}
+.dossier-game-room-stage .mo-room-interact{z-index:8}
+@media(max-width:700px){
+  .dossier-game-file-body .dossier-game-room-stage:has(.mo-room-portrait){
+    height:40%;
+    min-height:0;
+    flex-shrink:0;
+  }
+  .dossier-game-room-stage .mo-room-portrait{
+    width:min(74%,350px);
+    height:calc(100% - 46px);
+    top:49%;
+    border-width:3px;
+    transform:translate(-50%,-50%);
+  }
+  .dossier-game-room-stage .mo-room-portrait:after{
+    font-size:7px;
+    padding:4px 3px;
+  }
+  .dossier-game-room-stage .mo-room-interact{
+    bottom:28px;
+    left:7px;
+    max-width:38%;
+  }
+}
+@media(max-width:700px) and (max-height:650px){
+  .dossier-game-file-body .dossier-game-room-stage:has(.mo-room-portrait){
+    height:33%;
+  }
+  .dossier-game-room-stage .mo-room-portrait{
+    height:calc(100% - 22px);
+    width:min(65%,300px);
+  }
+}
