@@ -84,7 +84,7 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
+function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';if(e.action==='discord_overview')return 'Discord full stock & bank overview';if(e.action==='member_alias_set')return 'Member nickname linked: '+(e.details?.alias||'')+' → '+(e.details?.canonical||'');if(e.action==='member_alias_remove')return 'Member nickname unlinked: '+(e.details?.alias||'');if(e.action==='deleted')return 'Deleted report • '+(e.details?.deletedKind||'test entry');if(e.action==='reconciled'&&e.product==='coke')return 'Previously handed-in Coke bricks • '+fmt(e.details?.bricksHandedIn||0);const labels={supplies:'Supplies receipt',production:e.product==='coke'?(e.details?.bricksHandedIn?'Coke run • '+e.details.bricksHandedIn+' bricks ('+e.details.estimatedBagsMin+'–'+e.details.estimatedBagsMax+' est.)':'Coke run'):`${PRODUCTS[e.product]||e.product} batch`,molly_buy:e.action==='sale'?'Buy Molly • member purchase':'Legacy Molly buy-in',d_collection:'D collected',withdrawal:`${PRODUCTS[e.product]||e.product} ${e.action==='sell'?'sale / out':'used / out'}`,payment:'Payment confirmation',bank:'Joint bank '+e.action,stock:'Stock correction'};return labels[e.kind]||e.kind;}
 function closeMenu(){const sidebar=$('sidebar');sidebar.classList.remove('open');$('mobile-shade').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');}
 function open(view,scroll=true){if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
@@ -771,22 +771,36 @@ function medicalBayConfirmed(){
   return S.remote.capabilities?.medicalBay===true;
 }
 
-function medicalRecentMarkup(){
-  const events=(S.remote.events||[]).filter(e=>
-    (e.kind==='supplies'&&e.details?.department==='medical')||
-    (e.kind==='stock'&&String(e.details?.sku||'').startsWith('med:'))
-  ).slice(0,6);
-  return events.length?events.map(e=>{
-    const d=e.details||{};
-    const isPurchase=e.kind==='supplies';
-    const title=isPurchase?'Medical Bay restock':e.action==='medical_use'?'Medical supplies used':e.action==='set_exact'?'Medical stock counted':'Medical stock adjusted';
-    const movement=isPurchase?(d.items||[]).map(i=>i.name+' +'+fmt(i.quantity)).join(' · '):
-      (skuMap.get(d.sku)?.name||d.sku||'Medical supply')+' '+(Number(d.delta)>0?'+':'')+fmt(d.delta);
-    return `<div class="medical-recent-entry"><div><strong>${esc(title)}</strong><small>${esc(date(e.createdAt))} • ${esc(e.actor)} • ${esc(movement)}</small></div>
-      <span class="medical-entry-amount">${isPurchase?cash(e.amountCents):'STOCK'}</span></div>`;
-  }).join(''):'<p class="panel-desc">No Medical Bay movements have been recorded yet. Your first stock purchase or use will appear here.</p>';
+// The Medical Bay uses the same shared receipts, stock moves, payment
+// confirmations and bank events as every other part of Midnight Order.
+function isMedicalLedgerEvent(e){
+  if(!e)return false;
+  const d=e.details||{};
+  if(e.kind==='supplies')return d.department==='medical'||e.department==='medical'||
+    (d.items||[]).some(item=>String(item.sku||'').startsWith('med:'));
+  if(e.kind==='stock')return String(d.sku||e.sku||'').startsWith('med:');
+  if(e.kind==='payment'){
+    const parent=(S.remote.events||[]).find(row=>row.id===e.relatedId);
+    return !!parent&&isMedicalLedgerEvent(parent);
+  }
+  return false;
 }
-
+function medicalRecentMarkup(limit=8){
+  const events=(S.remote.events||[]).filter(isMedicalLedgerEvent).slice(0,limit);
+  return events.length?events.map(e=>{
+    const d=e.details||{},purchase=e.kind==='supplies',payment=e.kind==='payment';
+    const items=purchase?(d.items||[]).map(i=>i.name+' +'+fmt(i.quantity)).join(' · '):
+      payment?'Related receipt '+(e.relatedId||'unknown'):
+      (skuMap.get(d.sku)?.name||d.sku||'Medical supply')+' '+(Number(d.delta)>0?'+':'')+fmt(d.delta);
+    const badge=payment?('Bank '+(e.bankDeltaCents?signed(e.bankDeltaCents):'$0.00')):
+      purchase?(cash(e.amountCents||0)+(Number(e.amountCents)>0?'':' • PRICE TBD')):'STOCK';
+    const status=payment?(e.paymentStatus==='paid'?'payment settled':'payment reversed'):
+      purchase?(Number(e.amountCents)>0?e.paymentStatus==='paid'?'paid from bank':e.paymentStatus==='unpaid'?'not paid • owed':'pending • owed':'$0 inventory-only'):'no bank change';
+    return '<div class="medical-recent-entry"><div><strong>'+esc(jobName(e))+'</strong><small>'+
+      esc(date(e.createdAt))+' • '+esc(e.actor)+' • '+esc(items)+'</small><small>'+esc(status)+' · '+esc(e.id)+'</small></div>'+
+      '<span class="medical-entry-amount">'+esc(badge)+'</span></div>';
+  }).join(''):'<p class="panel-desc">No Medical Bay transactions have been recorded yet. Purchases and usage will appear here and in the full report log.</p>';
+}
 function medicalPage(){
   const ready=medicalBaySupported();
   const total=MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0);
