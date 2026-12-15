@@ -25,8 +25,11 @@
 .medical-panel-icon{width:37px;height:37px;display:grid;place-items:center;font-size:21px;border:1px solid #76b69b8b;color:#8adeb8;background:#13423959;border-radius:8px}
 .medical-panel-heading h3{font:19px 'Cinzel',Georgia,serif;margin:0;color:#d7f4e6}
 .medical-panel-heading p{font-size:11px;color:#b3c6ba;margin:4px 0 0}
-.medical-buy-row{display:grid;grid-template-columns:minmax(95px,1fr) minmax(65px,90px) minmax(72px,105px);align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #9bc2ae26}
+.medical-buy-row{display:grid;grid-template-columns:minmax(110px,1fr) minmax(60px,75px) minmax(80px,105px) minmax(78px,100px);align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #9bc2ae26}
 .medical-buy-row strong{color:#e0f4ea;font-size:13px}
+.medical-buy-heading strong{font-size:10px;letter-spacing:.055em;color:#a5d5c2}
+.medical-buy-price{font-variant-numeric:tabular-nums}
+.medical-line-total{text-align:right;color:#a6eed0!important;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px!important}
 .medical-buy-row small{display:block;color:#92ad9f;font-size:10px;margin-top:3px}
 .medical-buy-row .form-input{width:100%;min-width:0}
 .medical-unit-price{color:#d1e5d9;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;font-size:13px}
@@ -53,5 +56,15 @@
 .medical-stock-page .history-tools .panel-title{color:#a7e3c2}
 @keyframes medicalGlow{0%,100%{opacity:.68;transform:scale(.96)}50%{opacity:1;transform:scale(1)}}
 @media(max-width:1050px){.medical-stock-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.medical-bay-workspace{grid-template-columns:1fr}}
-@media(max-width:530px){.medical-stock-grid{gap:8px}.medical-stock-card{padding:12px}.medical-hero{padding:17px}.medical-hero-symbol{font-size:58px}.medical-hero h2{font-size:24px}.medical-buy-row{grid-template-columns:minmax(85px,1fr) 70px 78px;gap:8px}.medical-buy-row strong{font-size:12px}}
+@media(max-width:530px){.medical-stock-grid{gap:8px}.medical-stock-card{padding:12px}.medical-hero{padding:17px}.medical-hero-symbol{font-size:58px}.medical-hero h2{font-size:24px}.medical-buy-heading{display:none}.medical-buy-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}.medical-buy-row>div:first-child{grid-column:1 / -1}.medical-buy-row .medical-buy-qty{grid-column:1}.medical-buy-row .medical-buy-price{grid-column:2}.medical-line-total{grid-column:1 / -1;font-size:13px!important}.medical-buy-row strong{font-size:12px}.medical-recent-entry{flex-wrap:wrap}.medical-entry-amount{max-width:100%;white-space:normal}}
 @media(prefers-reduced-motion:reduce){.medical-hero-symbol{animation:none}}
+
+/* Cross-linked bank timeline and Tink's dossier share the same visual language. */
+.medical-bank-linked{border:1px solid #6c937954}
+.medical-bank-linked .panel-title{color:#a9e4c5}
+.medical-bank-linked .medical-recent{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.medical-bank-linked .medical-recent-entry{background:linear-gradient(135deg,#17312774,#1e242684)}
+.medical-dossier-link{margin-top:14px;border-top:1px solid #a6c7af4d;padding-top:13px;color:#d5eada}
+.medical-dossier-link h4{margin:0 0 12px;color:#a2d6b7;font-family:'Cinzel',Georgia,serif;font-size:13px}
+.medical-dossier-link p{font-size:11px;line-height:1.6;color:#b4d0bd}
+.medical-dossier-link button{margin:8px 0 0}
