@@ -11,7 +11,7 @@ window.MIDNIGHT_MEGAN_DOSSIER=Object.freeze({
   role:"Quartermaster",
   rank:"CONSIGLIERE",
   level:3,
-  photo:"https://gnachonbot.github.io/midnight-order/assets/megan-dexter-portrait.webp",
+  photo:"https://gnachonbot.github.io/midnight-order/assets/megan-dexter-portrait-hd.webp",
   description:`Megan is not a woman who needs to announce her authority. Her presence speaks before she does.
 
 Calculated, observant, and deliberate, she understands that power is rarely found in the loudest voice in the room. She prefers to listen, study, and remember. Every conversation is an opportunity to learn, every relationship an investment, and every decision carries purpose.
