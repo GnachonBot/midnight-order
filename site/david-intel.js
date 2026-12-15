@@ -1,10 +1,27 @@
 (()=>{"use strict";
 const CATS=[{"id":"handoff","name":"Gang hand-off","short":"HAND-OFF","icon":"⇄"},{"id":"turf","name":"Gang turf","short":"TURF","icon":"◆"},{"id":"selling","name":"Selling area","short":"SELLING","icon":"＄"},{"id":"meeting","name":"Meet-up","short":"MEETING","icon":"◎"},{"id":"safehouse","name":"Safehouse","short":"SAFE","icon":"⌂"},{"id":"business","name":"Business","short":"BUSINESS","icon":"▣"},{"id":"other","name":"Other intel","short":"INTEL","icon":"✧"}];
 const STYLES={atlas:"Atlas",satelite:"Satellite",grid:"Grid"};
+const ICONS=[{"id":"pin","name":"Map pin","path":"<path d=\"M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/>"},{"id":"house","name":"House / safehouse","path":"<path d=\"m3 10 9-7 9 7\"/><path d=\"M5 9v12h14V9\"/><path d=\"M9 21v-7h6v7\"/>"},{"id":"car","name":"Car / vehicle","path":"<path d=\"m5 11 2-6h10l2 6\"/><rect x=\"3\" y=\"10\" width=\"18\" height=\"9\" rx=\"2\"/><path d=\"M7 19v2m10-2v2M5 14h2m10 0h2\"/>"},{"id":"shop","name":"Shop / seller","path":"<path d=\"M3 9h18l-2-6H5L3 9Z\"/><path d=\"M4 9v12h16V9M9 21v-8h6v8\"/>"},{"id":"cash","name":"Money / sale","path":"<rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M5 12h2m10 0h2\"/>"},{"id":"package","name":"Package / hand-off","path":"<path d=\"m12 2 9 5v10l-9 5-9-5V7l9-5Z\"/><path d=\"m3 7 9 5 9-5M12 12v10M7.5 4.5l9 5\"/>"},{"id":"handshake","name":"Meeting / contact","path":"<path d=\"m2 10 5-5 5 2 3-2 7 6-4 8-4-2-2 2-3-2-2 1-5-5Z\"/><path d=\"m9 11 3-2 6 6m-6-1 4 3\"/>"},{"id":"shield","name":"Gang / turf","path":"<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z\"/><path d=\"m9 12 2 2 4-4\"/>"},{"id":"flag","name":"Flag / territory","path":"<path d=\"M5 22V3m0 1c5-3 9 3 14 0v10c-5 3-9-3-14 0\"/>"},{"id":"warehouse","name":"Warehouse / storage","path":"<path d=\"m2 9 10-6 10 6v12H2V9Z\"/><path d=\"M7 21v-9h10v9M7 15h10\"/>"},{"id":"star","name":"Important spot","path":"<path d=\"m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7.1L12 18.2l-6.3 3.3 1.2-7.1-5.1-5 7.1-1L12 2Z\"/>"},{"id":"skull","name":"Danger / threat","path":"<path d=\"M12 2a9 9 0 0 0-9 9c0 4 2 6 5 7v4h8v-4c3-1 5-3 5-7a9 9 0 0 0-9-9Z\"/><circle cx=\"9\" cy=\"12\" r=\"1\"/><circle cx=\"15\" cy=\"12\" r=\"1\"/><path d=\"m12 14-1 2h2l-1-2ZM10 18v4m4-4v4\"/>"},{"id":"radio","name":"Radio / comms","path":"<rect x=\"5\" y=\"7\" width=\"14\" height=\"15\" rx=\"2\"/><path d=\"m7 7 9-5M9 11h6M9 16h2m4 0h1\"/>"},{"id":"eye","name":"Lookout / surveillance","path":"<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"}];
+const CATEGORY_STYLES={"handoff":{"icon":"package","color":"#e59f55"},"turf":{"icon":"shield","color":"#ca6475"},"selling":{"icon":"cash","color":"#4eb58f"},"meeting":{"icon":"handshake","color":"#62c4e2"},"safehouse":{"icon":"house","color":"#71b69c"},"business":{"icon":"shop","color":"#b68bd9"},"other":{"icon":"pin","color":"#6897d4"}};
+const COLOUR_SWATCHES=["#e59f55","#ca6475","#4eb58f","#62c4e2","#71b69c","#b68bd9","#6897d4","#f3ce71","#e68faf","#ffffff"];
+const MAX_PIN_ZOOM=6;
+const iconById=id=>ICONS.find(item=>item.id===id)||ICONS[0];
+const markerIconId=item=>iconById(item.icon||CATEGORY_STYLES[item.category]?.icon||'pin').id;
+const markerColour=item=>/^#[\da-fA-F]{6}$/.test(item?.color||'')?item.color:CATEGORY_STYLES[item?.category]?.color||'#6897d4';
+const diSvg=(id)=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'+iconById(id).path+'</svg>';
+const diMarkerMarkup=(item,selected=false)=>'<span class="di-map-pin'+(selected?' selected':'')+'" style="--di-pin-colour:'+markerColour(item)+'"><span class="di-map-pin-symbol">'+diSvg(markerIconId(item))+'</span></span>';
+
 const D={api:null,actor:null,notify:null,page:null,offline:null,esc:null,makeRef:null,connected:false,
   pins:[],people:[],loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
-  style:"atlas",tab:"pins",filter:"all",search:"",kind:"",id:"",mode:"list",draft:null,busy:false};
+  style:"atlas",tab:"pins",visibleCategories:new Set(CATS.map(item=>item.id)),search:"",kind:"",id:"",mode:"list",draft:null,busy:false};
 try{const s=localStorage.getItem("midnight-order-david-map-style");if(STYLES[s])D.style=s;}catch{}
+try{
+  const raw=localStorage.getItem("midnight-order-david-visible-layers");
+  if(raw!==null){
+    const ids=JSON.parse(raw);
+    if(Array.isArray(ids))D.visibleCategories=new Set(ids.filter(id=>CATS.some(c=>c.id===id)));
+  }
+}catch{}
 const $=id=>document.getElementById(id);
 const root=()=>document.getElementById("david-intel-root");
 const safe=v=>D.esc(String(v??""));
@@ -111,7 +128,7 @@ function diInitMap(){
   const L=window.L;
   const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
   const bounds=[[0,0],[8192,8192]];
-  const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:5,zoomControl:true,attributionControl:false,
+  const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:MAX_PIN_ZOOM,zoomControl:true,attributionControl:false,
     scrollWheelZoom:true,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
   map.fitBounds(bounds);
   D.map=map;D.markers=L.layerGroup().addTo(map);
@@ -135,7 +152,7 @@ function diSetTiles(style){
   D.style=style;
   try{localStorage.setItem("midnight-order-david-map-style",style);}catch{}
   D.tiles=L.tileLayer("https://viruxe.github.io/gtav-map-tiles/"+style+"/{z}/{x}-{y}.webp",{
-    minZoom:0,maxZoom:5,tileSize:256,noWrap:true,bounds:[[0,0],[8192,8192]],
+    minZoom:0,maxZoom:MAX_PIN_ZOOM,maxNativeZoom:5,tileSize:256,noWrap:true,bounds:[[0,0],[8192,8192]],
     errorTileUrl:"",className:"di-map-tile"});
   D.tiles.addTo(D.map);
 }
@@ -150,7 +167,7 @@ function diDrawPickMarker(x,y){
 
 function diFilteredPins(){
   const q=D.search.trim().toLowerCase();
-  return D.pins.filter(pin=>(D.filter==="all"||pin.category===D.filter)&&
+  return D.pins.filter(pin=>D.visibleCategories.has(pin.category)&&
     (!q||[pin.title,pin.category,pin.district,pin.faction,pin.details,...(pin.tags||[])]
       .some(value=>String(value||"").toLowerCase().includes(q))));
 }
@@ -167,10 +184,9 @@ function diUpdateMarkers(){
   D.markers.clearLayers();
   const L=window.L;
   for(const pin of diFilteredPins()){
-    const c=cat(pin.category),selected=D.kind==="pin"&&D.id===pin.id;
-    const icon=L.divIcon({className:"di-leaflet-icon",html:
-      '<span class="di-map-pin di-pin-'+safe(pin.category)+(selected?' selected':'')+
-      '" role="presentation">'+c.icon+'</span>',iconSize:[30,38],iconAnchor:[15,36]});
+    const selected=D.kind==="pin"&&D.id===pin.id;
+    const icon=L.divIcon({className:"di-leaflet-icon",html:diMarkerMarkup(pin,selected),
+      iconSize:[36,44],iconAnchor:[18,42]});
     const marker=L.marker([pin.y,pin.x],{icon,title:pin.title,keyboard:true});
     marker.bindTooltip(safe(pin.title),{direction:"top",offset:[0,-28],opacity:.95});
     marker.on("click",()=>diOpen("pin",pin.id,true));
@@ -225,7 +241,12 @@ function diOpen(kind,id,fly){
   D.tab=kind==="pin"?"pins":"people";
   if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
   diUpdate();
-  if(fly&&kind==="pin"&&D.map)D.map.setView([item.y,item.x],Math.max(D.map.getZoom(),3),{animate:true});
+  if(fly&&kind==="pin"&&D.map){
+    const targetZoom=Math.min(MAX_PIN_ZOOM,D.map.getMaxZoom());
+    const prefersReducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if(prefersReducedMotion)D.map.setView([item.y,item.x],targetZoom,{animate:false});
+    else D.map.flyTo([item.y,item.x],targetZoom,{animate:true,duration:.8});
+  }
 }
 
 function diOpenEditor(kind,item,position){
@@ -403,7 +424,7 @@ function diBind(){
   root().addEventListener("click",e=>{
     if(e.target.closest("#di-edit")){const record=getRecord(D.kind,D.id);if(record)diOpenEditor(record.kind,record);}
     else if(e.target.closest("#di-delete"))void diDelete();
-    else if(e.target.closest("#di-focus")){const r=getRecord("pin",D.id);if(r&&D.map)D.map.setView([r.y,r.x],4,{animate:true});}
+    else if(e.target.closest("#di-focus")){const r=getRecord("pin",D.id);if(r)diOpen("pin",r.id,true);}
   });
   root().addEventListener("submit",e=>{
     if(e.target.id==="di-editor-form"){e.preventDefault();void diSave();}
