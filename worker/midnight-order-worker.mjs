@@ -843,9 +843,9 @@ async function mo2Bank(env,body,origin){
    fixed recipe/yield or bank movement. Old greenhouse-roll reports still work. */
 async function mo2GreenhouseGrow(env,body,origin){
   const id=mo2NewId(body.id),actor=name(body.actor);
-  const water=mo2Count(body.waterUsed,'Water used',true);
-  const nutrients=mo2Count(body.plantNutritionUsed,'Plant Nutrition used',true);
-  const paper=mo2Count(body.rollingPaperUsed,'Rolling Paper used',true);
+  const water=mo2Count(body.waterUsed,'Water used');
+  const nutrients=mo2Count(body.plantNutritionUsed,'Plant Nutrition used');
+  const paper=mo2Count(body.rollingPaperUsed,'Rolling Paper used');
   assert(Number.isInteger(paper),'Rolling Paper used must be a whole number');
   assert(Array.isArray(body.joints)&&body.joints.length>=1&&body.joints.length<=5,
     'Select at least one joint variety grown, up to five varieties');
@@ -862,6 +862,7 @@ async function mo2GreenhouseGrow(env,body,origin){
   });
   const totalJoints=joints.reduce((n,row)=>n+row.quantity,0);
   assert(totalJoints<=1000000,'Total joints made must be 1,000,000 or fewer');
+  assert(paper>=totalJoints,'At least one Rolling Paper is required per finished joint. Enter extra sheets if some were wasted.');
   const label=mo2Text(body.growLabel,65,'Grow label');
   const notes=mo2Text(body.notes,400,'Grow notes');
   const moves=[
@@ -910,7 +911,7 @@ async function mo2GreenhouseGrow(env,body,origin){
     '**Plant Nutrition used:** '+nutrients,
     '**Rolling Paper used:** '+paper,
     label?'**Grow label:** '+md(label):'',
-    '*All amounts are the grower’s reported actual quantities; no fixed recipe or bank movement was assumed.*'
+    '*All ingredients are actual grower-entered quantities. At least one Rolling Paper per joint; additional sheets may be recorded. No fixed Water/Fertiliser recipe or bank movement.*'
   ].filter(Boolean).join('\n').slice(0,3800);
   const embed=mo2Receipt("ICE & FROST'S GREENHOUSE • COMPLETED GROW",d,
     'No bank movement (materials were already purchased)',mo2StockDescription(moves),lines);
