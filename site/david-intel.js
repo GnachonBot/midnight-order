@@ -409,5 +409,11 @@ function diBind(){
     if(e.target.id==="di-editor-form"){e.preventDefault();void diSave();}
   });
 }
-window.MIDNIGHT_DAVID_INTEL=Object.freeze({mount:diMount,leave:diLeave});
+function diRefresh(connected){
+  const was=D.connected;
+  D.connected=!!connected;
+  if(!was&&D.connected)diLoad(true);
+  if(root())diStatus();
+}
+window.MIDNIGHT_DAVID_INTEL=Object.freeze({mount:diMount,leave:diLeave,refresh:diRefresh});
 })();
