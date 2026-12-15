@@ -840,6 +840,11 @@ function medicalPage(){
     </div><div class="medical-hero-symbol" aria-hidden="true">✚</div>
   </section>
   ${supportedMessage}
+  <section class="medical-bay-finance" aria-label="Shared bank and Medical Bay accounting">
+    <div class="medical-finance-kpi"><span>SHARED JOINT BANK</span><strong id="medical-bank-balance">${cash(S.remote.bank?.balanceCents||0)}</strong><small>Paid medical purchases reduce this amount.</small></div>
+    <div class="medical-finance-kpi"><span>MONEY OWED TO MEMBERS</span><strong id="medical-bank-owed">${cash(S.remote.bank?.owedCents||0)}</strong><small>Includes unpaid priced Medical Bay receipts.</small></div>
+    <div class="medical-finance-kpi"><span>MEDICAL REPORTS IN RECENT LOG</span><strong id="medical-report-count">${fmt((S.remote.events||[]).filter(isMedicalLedgerEvent).length)}</strong><small>Purchases, stock use and payment confirmations.</small></div>
+  </section>
   <section class="card card-pad">
     <div class="medical-section-heading"><h3>Full medical stock</h3>
       <button type="button" class="button button-quiet" data-go="stock">View / correct exact counts ↗</button></div>
@@ -1035,6 +1040,9 @@ function syncMedicalLive(){
   });
   APP.querySelectorAll('[data-med-stock-inline]').forEach(el=>el.textContent=fmt(stockQty(el.dataset.medStockInline)));
   if($('medical-total-items'))$('medical-total-items').textContent=fmt(MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0))+' total items recorded';
+  if($('medical-bank-balance'))$('medical-bank-balance').textContent=cash(S.remote.bank?.balanceCents||0);
+  if($('medical-bank-owed'))$('medical-bank-owed').textContent=cash(S.remote.bank?.owedCents||0);
+  if($('medical-report-count'))$('medical-report-count').textContent=fmt((S.remote.events||[]).filter(isMedicalLedgerEvent).length);
   if($('medical-recent'))$('medical-recent').innerHTML=medicalRecentMarkup();
   medicalBuyPreview();medicalUsePreview();
 }
