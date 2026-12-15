@@ -581,6 +581,140 @@ async function moLogisticsDelete(env,body,origin){
   return json({ok:true,deleted:true,jobId:id,deletedBy:actor,noBankChange:true,noStockChange:true},200,origin);
 }
 
+/* DAVID / CITY INTELLIGENCE — shared GTA V RP map pins and people files.
+ * Completely separate from finance, stock, and the real-world maps.
+ * Lazy D1 tables work on existing deployments without a schema reset.
+ * RP names record authorship; there is no authentication / permission boundary.
+ */
+const MO_DAVID_PINS_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_pins (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL,
+  pos_x REAL NOT NULL, pos_y REAL NOT NULL, district TEXT NOT NULL DEFAULT '',
+  faction TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]', confidence TEXT NOT NULL DEFAULT 'reported',
+  created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL
+)`;
+const MO_DAVID_PEOPLE_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_people (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, alias TEXT NOT NULL DEFAULT '',
+  faction TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL DEFAULT '',
+  linked_pins_json TEXT NOT NULL DEFAULT '[]', confidence TEXT NOT NULL DEFAULT 'reported',
+  created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL
+)`;
+const MO_DAVID_PIN_CATEGORIES=new Set(['handoff','turf','selling','meeting','safehouse','business','other']);
+const MO_DAVID_CONFIDENCE=new Set(['reported','confirmed','outdated']);
+async function moDavidEnsure(env){
+  await env.DB.prepare(MO_DAVID_PINS_TABLE).run();
+  await env.DB.prepare(MO_DAVID_PEOPLE_TABLE).run();
+}
+function moDavidParsePin(row){
+  return {id:row.id,kind:'pin',title:row.title,category:row.category,
+    x:Number(row.pos_x),y:Number(row.pos_y),district:row.district,faction:row.faction,
+    details:row.details,tags:JSON.parse(row.tags_json),confidence:row.confidence,
+    createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
+    createdAt:row.created_at,updatedAt:row.updated_at};
+}
+function moDavidParsePerson(row){
+  return {id:row.id,kind:'person',title:row.title,alias:row.alias,faction:row.faction,
+    description:row.description,details:row.details,lastSeen:row.last_seen,
+    linkedPins:JSON.parse(row.linked_pins_json),confidence:row.confidence,
+    createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
+    createdAt:row.created_at,updatedAt:row.updated_at};
+}
+async function moDavidList(env,origin){
+  await moDavidEnsure(env);
+  const [pinRows,peopleRows]=await Promise.all([
+    env.DB.prepare('SELECT * FROM mo_david_pins ORDER BY updated_at DESC,id DESC LIMIT 500').all(),
+    env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all()
+  ]);
+  return json({ok:true,feature:'david-city-intelligence',
+    pins:(pinRows.results||[]).map(moDavidParsePin),
+    people:(peopleRows.results||[]).map(moDavidParsePerson),
+    noStockChange:true,noBankChange:true},200,origin);
+}
+function moDavidArray(raw,label,max,limit){
+  assert(Array.isArray(raw)&&raw.length<=max,'Too many '+label);
+  const result=raw.map((item,i)=>mo2Text(item,limit,label+' '+(i+1),true));
+  assert(new Set(result.map(x=>x.toLowerCase())).size===result.length,'Duplicate '+label);
+  return result;
+}
+function moDavidCoordinates(n,label){
+  assert(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=8192,
+    label+' must be on the GTA V map (0–8192)');
+  return Math.round(n*100)/100;
+}
+async function moDavidSave(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor);
+  const revision=body.revision;
+  assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid file revision');
+  const kind=body.kind;
+  assert(kind==='pin'||kind==='person','Choose a map pin or person file');
+  const title=mo2Text(body.title,100,kind==='pin'?'Place name':'Person name',true);
+  const confidence=body.confidence||'reported';
+  assert(MO_DAVID_CONFIDENCE.has(confidence),'Invalid verification status');
+  await moDavidEnsure(env);
+  const now=new Date().toISOString();
+  let params,columns,values,updates,table;
+  if(kind==='pin'){
+    const category=body.category;
+    assert(MO_DAVID_PIN_CATEGORIES.has(category),'Unknown city intelligence pin category');
+    const x=moDavidCoordinates(body.x,'Map X'),y=moDavidCoordinates(body.y,'Map Y');
+    const district=mo2Text(body.district??'',110,'Area name');
+    const faction=mo2Text(body.faction??'',110,'Gang or faction');
+    const details=mo2Text(body.details??'',3500,'Pin intelligence');
+    const tags=moDavidArray(body.tags,'search tags',12,45);
+    table='mo_david_pins';
+    columns='title,category,pos_x,pos_y,district,faction,details,tags_json,confidence';
+    params=[title,category,x,y,district,faction,details,JSON.stringify(tags),confidence];
+  }else{
+    const alias=mo2Text(body.alias??'',110,'Alias');
+    const faction=mo2Text(body.faction??'',110,'Association');
+    const description=mo2Text(body.description??'',3200,'Person description');
+    const details=mo2Text(body.details??'',4000,'Person notes');
+    const lastSeen=mo2Text(body.lastSeen??'',150,'Last known RP area');
+    const linkedPins=moDavidArray(body.linkedPins,'linked map pins',25,32);
+    for(const pinId of linkedPins)mo2NewId(pinId);
+    table='mo_david_people';
+    columns='title,alias,faction,description,details,last_seen,linked_pins_json,confidence';
+    params=[title,alias,faction,description,details,lastSeen,JSON.stringify(linkedPins),confidence];
+  }
+  if(revision===0){
+    try{
+      const names=columns.split(',');
+      await env.DB.prepare("INSERT INTO "+table+" (id,"+columns+
+        ",created_by,updated_by,revision,created_at,updated_at) VALUES ("+
+        ['?',...names.map(()=>'?'),'?','?',1,'?','?'].join(',')+")")
+        .bind(id,...params,author,author,now,now).run();
+    }catch(error){
+      if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))
+        fail('A record with that reference already exists. Reload David’s files.',409);
+      throw error;
+    }
+  }else{
+    const names=columns.split(',');
+    const sql="UPDATE "+table+" SET "+names.map(col=>col+'=?').join(',')+
+      ",updated_by=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?";
+    const result=await env.DB.prepare(sql).bind(...params,author,now,id,revision).run();
+    assert(result.meta?.changes===1,'This record was edited or removed by someone else. Refresh David’s files.',409);
+  }
+  const row=await env.DB.prepare("SELECT * FROM "+table+" WHERE id=?").bind(id).first();
+  return json({ok:true,saved:true,record:kind==='pin'?moDavidParsePin(row):moDavidParsePerson(row),
+    noBankChange:true,noStockChange:true},200,origin);
+}
+async function moDavidDelete(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor);
+  const kind=body.kind;
+  assert(kind==='pin'||kind==='person','Choose a map pin or person file');
+  assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid file revision');
+  await moDavidEnsure(env);
+  const table=kind==='pin'?'mo_david_pins':'mo_david_people';
+  const outcome=await env.DB.prepare("DELETE FROM "+table+" WHERE id=? AND revision=?")
+    .bind(id,body.revision).run();
+  assert(outcome.meta?.changes===1,'This record was edited or removed by someone else. Refresh David’s files.',409);
+  return json({ok:true,deleted:true,id,kind,deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
+}
+
 const MO_DOSSIER_TABLE="CREATE TABLE IF NOT EXISTS mo_family_dossiers(id TEXT PRIMARY KEY,description TEXT NOT NULL DEFAULT '',history TEXT NOT NULL DEFAULT '',photo TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')";
 function moDossierPhoto(raw){
   assert(typeof raw==='string','Photo must be an image URL or an uploaded picture');
@@ -1395,7 +1529,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='medical-six-items-20261215-v2';
+const MO_STATE_CACHE_SCHEMA_VERSION='david-city-intel-20261215-v1';
 async function mo2State(env,origin){
   let cached=null;
   try{
@@ -1599,7 +1733,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1661,20 +1795,21 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
       if(path==="/api/v2/state")return await mo2State(env,origin);
       if(path==="/api/v2/dossiers")return await moDossierList(env,origin);
       if(path==="/api/v2/logistics")return await moLogisticsList(env,origin);
+      if(path==="/api/v2/david-intel")return await moDavidList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
       // Personnel edits are independent of Discord and do not touch the ledger.
@@ -1686,6 +1821,11 @@ export default {
         const body=await parseBody(request,18000);
         return path==="/api/v2/logistics-save"
           ?await moLogisticsSave(env,body,origin):await moLogisticsDelete(env,body,origin);
+      }
+      if(path==="/api/v2/david-save"||path==="/api/v2/david-delete"){
+        const body=await parseBody(request,24000);
+        return path==="/api/v2/david-save"
+          ?await moDavidSave(env,body,origin):await moDavidDelete(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
