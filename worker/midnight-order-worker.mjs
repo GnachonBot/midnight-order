@@ -591,6 +591,7 @@ const MO_DAVID_PINS_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_pins (
   pos_x REAL NOT NULL, pos_y REAL NOT NULL, district TEXT NOT NULL DEFAULT '',
   faction TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]', confidence TEXT NOT NULL DEFAULT 'reported',
+  marker_icon TEXT NOT NULL DEFAULT 'pin', marker_color TEXT NOT NULL DEFAULT '#4c9cad',
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL
 )`;
@@ -603,15 +604,35 @@ const MO_DAVID_PEOPLE_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_people (
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL
 )`;
 const MO_DAVID_PIN_CATEGORIES=new Set(['handoff','turf','selling','meeting','safehouse','business','other']);
+const MO_DAVID_MARKER_ICONS=new Set([
+  'pin','house','car','shop','cash','package','handshake','shield',
+  'flag','warehouse','star','skull','radio','eye'
+]);
 const MO_DAVID_CONFIDENCE=new Set(['reported','confirmed','outdated']);
 async function moDavidEnsure(env){
   await env.DB.prepare(MO_DAVID_PINS_TABLE).run();
   await env.DB.prepare(MO_DAVID_PEOPLE_TABLE).run();
+  // Existing production databases already have the original table.
+  // Add only the new optional style columns; never drop/rebuild RP records.
+  const columns=(await env.DB.prepare('PRAGMA table_info(mo_david_pins)').all()).results||[];
+  const names=new Set(columns.map(row=>row.name));
+  for(const [name,ddl] of [
+    ['marker_icon',"ALTER TABLE mo_david_pins ADD COLUMN marker_icon TEXT NOT NULL DEFAULT 'pin'"],
+    ['marker_color',"ALTER TABLE mo_david_pins ADD COLUMN marker_color TEXT NOT NULL DEFAULT '#4c9cad'"]
+  ]){
+    if(!names.has(name)){
+      try{await env.DB.prepare(ddl).run();}
+      catch(error){
+        if(!/duplicate column name/i.test(String(error)))throw error;
+      }
+    }
+  }
 }
 function moDavidParsePin(row){
   return {id:row.id,kind:'pin',title:row.title,category:row.category,
     x:Number(row.pos_x),y:Number(row.pos_y),district:row.district,faction:row.faction,
     details:row.details,tags:JSON.parse(row.tags_json),confidence:row.confidence,
+    icon:row.marker_icon||'pin',color:row.marker_color||'#4c9cad',
     createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
     createdAt:row.created_at,updatedAt:row.updated_at};
 }
@@ -664,9 +685,14 @@ async function moDavidSave(env,body,origin){
     const faction=mo2Text(body.faction??'',110,'Gang or faction');
     const details=mo2Text(body.details??'',3500,'Pin intelligence');
     const tags=moDavidArray(body.tags,'search tags',12,45);
+    const icon=body.icon??'pin',color=body.color??'#4c9cad';
+    assert(typeof icon==='string'&&MO_DAVID_MARKER_ICONS.has(icon),
+      'Choose a registered map pin symbol');
+    assert(typeof color==='string'&&/^#[0-9a-fA-F]{6}$/.test(color),
+      'Choose a valid six-digit hex pin colour');
     table='mo_david_pins';
-    columns='title,category,pos_x,pos_y,district,faction,details,tags_json,confidence';
-    params=[title,category,x,y,district,faction,details,JSON.stringify(tags),confidence];
+    columns='title,category,pos_x,pos_y,district,faction,details,tags_json,confidence,marker_icon,marker_color';
+    params=[title,category,x,y,district,faction,details,JSON.stringify(tags),confidence,icon,color.toLowerCase()];
   }else{
     const alias=mo2Text(body.alias??'',110,'Alias');
     const faction=mo2Text(body.faction??'',110,'Association');
@@ -1529,7 +1555,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='david-city-intel-20261215-v1';
+const MO_STATE_CACHE_SCHEMA_VERSION='david-pin-layers-20261215-v2';
 async function mo2State(env,origin){
   let cached=null;
   try{
