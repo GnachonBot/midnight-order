@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-bandages-v4-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-ledger-v3-20261215/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
