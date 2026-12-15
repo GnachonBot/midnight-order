@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
+  assert.match(html,/app\.js\?v=megan-dossier-v1-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
+  assert.match(html,/app\.js\?v=megan-dossier-v1-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=alchemist-v1-20261215/);
+  assert.match(html,/app\.js\?v=megan-dossier-v1-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=alchemist-v1-20261215/);
+  assert.match(index,/app\.js\?v=megan-dossier-v1-20261215/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2188,4 +2188,78 @@ test("Alchemist boiling entrance lasts at least eight seconds with optional orig
   assert.match(css,/@keyframes alchSteam/);
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(css,/pointer-events:none/);
+});
+
+test("Megan Dexter's complete RP dossier is separated into biography and pre-family history",()=>{
+  const profileSrc=readFileSync(new URL('../site/megan-dossier.js',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
+  const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
+  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
+  const fixture={};
+  new Function('window',profileSrc)(fixture);
+  const profile=fixture.MIDNIGHT_MEGAN_DOSSIER;
+  assert.equal(profile.name,'Megan');
+  assert.equal(profile.fullName,'Megan Dexter');
+  assert.equal(profile.alias,'The Glitch');
+  assert.equal(profile.role,'Quartermaster');
+  assert.equal(profile.rank,'CONSIGLIERE');
+  assert.equal(profile.level,3);
+  assert.match(profile.description,/Megan is not a woman who needs to announce her authority/);
+  assert.match(profile.description,/Quartermaster and Consigliere/);
+  assert.match(profile.description,/loyalty is currency\. Respect is earned/);
+  assert.match(profile.history,/Ballas/);
+  assert.match(profile.history,/The Underground/);
+  assert.match(profile.history,/motorcycle clubs/);
+  assert.match(profile.history,/The Sanctuary/);
+  assert.match(profile.history,/Rank 03 — Consigliere and Quartermaster/);
+  assert.match(profile.history,/now, her allegiance has a home\./);
+  assert.ok(profile.description.length>900&&profile.description.length<=1600);
+  assert.ok(profile.history.length<4000);
+  assert.match(profile.photo,/assets\/megan-dexter-portrait\.webp$/);
+  assert.match(html,/megan-dossier\.js\?v=megan-dossier-v1-20261215/);
+  assert.match(html,/dossier-world\.css\?v=megan-dossier-v1-20261215/);
+  assert.match(html,/app\.js\?v=megan-dossier-v1-20261215/);
+  assert.match(app,/function dossierPagedText/);
+  assert.match(css,/white-space:pre-line/);
+  assert.match(app,/maxlength="1600"/);
+  assert.match(worker,/mo2Text\(body\.description\?\?'',1600,'Description'\)/);
+  assert.match(world,/THE GLITCH’S PLANNING ROOM/);
+  const image=readFileSync(new URL('../site/assets/megan-dexter-portrait.webp',import.meta.url));
+  assert.ok(image.length>=4000);
+  assert.equal(image.subarray(0,4).toString(),'RIFF');
+  assert.equal(image.subarray(8,12).toString(),'WEBP');
+});
+
+test("Megan's supplied profile is shown until a new D1 dossier is deliberately saved",()=>{
+  const profileSrc=readFileSync(new URL('../site/megan-dossier.js',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const win={};
+  new Function('window',profileSrc)(win);
+  const start=app.indexOf('function dossierMembers(){');
+  const end=app.indexOf('function dossierEnsureAudio(){',start);
+  assert.ok(start>0&&end>start);
+  const membersFn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','window',
+    app.slice(start,end)+'\nreturn dossierMembers();');
+  const roster=[
+    {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
+    {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}
+  ];
+  const args=(cache)=>membersFn(cache,['megan','ana'],roster,
+    {megan:'Quartermaster',ana:'Outrider'},win);
+  const noSaved=args(null);
+  assert.equal(noSaved[0].description,win.MIDNIGHT_MEGAN_DOSSIER.description);
+  assert.equal(noSaved[0].history,win.MIDNIGHT_MEGAN_DOSSIER.history);
+  assert.equal(noSaved[0].photo,win.MIDNIGHT_MEGAN_DOSSIER.photo);
+  assert.equal(noSaved[0].name,'Megan','Ledger identity stays Megan');
+  assert.equal(noSaved[1].description,undefined,'Other dossiers do not change');
+  const oldRecord=args({profiles:[{id:'megan',description:'Old short notes',
+    history:'Old history',photo:'',updatedAt:'2026-12-14T12:00:00Z'}]});
+  assert.equal(oldRecord[0].description,win.MIDNIGHT_MEGAN_DOSSIER.description);
+  const edited=args({profiles:[{id:'megan',description:'New personal edit',
+    history:'Edited background',photo:'',updatedAt:'2026-12-16T12:00:00Z'}]});
+  assert.equal(edited[0].description,'New personal edit');
+  assert.equal(edited[0].history,'Edited background');
+  assert.equal(edited[0].photo,'','Intentional photo removal remains possible');
 });
