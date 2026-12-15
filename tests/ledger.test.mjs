@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-ledger-v2-20261215/);
+  assert.match(html,/app\.js\?v=medical-ledger-v3-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-ledger-v2-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-ledger-v3-20261215/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
@@ -1724,9 +1724,12 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/medicalRecentMarkup\(10\)/);
   assert.match(app,/S\.filter==='medical'\?isMedicalLedgerEvent\(e\)/);
   assert.match(app,/medical-bank-linked/);
+  assert.match(app,/medical-bank-balance/);
+  assert.match(app,/medical-bank-owed/);
+  assert.match(app,/medical-report-count/);
   assert.match(app,/TINK’S MEDICAL BAY • LIVE CHEST STOCK/);
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=medical-ledger-v2-20261215/);
+  assert.match(html,/app\.js\?v=medical-ledger-v3-20261215/);
 });
