@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'david-city-intel-20261215-v1');
+  assert.equal(live.stateCacheVersion,'david-pin-layers-20261215-v2');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'david-city-intel-20261215-v1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'david-pin-layers-20261215-v2');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'david-city-intel-20261215-v1');
+  assert.equal(r.body.workerBuild,'david-pin-layers-20261215-v2');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(index,/app\.js\?v=david-pin-layers-v2-20261215/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2220,7 +2220,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2344,7 +2344,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
 });
 
 test("Four uploaded full-resolution personnel portraits preserve the exact original image sizes",()=>{
@@ -2378,7 +2378,7 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=david-intel-v1-20261215/);
+  assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
@@ -2522,8 +2522,8 @@ test("David's new GTA V command room has a real interactive map, searchable pin 
   const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
   const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
   assert.match(index,/data-view="david"/);
-  assert.match(index,/david-intel\.css\?v=david-intel-v1-20261215/);
-  assert.match(index,/david-intel\.js\?v=david-intel-v1-20261215/);
+  assert.match(index,/david-intel\.css\?v=david-pin-layers-v2-20261215/);
+  assert.match(index,/david-intel\.js\?v=david-pin-layers-v2-20261215/);
   assert.match(index,/leaflet@1\.9\.4\/dist\/leaflet\.js/);
   assert.match(app,/david:"David's City Intelligence"/);
   assert.match(app,/MIDNIGHT_DAVID_INTEL\?\.mount/);
@@ -2541,4 +2541,114 @@ test("David's new GTA V command room has a real interactive map, searchable pin 
   assert.match(css,/@media\(max-width:900px\)/);
   assert.match(css,/prefers-reduced-motion:reduce/);
   assert.doesNotThrow(()=>new Function(js));
+});
+
+
+test("David's pins save individually selected SVG symbols and hex colours with revision-safe edits",async()=>{
+  const initial=await s(),numPosts=posted.length;
+  const id='MO-20261215-DAVPIN';
+  const data={id,kind:'pin',actor:'Tiff RP',revision:0,title:'Safe house for the crew',
+    category:'safehouse',x:4980.45,y:6270.3,district:'Los Santos',faction:'Order',
+    details:'Fictional RP house location',tags:['safehouse','home'],
+    confidence:'reported',icon:'house',color:'#ff48aa'};
+  const save=await call('/api/v2/david-save',data);
+  assert.equal(save.status,200,JSON.stringify(save.body));
+  assert.equal(save.body.record.icon,'house');
+  assert.equal(save.body.record.color,'#ff48aa');
+  const reloaded=(await call('/api/v2/david-intel')).body.pins.find(p=>p.id===id);
+  assert.equal(reloaded.icon,'house');
+  assert.equal(reloaded.color,'#ff48aa');
+  const recolour=await call('/api/v2/david-save',{...data,revision:1,actor:'Rick RP',
+    icon:'car',color:'#00C3ff'});
+  assert.equal(recolour.status,200,JSON.stringify(recolour.body));
+  assert.equal(recolour.body.record.color,'#00c3ff');
+  assert.equal(recolour.body.record.icon,'car');
+  assert.equal(recolour.body.record.revision,2);
+  assert.equal(recolour.body.record.updatedBy,'Rick RP');
+  assert.equal((await call('/api/v2/david-save',{...data,revision:1})).status,409);
+  assert.deepEqual((await s()).bank,initial.bank);
+  assert.deepEqual((await s()).stock,initial.stock);
+  assert.equal(posted.length,numPosts);
+});
+test("David's marker symbol and colour fields reject unsupported or unsafe values",async()=>{
+  const base={id:'MO-20261215-DAVPBA',kind:'pin',actor:'Ana RP',revision:0,
+    title:'RP marker',category:'other',x:1500,y:3000,district:'',faction:'',
+    details:'',tags:[],confidence:'reported',icon:'pin',color:'#abcdef'};
+  for(const invalid of [{icon:'custom<script>'},{icon:'dragon'},{color:'red'},
+    {color:'#123'},{color:'#ff0000;background:url(x)'},{color:1234}]){
+    const response=await call('/api/v2/david-save',{...base,...invalid});
+    assert.equal(response.status,422,JSON.stringify({invalid,body:response.body}));
+  }
+  const oldClient=await call('/api/v2/david-save',{...base,id:'MO-20261215-DAVPBB',icon:undefined,color:undefined});
+  assert.equal(oldClient.status,200,JSON.stringify(oldClient.body));
+  assert.equal(oldClient.body.record.icon,'pin');
+  assert.equal(oldClient.body.record.color,'#4c9cad');
+  const columns=db.prepare('PRAGMA table_info(mo_david_pins)').all();
+  assert.ok(columns.some(c=>c.name==='marker_icon'));
+  assert.ok(columns.some(c=>c.name==='marker_color'));
+});
+test("David's map supports independent visible layers, reusable house pin styles, and closer zoom",()=>{
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.match(js,/const ICONS=/);
+  for(const id of ['pin','house','car','shop','cash','package','handshake',
+    'shield','flag','warehouse','star','skull','radio','eye']){
+    assert.match(js,new RegExp('"id":"'+id+'"'));
+  }
+  assert.match(js,/diSvg\(/);
+  assert.match(js,/name="di-icon"/);
+  assert.match(js,/type="color" value=/);
+  assert.match(js,/diMarkerMarkup/);
+  assert.match(js,/data-di-swatch/);
+  assert.match(js,/data-di-layer-action="all"/);
+  assert.match(js,/data-di-layer-action="none"/);
+  assert.match(js,/data-di-layer="/);
+  assert.match(js,/midnight-order-david-visible-layers/);
+  assert.match(js,/visibleCategories\.has\(pin\.category\)/);
+  assert.match(js,/const MAX_PIN_ZOOM=6/);
+  assert.match(js,/maxZoom:MAX_PIN_ZOOM/);
+  assert.match(js,/maxNativeZoom:5/);
+  assert.match(js,/\.flyTo\(\[item\.y,item\.x\],targetZoom/);
+  assert.match(js,/diOpen\("pin",r\.id,true\)/);
+  assert.match(css,/\.di-layer-item:has\(input:not\(:checked\)\)/);
+  assert.match(css,/\.di-marker-editor/);
+  assert.match(css,/\.di-icon-picker/);
+  assert.match(css,/\.di-colour-swatch/);
+  assert.match(css,/\.di-map-wrap \.di-map-pin/);
+  assert.match(css,/@media\(max-width:590px\)/);
+  assert.match(html,/david-intel\.css\?v=david-pin-layers-v2-20261215/);
+  assert.match(html,/david-intel\.js\?v=david-pin-layers-v2-20261215/);
+  assert.doesNotThrow(()=>new Function(js));
+});
+test("Existing David map pins acquire safe marker columns without deleting historical D1 data",async()=>{
+  // Recreate the old layout exactly as it exists on deployed Cloudflare Workers.
+  db.exec("DROP TABLE IF EXISTS mo_david_pins");
+  db.exec("CREATE TABLE mo_david_pins ("+
+    "id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,"+
+    "pos_x REAL NOT NULL,pos_y REAL NOT NULL,district TEXT NOT NULL DEFAULT '',"+
+    "faction TEXT NOT NULL DEFAULT '',details TEXT NOT NULL DEFAULT '',"+
+    "tags_json TEXT NOT NULL DEFAULT '[]',confidence TEXT NOT NULL DEFAULT 'reported',"+
+    "created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,"+
+    "created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
+  db.prepare("INSERT INTO mo_david_pins ("+
+    "id,title,category,pos_x,pos_y,district,faction,details,tags_json,confidence,"+
+    "created_by,updated_by,revision,created_at,updated_at"+
+    ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+   .run('MO-20261215-DAVOLD','Old Los Santos hideout','safehouse',1234,3456,
+    'Vespucci','Old gang','An existing RP report','["history"]','confirmed',
+    'David RP','Ana RP',3,'2026-12-13T09:00:00Z','2026-12-14T10:00:00Z');
+  const result=await call('/api/v2/david-intel');
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  const pin=result.body.pins.find(p=>p.id==='MO-20261215-DAVOLD');
+  assert.ok(pin,'The existing pin should not have been erased by the migration');
+  assert.equal(pin.title,'Old Los Santos hideout');
+  assert.equal(pin.revision,3);
+  assert.equal(pin.confidence,'confirmed');
+  assert.deepEqual(pin.tags,['history']);
+  assert.equal(pin.icon,'pin');
+  assert.equal(pin.color,'#4c9cad');
+  const columns=db.prepare('PRAGMA table_info(mo_david_pins)').all();
+  assert.ok(columns.some(c=>c.name==='marker_icon'));
+  assert.ok(columns.some(c=>c.name==='marker_color'));
 });
