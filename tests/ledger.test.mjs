@@ -1432,7 +1432,7 @@ test('Photo uploads and profile edits validate size, target member, HTTPS and au
     {id:'unknown',actor:'Archivist RP',description:'X',history:'Y',photo:''},
     {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'http://example.org/portrait.jpg'},
     {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'javascript:alert(1)'},
-    {id:'rick',actor:'Archivist RP',description:'X'.repeat(901),history:'Y',photo:''},
+    {id:'rick',actor:'Archivist RP',description:'X'.repeat(1601),history:'Y',photo:''},
     {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'data:image/svg+xml;base64,AAAA'},
     {id:'rick',actor:'Archivist RP',description:'X',history:'Y',photo:'data:image/jpeg;base64,'+'A'.repeat(100001)}
   ];
@@ -1478,8 +1478,8 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
   const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
-  assert.match(html,/dossier-world\.js\?v=dossier-particles-v5-20261214/);
-  assert.match(html,/dossier-world\.css\?v=dossier-particles-v5-20261214/);
+  assert.match(html,/dossier-world\.js\?v=megan-dossier-v1-20261215/);
+  assert.match(html,/dossier-world\.css\?v=megan-dossier-v1-20261215/);
   assert.match(html,/dossier-particles\.js\?v=dossier-particles-v5-20261214/);
   assert.match(html,/dossier-particles\.css\?v=dossier-particles-v5-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
