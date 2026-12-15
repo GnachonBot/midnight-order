@@ -712,9 +712,13 @@ function dossierCard(p,index){
  */
 let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierTransitioning=false;
 const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
+// Full-resolution uploaded WebP sources: large dossier views must never upscale
+// the old 6–14 KB thumbnails. Small roster cards reuse the same sharp assets.
 const DOSSIER_DEFAULT_PORTRAITS=Object.freeze({
-  tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait.webp',
-  rick:'https://gnachonbot.github.io/midnight-order/assets/rick-portrait.webp'
+  ana:'https://gnachonbot.github.io/midnight-order/assets/ana-portrait-hd.webp',
+  rick:'https://gnachonbot.github.io/midnight-order/assets/rick-portrait-hd.webp',
+  tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait-hd.webp',
+  megan:'https://gnachonbot.github.io/midnight-order/assets/megan-dexter-portrait-hd.webp'
 });
 const DOSSIER_ROLES={
   tiff:'Alchemist',rick:'Ironkeeper',megan:'Quartermaster',
@@ -729,11 +733,13 @@ function dossierMembers(){
     const base=DOSSIER_ROSTER.find(p=>p.id===id);
     const saved=source.get(id)||{};
     const member={...base,...saved,role:DOSSIER_ROLES[id]||base.role};
-    // Megan's user-supplied biography and portrait are shipped with the site
-    // and shown until a crew member explicitly saves a custom D1 dossier.
-    // Existing edited D1 records, including intentional photo removal, win.
-    if(id==='tiff'&&!saved.photo)member.photo=DOSSIER_DEFAULT_PORTRAITS.tiff;
-    if(id==='rick'&&!saved.photo)member.photo=DOSSIER_DEFAULT_PORTRAITS.rick;
+    // Official high-resolution portraits for Ana, Rick, Tiff and Megan.
+    // A crew member's genuinely custom D1 image still takes precedence.
+    // Replace old built-in thumbnail references even when cached in D1.
+    const builtin=DOSSIER_DEFAULT_PORTRAITS[id];
+    const oldBuiltin=typeof saved.photo==='string'&&
+      /^https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/(?:ana|rick|tiff|megan-dexter)-portrait\.webp(?:\?.*)?$/i.test(saved.photo);
+    if(builtin&&(!saved.photo||oldBuiltin))member.photo=builtin;
     if(id==='megan'){
       const official=window.MIDNIGHT_MEGAN_DOSSIER;
       if(official){
@@ -743,7 +749,6 @@ function dossierMembers(){
         if(!isNewerSaved){
           member.description=official.description;
           member.history=official.history;
-          member.photo=official.photo;
         }
       }
     }
@@ -932,7 +937,7 @@ function renderDossierPage(){
       '<div class="dossier-game-file-body"><div class="dossier-game-portrait dossier-game-room-stage">'+
       (world?world.render(person.id):'<div class="dossier-game-monogram">'+esc(person.name[0])+'</div>')+
       (window.MIDNIGHT_DOSSIER_PARTICLES?.room(person.id)||'')+
-      (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait"></div>':'')+
+      (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait" decoding="async" fetchpriority="high"></div>':'')+
       '<button type="button" class="mo-room-interact">◇ INSPECT '+esc(world?.get(person.id)?.object||'THE ROOM')+'</button>'+
       '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
       '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.fullName||person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.level?'RANK 0'+person.level+' / '+(person.level===1?'THE DONNA':person.rank):person.rank)+'</p>'+(person.alias?'<p class="mo-dossier-alias">KNOWN AS '+esc(person.alias.toUpperCase())+'</p>':'')+'</div>'+
