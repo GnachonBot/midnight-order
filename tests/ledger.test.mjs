@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
+  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'logistics-20261215-v1');
+  assert.equal(live.stateCacheVersion,'medical-six-items-20261215-v2');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'logistics-20261215-v1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'medical-six-items-20261215-v2');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'logistics-20261215-v1');
+  assert.equal(r.body.workerBuild,'medical-six-items-20261215-v2');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-ledger-v3-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-six-v2-20261215/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
@@ -1651,11 +1651,16 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   assert.match(app,/D1: /);
   assert.match(app,/if\(S\.view==='medical'\)\{syncMedicalLive\(\);return;\}/);
   assert.match(css,/medical-stock-grid/);
-  for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
-    assert.match(config,new RegExp(sku));
-  assert.equal((config.match(/cost:0/g)||[]).length>=3,true);
-  assert.match(config,/sku:"med:bandages",name:"Bandages",cost:10/);
-  assert.match(html,/config\.js\?v=greenhouse-v1-20261215/);
+  for(const [sku,item,price] of [
+    ['med:bandages','Bandages',10],['med:oxy','Oxy',80],
+    ['med:morphine','Morphine',100],['med:xanax','Xanax',60],
+    ['med:ephedriane','Ephedriane',40],['med:promethazine','Promethazine',40]
+  ]){
+    assert.match(config,new RegExp('sku:"'+sku+'",name:"'+item+'",cost:'+price+'\\}'));
+  }
+  assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">6<\/span>/);
+  assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(html,/config\.js\?v=medical-six-v2-20261215/);
 });
 
 test("Medical Bay paid receipts update stock, joint bank and payment ledger together",async()=>{
@@ -1733,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
+  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2058,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=logistics-v1-20261215/);
+  assert.match(html,/app\.js\?v=medical-six-v2-20261215/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2073,4 +2078,75 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   assert.match(css,/@keyframes logiPageEnter/);
   assert.match(css,/prefers-reduced-motion:reduce/);
   assert.match(css,/pointer-events:none/);
+});
+
+test("All six Medical Bay items use the current RP prices and the two new stock SKUs",async()=>{
+  const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+  const medicalPrices=[
+    ['med:bandages','Bandages',10,1],
+    ['med:oxy','Oxy',80,2],
+    ['med:morphine','Morphine',100,1],
+    ['med:xanax','Xanax',60,3],
+    ['med:ephedriane','Ephedriane',40,2],
+    ['med:promethazine','Promethazine',40,4]
+  ];
+  for(const [sku,name,unitCost] of medicalPrices){
+    assert.match(config,new RegExp('sku:"'+sku+'",name:"'+name+'",cost:'+unitCost+'\\}'));
+  }
+  const before=await s(),receiptId='MO-20261215-MDPSAA';
+  const items=medicalPrices.map(([sku,name,unitCost,quantity])=>ingred(sku,name,quantity,unitCost));
+  const expected=69000;
+  const paid=await call('/api/v2/supplies',{
+    id:receiptId,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    vendor:'RP supplier',items,customItems:[],deliveryFee:false,
+    paymentStatus:'paid',notes:'Updated six-item medical stock prices'
+  });
+  assert.equal(paid.status,200,JSON.stringify(paid.body));
+  assert.equal(paid.body.bankDeltaCents,-expected);
+  assert.equal(paid.body.stockUpdated,true);
+  assert.equal(paid.body.discordPosted,true);
+  assert.equal(posted.at(-1).embeds[0].color,0xD4AF37);
+  const after=await s();
+  for(const [sku,_,__,quantity] of medicalPrices){
+    assert.equal(after.stock[sku],(before.stock[sku]||0)+quantity,sku);
+  }
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents-expected);
+  assert.equal(after.bank.owedCents,before.bank.owedCents);
+  assert.equal(after.paymentLedger.find(e=>e.id===receiptId)?.amountCents,expected);
+  const event=after.events.find(e=>e.id===receiptId);
+  assert.equal(event.details.department,'medical');
+  assert.equal(event.details.items.length,6);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mo_stock_moves WHERE event_id=?').get(receiptId).n,6);
+  assert.match(posted.at(-1).embeds[0].description,/Ephedriane/);
+  assert.match(posted.at(-1).embeds[0].description,/Promethazine/);
+});
+test("New Medical Bay items support unpaid receipts, real stock use and whole-item controls",async()=>{
+  const before=await s();
+  const id='MO-20261215-MDPSAB';
+  let result=await call('/api/v2/supplies',{
+    id,actor:'Tink RP',department:'medical',payee:'Tink RP',
+    items:[ingred('med:promethazine','Promethazine',2,40)],
+    customItems:[],deliveryFee:false,paymentStatus:'pending',
+    notes:'Promethazine replenishment awaiting payment'
+  });
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(posted.at(-1).embeds[0].color,0xE24A4A);
+  let after=await s();
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  assert.equal(after.bank.owedCents,before.bank.owedCents+8000);
+  assert.equal(after.stock['med:promethazine'],(before.stock['med:promethazine']||0)+2);
+  const useId='MO-20261215-MDPSAC';
+  result=await call('/api/v2/stock',{
+    id:useId,actor:'Tink RP',action:'medical_use',sku:'med:ephedriane',delta:-1,
+    reason:'Roleplay medical supplies used',notes:'Medical Bay deduction'
+  });
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  after=await s();
+  assert.equal(after.stock['med:ephedriane'],before.stock['med:ephedriane']-1);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  const invalid=await call('/api/v2/stock',{
+    id:'MO-20261215-MDPSAD',actor:'Tink RP',action:'medical_use',
+    sku:'med:promethazine',delta:-0.5,reason:'Fractional item not allowed',notes:''
+  });
+  assert.equal(invalid.status,422,JSON.stringify(invalid.body));
 });
