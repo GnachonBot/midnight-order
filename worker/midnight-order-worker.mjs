@@ -181,7 +181,14 @@ const MO2_RECIPES = {
   molly:['product:meth','ing:pill_bottle','product:coke'],
   coke:['ing:powdered_milk','ing:brick']
 };
-const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly']);
+const MO2_MEDICAL_CATALOG = Object.freeze({
+  'med:bandages':'Bandages',
+  'med:oxy':'Oxy',
+  'med:morphine':'Morphine',
+  'med:xanax':'Xanax'
+});
+const MO2_MEDICAL_SKUS = new Set(Object.keys(MO2_MEDICAL_CATALOG));
+const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly',...MO2_MEDICAL_SKUS]);
 const MO2_EVENT_INSERT = `INSERT INTO mo_events(id,kind,product,actor,action,quantity,amount_cents,bank_delta_cents,payment_status,related_id,details_json)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)`;
 const MO2_STOCK_INSERT = 'INSERT INTO mo_stock_moves(event_id,sku,delta) VALUES(?,?,?)';
@@ -210,6 +217,7 @@ function mo2Rows(raw,skus=null){
     assert(!seen.has(sku),'An item appears twice');seen.add(sku);
     const name=mo2Text(o.name,55,'item name',true);
     const quantity=mo2Count(o.quantity,'Item quantity');
+    if(MO2_MEDICAL_SKUS.has(sku))assert(Number.isInteger(quantity),'Medical Bay supplies must use whole item counts');
     const unitCents=mo2Cents(o.unitCost,'Unit cost');
     const lineCents=Math.round(quantity*unitCents);
     assert(Number.isSafeInteger(lineCents),'Total is too large');total+=lineCents;
@@ -243,7 +251,7 @@ function mo2Receipt(title,d,summary,stock='',details=''){
   return baseEmbed('🌙 MIDNIGHT ORDER • '+title,color,fields,details);
 }
 function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.quantity} × ${mo2Money(x.unitCents)} = **${mo2Money(x.lineCents)}**`).join('\n').slice(0,3800);}
-function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${x.sku.replace(/^(ing|product):/,'')}`).join(' • ').slice(0,1024);}
+function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||x.sku.replace(/^(ing|product):/,'')}`).join(' • ').slice(0,1024);}
 async function mo2Existing(env,id){return env.DB.prepare('SELECT id,discord_status FROM mo_events WHERE id=?').bind(id).first();}
 function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:id,alreadyProcessed:true,discordPosted:x.discord_status==='posted'},200,origin);}
 
@@ -253,6 +261,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 // equivalent. Physical chest brick records are NOT silently changed.
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
+  'med:bandages':'Bandages','med:oxy':'Oxy','med:morphine':'Morphine','med:xanax':'Xanax',
   'product:meth':'Meth Bags','product:weed':'Weed','product:molly':'Molly Pills',
   'product:coke':'Counted Coke Bags','ing:brick':'Coke Bricks (chest)',
   'ing:preservative':'Preservative','ing:bulk_gelatin':'Bulk Gelatin',
@@ -703,6 +712,14 @@ async function mo7ConfirmCokeBags(env,body,origin){
 async function mo2Supplies(env,body,origin){
   const stockRows=body.items,customRows=body.customItems??[];
   assert(Array.isArray(stockRows)&&Array.isArray(customRows),'Supply lines must be lists');
+  const medical=body.department==='medical';
+  assert(body.department===undefined||medical,'Unknown supplies department');
+  if(medical){
+    assert(stockRows.length>0&&stockRows.every(row=>row&&MO2_MEDICAL_SKUS.has(row.sku)),
+      'Medical Bay purchases must contain registered medical supplies only');
+    assert(customRows.length===0&&body.deliveryFee!==true,
+      'Medical Bay purchases cannot include custom receipt items or a delivery fee');
+  }
   assert(stockRows.length+customRows.length>=1&&stockRows.length+customRows.length<=20,
     'Choose between 1 and 20 total receipt items');
   assert(body.deliveryFee===undefined||typeof body.deliveryFee==='boolean','Invalid delivery fee selection');
@@ -725,7 +742,7 @@ async function mo2Supplies(env,body,origin){
   assert(total<=MO2_MAX_COST,'Total spending too large');
   const status=mo2Status(body.paymentStatus);
   const d={id:mo2NewId(body.id),kind:'supplies',actor:name(body.actor),
-    payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),
+    department:medical?'medical':'',payee:mo2Text(body.payee||body.actor,80,'Person to reimburse',true),
     product:'',items,customItems,deliveryFeeCents,subtotalCents,
     totalCents:total,amountCents:total,
     bankDelta:status==='paid'?-total:0,status,
@@ -739,9 +756,10 @@ async function mo2Supplies(env,body,origin){
     '**Delivery:** '+(deliveryFeeCents?mo2Money(deliveryFeeCents):'FREE ($0.00)'),
     '**TOTAL:** '+mo2Money(total),
     d.vendor?'**Bought from:** '+md(d.vendor):'',
-    '**Reimburse:** '+md(d.payee)
+    '**Reimburse:** '+md(d.payee),
+    medical&&items.some(item=>item.unitCents===0)?'*Medical supply prices are placeholders ($0.00) until confirmed; the recorded receipt amount is not automatically repriced later.*':''
   ].filter(Boolean).join('\n\n');
-  const embed=mo2Receipt('SUPPLIES PURCHASE RECEIPT',d,
+  const embed=mo2Receipt(medical?"TINK'S MEDICAL BAY • SUPPLY INTAKE":'SUPPLIES PURCHASE RECEIPT',d,
     `${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• pending bank payout'}`,
     mo2StockDescription(moves),description);
   return mo2Commit(env,d,moves,embed,origin);
@@ -803,10 +821,17 @@ async function mo2Bank(env,body,origin){
   return mo2Commit(env,d,[],embed,origin);
 }
 async function mo2Stock(env,body,origin){
-  const sku=mo2Sku(body.sku),delta=body.delta;
+  const sku=mo2Sku(body.sku),delta=body.delta,medicalUse=body.action==='medical_use';
+  assert(body.action===undefined||medicalUse,'Unknown stock action');
   assert(typeof delta==='number'&&Number.isFinite(delta)&&Math.abs(delta)>=.001&&Math.abs(delta)<=1000000&&Math.abs(delta*1000-Math.round(delta*1000))<0.00001,'Enter a non-zero stock adjustment');
-  const d={id:mo2NewId(body.id),kind:'stock',actor:name(body.actor),product:sku.startsWith('product:')?sku.slice(8):'',sku,quantity:delta,delta,amountCents:0,bankDelta:0,status:'na',reason:mo2Text(body.reason,180,'Reason',true),notes:mo2Text(body.notes,400,'Notes')};
-  return mo2Commit(env,d,[{sku,delta}],mo2Receipt('STOCK CORRECTION',d,'No bank movement',mo2StockDescription([{sku,delta}]),`**Reason:** ${md(d.reason)}`),origin);
+  if(MO2_MEDICAL_SKUS.has(sku))assert(Number.isInteger(delta),'Medical supplies require whole item counts');
+  if(medicalUse){
+    assert(MO2_MEDICAL_SKUS.has(sku)&&delta<0,'Medical use must remove a registered medical supply');
+    const row=await env.DB.prepare('SELECT COALESCE(SUM(delta),0) AS qty FROM mo_stock_moves WHERE sku=?').bind(sku).first();
+    assert((Number(row?.qty)||0)>=-delta,'Not enough medical stock recorded. Refresh and check the quantity.',409);
+  }
+  const d={id:mo2NewId(body.id),kind:'stock',actor:name(body.actor),product:sku.startsWith('product:')?sku.slice(8):'',action:medicalUse?'medical_use':'',sku,quantity:delta,delta,amountCents:0,bankDelta:0,status:'na',reason:mo2Text(body.reason,180,'Reason',true),notes:mo2Text(body.notes,400,'Notes')};
+  return mo2Commit(env,d,[{sku,delta}],mo2Receipt(medicalUse?"TINK'S MEDICAL BAY • STOCK USED":'STOCK CORRECTION',d,'No bank movement',mo2StockDescription([{sku,delta}]),`**Reason:** ${md(d.reason)}`),origin);
 }
 
 /* Set a physically counted exact stock quantity using a conditional ledger delta.
@@ -821,8 +846,8 @@ async function mo2SetExactStock(env,body,origin){
   assert(typeof expected==='number'&&Number.isFinite(expected)&&Math.abs(expected)<=1000000&&
     Math.abs(expected*1000-Math.round(expected*1000))<.00001,
     'Refresh stock before setting an exact quantity',409);
-  if(sku.startsWith('product:')||sku==='ing:brick')
-    assert(Number.isInteger(exact),'Finished products and chest bricks must be whole numbers');
+  if(sku.startsWith('product:')||sku==='ing:brick'||MO2_MEDICAL_SKUS.has(sku))
+    assert(Number.isInteger(exact),'Finished products, medical supplies and chest bricks must be whole numbers');
   const reason=mo2Text(body.reason,180,'Reason for stock count',true);
   const notes=mo2Text(body.notes,400,'Notes');
   const product=sku.startsWith('product:')?sku.slice(8):null;
@@ -1309,7 +1334,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
