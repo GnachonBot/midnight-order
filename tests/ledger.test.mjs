@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=greenhouse-v1-20261215/);
+  assert.match(html,/app\.js\?v=greenhouse-grow-v2-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'greenhouse-20261215-v1');
+  assert.equal(live.stateCacheVersion,'greenhouse-grow-20261215-v2');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'greenhouse-20261215-v1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'greenhouse-grow-20261215-v2');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'greenhouse-20261215-v1');
+  assert.equal(r.body.workerBuild,'greenhouse-grow-20261215-v2');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -1733,7 +1733,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=greenhouse-v1-20261215/);
+  assert.match(html,/app\.js\?v=greenhouse-grow-v2-20261215/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -1834,8 +1834,9 @@ test("Greenhouse UI shows five joints and $5/$10/$25 supply prices",()=>{
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   assert.match(html,/data-view="greenhouse"/);
   assert.match(html,/greenhouse\.css/);
-  assert.match(app,/function greenhouseRollDraft/);
-  assert.match(app,/function submitGreenhouseRoll/);
+  assert.match(app,/function greenhouseGrowDraft/);
+  assert.match(app,/function submitGreenhouseGrow/);
+  assert.match(app,/greenhouseGrowFormMarkup/);
   assert.match(app,/function isGreenhouseLedgerEvent/);
   assert.match(app,/greenhouse-roll/);
   assert.match(config,/sku:"ing:rolling_paper",name:"Rolling Paper",cost:5/);
@@ -1843,4 +1844,100 @@ test("Greenhouse UI shows five joints and $5/$10/$25 supply prices",()=>{
   assert.match(config,/sku:"ing:plant_nutrition",name:"Plant Nutrition",qty:5,cost:25/);
   for(const sku of ['joint:og_kush','joint:gelato','joint:shake','joint:ak47','joint:purple_haze'])
     assert.match(config,new RegExp(sku));
+});
+
+test("Completed Greenhouse grow records multiple joint varieties and exactly reported materials in one transaction",async()=>{
+  const before=await s();
+  const restock=await call('/api/v2/supplies',{
+    id:'MO-20261215-GROAAA',actor:'Ice RP',department:'greenhouse',payee:'Ice RP',
+    items:[ingred('ing:water','Water',24,10),
+      ingred('ing:plant_nutrition','Plant Nutrition',18,25),
+      ingred('ing:rolling_paper','Rolling Paper',30,5)],
+    customItems:[],deliveryFee:false,paymentStatus:'paid',notes:'Restock for completed grow'
+  });
+  assert.equal(restock.status,200,JSON.stringify(restock.body));
+  const ready=await s();
+  const id='MO-20261215-GROAAB';
+  const grow={
+    id,actor:'Frost RP',growLabel:'Evening harvest mixed strains',
+    waterUsed:7.5,plantNutritionUsed:3.25,rollingPaperUsed:11,
+    joints:[{sku:'joint:og_kush',quantity:8},{sku:'joint:gelato',quantity:3},
+      {sku:'joint:purple_haze',quantity:4}],
+    notes:'Grower reported actual amounts'
+  };
+  const outcome=await call('/api/v2/greenhouse-grow',grow);
+  assert.equal(outcome.status,200,JSON.stringify(outcome.body));
+  assert.equal(outcome.body.stockUpdated,true);
+  assert.equal(outcome.body.jointsMade,15);
+  assert.equal(outcome.body.bankDeltaCents,0);
+  const now=await s();
+  assert.equal(now.stock['ing:water'],ready.stock['ing:water']-7.5);
+  assert.equal(now.stock['ing:plant_nutrition'],ready.stock['ing:plant_nutrition']-3.25);
+  assert.equal(now.stock['ing:rolling_paper'],ready.stock['ing:rolling_paper']-11);
+  for(const [sku,qty] of [['joint:og_kush',8],['joint:gelato',3],['joint:purple_haze',4]])
+    assert.equal(now.stock[sku],(ready.stock[sku]||0)+qty,sku);
+  assert.equal(now.stock['joint:ak47']||0,ready.stock['joint:ak47']||0);
+  assert.equal(now.bank.balanceCents,ready.bank.balanceCents);
+  assert.equal(now.bank.owedCents,ready.bank.owedCents);
+  const evt=now.events.find(e=>e.id===id);
+  assert.equal(evt.action,'greenhouse_grow');
+  assert.equal(evt.details.joints.length,3);
+  assert.equal(evt.details.rollingPaperUsed,11);
+  assert.equal(evt.details.growLabel,'Evening harvest mixed strains');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mo_stock_moves WHERE event_id=?').get(id).n,6);
+  assert.match(posted.at(-1).embeds[0].title,/COMPLETED GROW/);
+  assert.match(posted.at(-1).embeds[0].description,/Gelato Joints/);
+  assert.match(posted.at(-1).embeds[0].description,/Water used.*7.5/);
+  const count=posted.length;
+  const again=await call('/api/v2/greenhouse-grow',grow);
+  assert.equal(again.status,200,JSON.stringify(again.body));
+  assert.equal(again.body.alreadyProcessed,true);
+  assert.equal(posted.length,count);
+  assert.equal((await s()).stock['joint:og_kush'],now.stock['joint:og_kush']);
+});
+test("Completed Greenhouse grows reject missing stock and bad multi-variety entries without partial mutations",async()=>{
+  const previous=await s();
+  const tooMuch=await call('/api/v2/greenhouse-grow',{
+    id:'MO-20261215-GROAAC',actor:'Ice RP',waterUsed:1000000,
+    plantNutritionUsed:0,rollingPaperUsed:0,
+    joints:[{sku:'joint:shake',quantity:2}]
+  });
+  assert.equal(tooMuch.status,409,JSON.stringify(tooMuch.body));
+  let after=await s();
+  assert.equal(after.stock['ing:water'],previous.stock['ing:water']);
+  assert.equal(after.stock['joint:shake']||0,previous.stock['joint:shake']||0);
+  assert.equal(after.events.some(e=>e.id==='MO-20261215-GROAAC'),false);
+  const cases=[
+    {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[]},
+    {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:0}]},
+    {waterUsed:-1,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:1}]},
+    {waterUsed:0,plantNutritionUsed:1,rollingPaperUsed:1.5,joints:[{sku:'joint:shake',quantity:1}]},
+    {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:1.5}]},
+    {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'joint:shake',quantity:1},{sku:'joint:shake',quantity:1}]},
+    {waterUsed:0,plantNutritionUsed:0,rollingPaperUsed:0,joints:[{sku:'product:weed',quantity:1}]}
+  ];
+  for(let i=0;i<cases.length;i++){
+    const id='MO-20261215-GROB'+String.fromCharCode(65+i)+'A';
+    const r=await call('/api/v2/greenhouse-grow',{id,actor:'Ice RP',...cases[i]});
+    assert.equal(r.status,422,JSON.stringify({case:i,body:r.body}));
+  }
+  after=await s();
+  assert.equal(after.stock['joint:shake']||0,previous.stock['joint:shake']||0);
+  assert.equal(after.bank.balanceCents,previous.bank.balanceCents);
+});
+test("Weed navigation is consolidated into Greenhouse without touching historical production data",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/data-view="weed"/);
+  assert.match(html,/data-view="greenhouse"/);
+  assert.match(app,/if\(view==='weed'\)view='greenhouse'/);
+  assert.match(app,/function greenhouseGrowDraft/);
+  assert.match(app,/data-gh-grow-joint/);
+  assert.match(app,/gh-grow-water/);
+  assert.match(app,/gh-grow-nutrition/);
+  assert.match(app,/gh-grow-paper/);
+  assert.match(app,/data-gh-stock="product:weed"/);
+  assert.match(config,/recipes:\s*\{/); // Preserve historic Weed configuration and API compatibility.
+  assert.match(html,/greenhouse\.css\?v=greenhouse-grow-v2-20261215/);
 });
