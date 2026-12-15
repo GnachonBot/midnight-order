@@ -276,6 +276,7 @@ function diOpenEditor(kind,item,position){
       icon:CATEGORY_STYLES.other.icon,color:CATEGORY_STYLES.other.color}:
       {kind:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
       linkedPins:[],confidence:"reported",revision:0};
+  D.editorCategory=D.draft.category||'other';
   diUpdate();
   $("di-detail")?.scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -322,11 +323,29 @@ function diEditorMarkup(){
   const opts=(items,current)=>items.map(([id,label])=>'<option value="'+safe(id)+'"'+(current===id?" selected":"")+'>'+safe(label)+'</option>').join("");
   const common='<div class="di-form-grid">'+input("di-title",people?"PERSON NAME *":"PLACE / PIN NAME *",r.title,100,people?"Person's RP name":"e.g. East Los Santos")+
     '<label class="di-form-field"><span>RELIABILITY</span><select id="di-confidence" class="form-select">'+opts([["reported","Reported"],["confirmed","Confirmed"],["outdated","Outdated"]],r.confidence)+'</select></label></div>';
+  const chosenIcon=markerIconId(r),chosenColour=markerColour(r);
+  const markerPicker='<section class="di-marker-editor">'+
+    '<div class="di-marker-heading"><div><strong>PIN SYMBOL & COLOUR</strong>'+
+      '<p>Choose what the marker looks like on the map. Each pin can have its own design.</p></div>'+
+      '<span id="di-pin-preview" class="di-pin-preview">'+diMarkerMarkup(r,true)+'</span></div>'+
+    '<div class="di-icon-picker" role="radiogroup" aria-label="Map marker symbol">'+ICONS.map(icon=>
+      '<label class="di-icon-choice" title="'+safe(icon.name)+'">'+
+        '<input type="radio" name="di-icon" value="'+safe(icon.id)+'"'+(chosenIcon===icon.id?' checked':'')+'>'+
+        '<span class="di-icon-art">'+diSvg(icon.id)+'</span>'+
+        '<span>'+safe(icon.name)+'</span></label>').join('')+'</div>'+
+    '<div class="di-colour-editor"><label class="di-form-field" for="di-pin-color"><span>PIN COLOUR</span>'+
+      '<input id="di-pin-color" type="color" value="'+chosenColour+'" aria-label="Custom pin colour"></label>'+
+      '<strong id="di-color-hex">'+safe(chosenColour.toUpperCase())+'</strong>'+
+      '<div class="di-colour-swatches" aria-label="Quick pin colours">'+COLOUR_SWATCHES.map(colour=>
+        '<button type="button" class="di-colour-swatch" data-di-swatch="'+colour+
+        '" style="--di-pin-colour:'+colour+'" aria-label="Set pin colour '+colour+'"></button>').join('')+
+      '</div></div></section>';
   const pinfields='<div class="di-form-grid"><label class="di-form-field"><span>INTEL TYPE</span><select id="di-category" class="form-select">'+
     opts(CATS.map(c=>[c.id,c.name]),r.category)+'</select></label>'+
     input("di-district","NEIGHBOURHOOD / AREA",r.district,110,"e.g. Mirror Park")+
     input("di-faction","GANG / FACTION (optional)",r.faction,110,"Crew or gang name")+'</div>'+
     '<div class="di-form-grid">'+input("di-x","MAP X (0–8192)",r.x,12)+input("di-y","MAP Y (0–8192)",r.y,12)+'</div>'+
+    markerPicker+
     '<p class="di-form-hint">For exact placement choose “Drop a map pin” and click the map. The coordinates here are map pixel positions, not in-game world coordinates.</p>'+
     area("di-description","INTELLIGENCE / WHAT HAPPENS HERE",r.details,3500,"Write what your character learned and how reliable it is.")+
     input("di-tags","SEARCH TAGS (comma separated)",(r.tags||[]).join(", "),600,"e.g. gangs, nighttime, deliveries");
@@ -361,7 +380,8 @@ function diReadForm(){
       throw Error("Choose a location on the map or enter valid X and Y coordinates from 0 to 8192.");
     if(tags.length>12)throw Error("Use no more than 12 search tags.");
     return {...base,category:str("di-category"),x,y,district:str("di-district"),faction:str("di-faction"),
-      details:str("di-description"),tags};
+      details:str("di-description"),tags,icon:root()?.querySelector('input[name="di-icon"]:checked')?.value||'pin',
+      color:str('di-pin-color')};
   }
   const linkedPins=[...root().querySelectorAll("[data-di-link]:checked")].map(x=>x.dataset.diLink);
   return {...base,alias:str("di-alias"),faction:str("di-faction"),
@@ -407,6 +427,38 @@ async function diDelete(){
   finally{D.busy=false;}
 }
 
+function diSetVisibleCategories(categories){
+  D.visibleCategories=new Set(categories.filter(id=>CATS.some(c=>c.id===id)));
+  try{localStorage.setItem('midnight-order-david-visible-layers',
+    JSON.stringify([...D.visibleCategories]));}catch{}
+  if(root())diUpdate();
+}
+function diUpdateMarkerPreview(){
+  const preview=$('di-pin-preview');
+  const colorInput=$('di-pin-color');
+  if(!preview||!colorInput)return;
+  const icon=root().querySelector('input[name="di-icon"]:checked')?.value||'pin';
+  const colour=colorInput.value;
+  preview.innerHTML=diMarkerMarkup({icon,color:colour},true);
+  if($('di-color-hex'))$('di-color-hex').textContent=colour.toUpperCase();
+  root().querySelectorAll('[data-di-swatch]').forEach(button=>
+    button.classList.toggle('active',button.dataset.diSwatch.toLowerCase()===colour.toLowerCase()));
+}
+function diCategoryStyleChanged(nextCategory){
+  if(!CATEGORY_STYLES[nextCategory])return;
+  const old=CATEGORY_STYLES[D.editorCategory]||CATEGORY_STYLES.other;
+  const input=$('di-pin-color');
+  const selected=root()?.querySelector('input[name="di-icon"]:checked');
+  if(input&&selected&&selected.value===old.icon&&
+      input.value.toLowerCase()===old.color.toLowerCase()){
+    input.value=CATEGORY_STYLES[nextCategory].color;
+    const next=root().querySelector('input[name="di-icon"][value="'+CATEGORY_STYLES[nextCategory].icon+'"]');
+    if(next)next.checked=true;
+  }
+  D.editorCategory=nextCategory;
+  diUpdateMarkerPreview();
+}
+
 function diBind(){
   root().addEventListener("click",e=>{
     const action=e.target.closest("[data-di-action]")?.dataset.diAction;
@@ -415,15 +467,41 @@ function diBind(){
       if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
       diUpdate();return;
     }
+    const layerAction=e.target.closest('[data-di-layer-action]')?.dataset.diLayerAction;
+    if(layerAction){
+      diSetVisibleCategories(layerAction==='all'?CATS.map(c=>c.id):[]);return;
+    }
+    const swatch=e.target.closest('[data-di-swatch]')?.dataset.diSwatch;
+    if(swatch&&$('di-pin-color')){$('di-pin-color').value=swatch;diUpdateMarkerPreview();return;}
     const tab=e.target.closest("[data-di-tab]")?.dataset.diTab;
     if(tab){D.tab=tab;D.mode="list";D.id="";D.kind="";D.draft=null;diUpdate();return;}
     const card=e.target.closest("[data-di-open]");
     if(card){diOpen(card.dataset.diKind,card.dataset.diOpen,true);return;}
     const linked=e.target.closest("[data-di-linked]");
-    if(linked){D.filter="all";D.search="";diOpen("pin",linked.dataset.diLinked,true);return;}
+    if(linked){
+      const pin=getRecord('pin',linked.dataset.diLinked);
+      if(pin){D.visibleCategories.add(pin.category);
+        try{localStorage.setItem('midnight-order-david-visible-layers',JSON.stringify([...D.visibleCategories]));}catch{}
+        D.search='';diOpen('pin',pin.id,true);
+      }
+      return;
+    }
   });
   $("di-search").addEventListener("input",e=>{D.search=e.target.value;diRenderList();diUpdateMarkers();});
-  $("di-filter").addEventListener("change",e=>{D.filter=e.target.value;diRenderList();diUpdateMarkers();});
+  root().addEventListener('change',e=>{
+    const layer=e.target.closest('[data-di-layer]');
+    if(layer){
+      const selected=new Set(D.visibleCategories);
+      if(layer.checked)selected.add(layer.dataset.diLayer);
+      else selected.delete(layer.dataset.diLayer);
+      diSetVisibleCategories([...selected]);return;
+    }
+    if(e.target.id==='di-category'){diCategoryStyleChanged(e.target.value);return;}
+    if(e.target.name==='di-icon'||e.target.id==='di-pin-color')diUpdateMarkerPreview();
+  });
+  root().addEventListener('input',e=>{
+    if(e.target.id==='di-pin-color')diUpdateMarkerPreview();
+  });
   $("di-style").addEventListener("change",e=>diSetTiles(e.target.value));
   $("di-fit").addEventListener("click",()=>D.map?.fitBounds([[0,0],[8192,8192]]));
   $("di-sync").addEventListener("click",()=>diLoad());
