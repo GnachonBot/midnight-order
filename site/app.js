@@ -802,11 +802,12 @@ function medicalPage(){
       inputmode="numeric" value="0" data-med-buy="${esc(i.sku)}" aria-label="Quantity of ${esc(i.name)} to buy">
     <div class="medical-unit-price">${cash(cents(i.cost))}<small>${i.cost===0?'PRICE TBD':'per unit'}</small></div>
   </div>`).join('');
-  const supportedMessage=!ready
-    ?note('Worker connection needed.','The website must connect to Cloudflare before changes can be saved. Check your Worker bindings and URL.','warning')
-    :!medicalBayConfirmed()
-      ?'<p class="medical-note" id="medical-worker-status">The Worker connection is live, but its Medical Bay version has not been confirmed yet. This can happen when Cloudflare is still serving a cached status response. Purchasing is enabled; the Worker will check the stock operation when you submit. <button type="button" class="button button-quiet" id="medical-check-worker">Check Worker version</button></p>'
-      :'';
+  const supportedMessage='<div class="medical-note"><span id="medical-worker-status">'+
+    (!ready?'The website is not currently connected to Cloudflare. Check the Worker URL, D1 binding, webhook and origin settings.'
+      :!medicalBayConfirmed()
+        ?'The Worker connection is live, but Medical Bay support is not confirmed by the cached status response. You can still submit; the Worker will validate the purchase.'
+        :'The connected Worker reports Medical Bay support.')+
+    '</span> <button type="button" class="button button-quiet" id="medical-check-worker">Check Worker connection</button></div>';
   APP.innerHTML=page("Tink's Medical Bay",'Purchase, count and track the family’s RP medical supplies.','STOCK / TINK • APOTHECARY')+offline()+`
 <div class="medical-bay">
   <section class="medical-hero">
@@ -884,15 +885,19 @@ async function medicalCheckWorker(){
     const data=await response.json();
     if(!response.ok||data.ok!==true)throw Error(data.error||'Worker returned '+response.status);
     const enabled=data.medicalBay===true;
+    const services='D1: '+(data.database?'connected':'MISSING')+' • Discord webhook: '+
+      (data.discord?'configured':'MISSING')+' • Allowed origin: '+(data.originConfigured?'configured':'MISSING');
     badge.textContent=enabled
-      ?'Medical Bay backend confirmed • '+(data.workerBuild||'latest Worker')
-      :'Worker is online, but this health response does not confirm Medical Bay support. You may have deployed an older version or need to reload the page. Build: '+(data.workerBuild||'unknown');
+      ?'Medical Bay backend confirmed • '+(data.workerBuild||'latest Worker')+' • '+services
+      :'Worker is online, but its Medical Bay version is missing or outdated. Confirm the correct Cloudflare Worker was deployed. Build: '+(data.workerBuild||'unknown')+' • '+services;
     if(enabled){
       S.remote.capabilities={...(S.remote.capabilities||{}),medicalBay:true};
     }
     medicalBuyPreview();medicalUsePreview();
   }catch(error){
-    badge.textContent='Unable to confirm the Worker version: '+error.message+'. Confirm your Cloudflare Worker URL and deployment.';
+    badge.textContent='Unable to confirm Worker health: '+error.message+'. Check that Cloudflare deployed the correct Worker and that its URL is reachable.';
+  }finally{
+    if(checker)checker.disabled=false;
   }
 }
 function medicalPurchaseDraft(){
