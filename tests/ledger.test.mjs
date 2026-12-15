@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=medical-bay-fix-v2-20261215/);
+  assert.match(html,/app\.js\?v=medical-bay-fix-v3-20261215/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1646,7 +1646,9 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   assert.match(app,/medicalBaySupported/);
   assert.match(app,/function medicalBayConfirmed/);
   assert.match(app,/function medicalCheckWorker/);
-  assert.match(app,/The Worker connection is live, but its Medical Bay version has not been confirmed/);
+  assert.match(app,/The Worker connection is live, but Medical Bay support is not confirmed/);
+  assert.match(app,/Check Worker connection/);
+  assert.match(app,/D1: /);
   assert.match(app,/if\(S\.view==='medical'\)\{syncMedicalLive\(\);return;\}/);
   assert.match(css,/medical-stock-grid/);
   for(const sku of ['med:bandages','med:oxy','med:morphine','med:xanax'])
