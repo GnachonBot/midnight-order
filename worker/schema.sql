@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS mo_david_pins (
   details TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]',
   confidence TEXT NOT NULL DEFAULT 'reported',
+  marker_icon TEXT NOT NULL DEFAULT 'pin',
+  marker_color TEXT NOT NULL DEFAULT '#4c9cad',
   created_by TEXT NOT NULL,
   updated_by TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 1,
