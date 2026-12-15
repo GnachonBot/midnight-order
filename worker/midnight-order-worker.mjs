@@ -494,6 +494,90 @@ const MO_DOSSIER_ROSTER=[
   {id:'david',name:'David',role:'Scout',rank:'FAMILY',rankLevel:0}
 ];
 const MO_DOSSIER_IDS=new Set(MO_DOSSIER_ROSTER.map(m=>m.id));
+// Glitch's Logistics is an in-universe, shared RP job board. Job records
+// do not change the bank, stock or physical backpack counts. D1 tables are
+// created lazily so existing databases do not need to be reset.
+const MO_LOGISTICS_SCHEMA = "CREATE TABLE IF NOT EXISTS mo_logistics_jobs(id TEXT PRIMARY KEY,title TEXT NOT NULL,objective TEXT NOT NULL DEFAULT '',places_json TEXT NOT NULL DEFAULT '[]',tools_json TEXT NOT NULL DEFAULT '[]',backpacks_json TEXT NOT NULL DEFAULT '[]',crew TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'planning',created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)";
+async function moLogisticsEnsureTable(env){
+  await env.DB.prepare(MO_LOGISTICS_SCHEMA).run();
+}
+function moLogisticsListStrings(raw,label,maxEntries,maxLength){
+  assert(Array.isArray(raw)&&raw.length<=maxEntries,label+' list is too long');
+  const clean=raw.map((s,i)=>mo2Text(s,maxLength,label+' '+(i+1),true));
+  assert(new Set(clean.map(s=>s.toLowerCase())).size===clean.length,label+' list contains duplicate names');
+  return clean;
+}
+function moLogisticsBackpacks(raw){
+  assert(Array.isArray(raw)&&raw.length<=20,'Add no more than 20 backpack types');
+  const result=raw.map((row,i)=>{
+    assert(row&&typeof row==='object'&&!Array.isArray(row),'Invalid backpack '+(i+1));
+    const packName=mo2Text(row.name,90,'Backpack name',true);
+    const storage=mo2Text(row.storage??'',100,'Backpack storage');
+    const quantity=row.quantity;
+    assert(Number.isInteger(quantity)&&quantity>=1&&quantity<=1000,'Backpack quantity must be between 1 and 1000');
+    return {name:packName,quantity,storage};
+  });
+  const keys=result.map(item=>(item.name+'|'+item.storage).toLowerCase());
+  assert(new Set(keys).size===keys.length,'Duplicate backpack entries must be combined');
+  return result;
+}
+function moLogisticsParseRow(row){
+  return {id:row.id,title:row.title,objective:row.objective,
+    places:JSON.parse(row.places_json),tools:JSON.parse(row.tools_json),
+    backpacks:JSON.parse(row.backpacks_json),crew:row.crew,notes:row.notes,
+    status:row.status,createdBy:row.created_by,updatedBy:row.updated_by,
+    revision:Number(row.revision),createdAt:row.created_at,updatedAt:row.updated_at};
+}
+async function moLogisticsList(env,origin){
+  await moLogisticsEnsureTable(env);
+  const rows=await env.DB.prepare(
+    'SELECT * FROM mo_logistics_jobs ORDER BY updated_at DESC,id DESC LIMIT 150'
+  ).all();
+  return json({ok:true,feature:'glitches-logistics',jobs:(rows.results||[]).map(moLogisticsParseRow),noBankChange:true,noStockChange:true},200,origin);
+}
+async function moLogisticsSave(env,body,origin){
+  const id=mo2NewId(body.id),actor=name(body.actor);
+  const revision=body.revision;
+  assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid job revision');
+  const title=mo2Text(body.title,100,'Job name',true);
+  const objective=mo2Text(body.objective??'',900,'Job objective');
+  const places=moLogisticsListStrings(body.places,'Location',25,140);
+  const tools=moLogisticsListStrings(body.tools,'Tool',35,110);
+  const backpacks=moLogisticsBackpacks(body.backpacks);
+  const crew=mo2Text(body.crew??'',300,'Crew or assignment');
+  const notes=mo2Text(body.notes??'',2200,'Job notes');
+  const status=body.status;
+  assert(['planning','ready','active','complete','archived'].includes(status),'Choose a valid job status');
+  await moLogisticsEnsureTable(env);
+  const now=new Date().toISOString();
+  if(revision===0){
+    try{
+      await env.DB.prepare("INSERT INTO mo_logistics_jobs (id,title,objective,places_json,tools_json,backpacks_json,crew,notes,status,created_by,updated_by,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)")
+        .bind(id,title,objective,JSON.stringify(places),JSON.stringify(tools),
+          JSON.stringify(backpacks),crew,notes,status,actor,actor,now,now).run();
+    }catch(error){
+      if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))fail('A job with this reference already exists. Reload the Logistics board.',409);
+      throw error;
+    }
+  }else{
+    const updated=await env.DB.prepare("UPDATE mo_logistics_jobs SET title=?,objective=?,places_json=?,tools_json=?,backpacks_json=?,crew=?,notes=?,status=?,updated_by=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?")
+      .bind(title,objective,JSON.stringify(places),JSON.stringify(tools),JSON.stringify(backpacks),
+        crew,notes,status,actor,now,id,revision).run();
+    assert(updated.meta?.changes===1,'This job has been changed or removed by someone else. Reload before editing.',409);
+  }
+  const row=await env.DB.prepare('SELECT * FROM mo_logistics_jobs WHERE id=?').bind(id).first();
+  return json({ok:true,saved:true,job:moLogisticsParseRow(row),noBankChange:true,noStockChange:true},200,origin);
+}
+async function moLogisticsDelete(env,body,origin){
+  const id=mo2NewId(body.id),actor=name(body.actor);
+  assert(Number.isInteger(body.revision)&&body.revision>0,'Select a current job before deleting');
+  await moLogisticsEnsureTable(env);
+  const result=await env.DB.prepare('DELETE FROM mo_logistics_jobs WHERE id=? AND revision=?')
+    .bind(id,body.revision).run();
+  assert(result.meta?.changes===1,'Job was already deleted or edited. Reload the Logistics board.',409);
+  return json({ok:true,deleted:true,jobId:id,deletedBy:actor,noBankChange:true,noStockChange:true},200,origin);
+}
+
 const MO_DOSSIER_TABLE="CREATE TABLE IF NOT EXISTS mo_family_dossiers(id TEXT PRIMARY KEY,description TEXT NOT NULL DEFAULT '',history TEXT NOT NULL DEFAULT '',photo TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')";
 function moDossierPhoto(raw){
   assert(typeof raw==='string','Photo must be an image URL or an uploaded picture');
@@ -1308,7 +1392,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='greenhouse-grow-20261215-v2';
+const MO_STATE_CACHE_SCHEMA_VERSION='logistics-20261215-v1';
 async function mo2State(env,origin){
   let cached=null;
   try{
@@ -1512,7 +1596,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -1574,25 +1658,31 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
       if(path==="/api/v2/state")return await mo2State(env,origin);
       if(path==="/api/v2/dossiers")return await moDossierList(env,origin);
+      if(path==="/api/v2/logistics")return await moLogisticsList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
       // Personnel edits are independent of Discord and do not touch the ledger.
       if(path==="/api/v2/dossier"){
         const body=await parseBody(request,130000);
         return await moDossierSave(env,body,origin);
+      }
+      if(path==="/api/v2/logistics-save"||path==="/api/v2/logistics-delete"){
+        const body=await parseBody(request,18000);
+        return path==="/api/v2/logistics-save"
+          ?moLogisticsSave(env,body,origin):moLogisticsDelete(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
