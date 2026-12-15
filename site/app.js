@@ -761,8 +761,14 @@ function purchaseCustomRow(){
   row.querySelector('.r-custom-name').focus();
   purchasePreview();
 }
+// Old cached /state snapshots can omit newly deployed capability flags for up to
+// five minutes. The server will validate any actual purchase/use operation.
+// Don't block a connected visitor solely because the status snapshot is stale.
 function medicalBaySupported(){
-  return S.connected&&S.remote.capabilities?.medicalBay===true;
+  return S.connected;
+}
+function medicalBayConfirmed(){
+  return S.remote.capabilities?.medicalBay===true;
 }
 
 function medicalRecentMarkup(){
@@ -796,7 +802,11 @@ function medicalPage(){
       inputmode="numeric" value="0" data-med-buy="${esc(i.sku)}" aria-label="Quantity of ${esc(i.name)} to buy">
     <div class="medical-unit-price">${cash(cents(i.cost))}<small>${i.cost===0?'PRICE TBD':'per unit'}</small></div>
   </div>`).join('');
-  const supportedMessage=ready?'':note('Cloudflare Worker update required.','The latest Worker must be deployed before Medical Bay purchases and usage can be recorded. Live stock still displays any existing quantities.','warning');
+  const supportedMessage=!ready
+    ?note('Worker connection needed.','The website must connect to Cloudflare before changes can be saved. Check your Worker bindings and URL.','warning')
+    :!medicalBayConfirmed()
+      ?'<p class="medical-note" id="medical-worker-status">The Worker connection is live, but its Medical Bay version has not been confirmed yet. This can happen when Cloudflare is still serving a cached status response. Purchasing is enabled; the Worker will check the stock operation when you submit. <button type="button" class="button button-quiet" id="medical-check-worker">Check Worker version</button></p>'
+      :'';
   APP.innerHTML=page("Tink's Medical Bay",'Purchase, count and track the family’s RP medical supplies.','STOCK / TINK • APOTHECARY')+offline()+`
 <div class="medical-bay">
   <section class="medical-hero">
@@ -855,6 +865,7 @@ function medicalPage(){
 </div>`;
   APP.querySelectorAll('[data-med-buy]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
   $('medical-buy-submit').addEventListener('click',submitMedicalPurchase);
+  $('medical-check-worker')?.addEventListener('click',()=>void medicalCheckWorker());
   ['medical-use-sku','medical-use-qty','medical-use-reason'].forEach(id=>
     $(id).addEventListener(id==='medical-use-sku'?'change':'input',medicalUsePreview)
   );
@@ -863,6 +874,27 @@ function medicalPage(){
   medicalUsePreview();
 }
 
+async function medicalCheckWorker(){
+  const badge=$('medical-worker-status');
+  if(!badge)return;
+  const checker=$('medical-check-worker');
+  if(checker)checker.disabled=true;
+  try{
+    const response=await fetch(worker+'/api/health',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok||data.ok!==true)throw Error(data.error||'Worker returned '+response.status);
+    const enabled=data.medicalBay===true;
+    badge.textContent=enabled
+      ?'Medical Bay backend confirmed • '+(data.workerBuild||'latest Worker')
+      :'Worker is online, but this health response does not confirm Medical Bay support. You may have deployed an older version or need to reload the page. Build: '+(data.workerBuild||'unknown');
+    if(enabled){
+      S.remote.capabilities={...(S.remote.capabilities||{}),medicalBay:true};
+    }
+    medicalBuyPreview();medicalUsePreview();
+  }catch(error){
+    badge.textContent='Unable to confirm the Worker version: '+error.message+'. Confirm your Cloudflare Worker URL and deployment.';
+  }
+}
 function medicalPurchaseDraft(){
   const items=[...APP.querySelectorAll('[data-med-buy]')].map(el=>{
     const p=MEDICAL_SUPPLIES.find(i=>i.sku===el.dataset.medBuy);
@@ -882,7 +914,7 @@ function medicalBuyPreview(){
   $('medical-buy-total').textContent=cash(d.total);
   $('medical-buy-submit').disabled=!d.valid||!ready;
   $('medical-buy-preview').textContent=!ready
-    ?'Deploy the updated Cloudflare Worker to enable medical purchases.'
+    ?'Cannot save yet: the website is not connected to the Cloudflare Worker.'
     :!d.valid?'Enter whole-number quantities of at least one medical supply.'
       :`${d.items.map(i=>i.name+' × '+fmt(i.quantity)).join(', ')} • Total ${cash(d.total)}. The new quantities will be added to shared stock.`;
 }
@@ -890,7 +922,7 @@ function medicalBuyPreview(){
 async function submitMedicalPurchase(){
   const d=medicalPurchaseDraft();
   if(!d.valid){notify('Choose at least one item, using whole-number quantities.','error');return;}
-  if(!medicalBaySupported()){notify('Deploy the new Worker to enable Medical Bay purchases.','error');return;}
+  if(!medicalBaySupported()){notify('The website is not connected to the Cloudflare Worker.','error');return;}
   if(!actor())return;
   const payee=$('medical-payee').value.trim()||NAME.value.trim();
   const paymentStatus=APP.querySelector('[name="medical-pay-status"]:checked')?.value||'pending';
@@ -928,7 +960,7 @@ function medicalUsePreview(){
 async function submitMedicalUse(){
   const d=medicalUseDraft();
   if(!d.valid){notify('Check the medical item, quantity in stock, and reason.','error');return;}
-  if(!medicalBaySupported()){notify('Deploy the new Worker to log Medical Bay usage.','error');return;}
+  if(!medicalBaySupported()){notify('The website is not connected to the Cloudflare Worker.','error');return;}
   if(!actor())return;
   const name=skuMap.get(d.sku)?.name||d.sku;
   if(!confirm('RECORD MEDICAL STOCK USED?\n\n'+name+' × '+fmt(d.quantity)+
