@@ -1,0 +1,57 @@
+/* MIDNIGHT ORDER / Tink's Medical Bay — in-game RP stock ledger */
+.medical-bay{display:grid;gap:18px}
+.medical-hero{position:relative;display:flex;align-items:center;justify-content:space-between;gap:22px;overflow:hidden;min-height:148px;padding:26px clamp(20px,3vw,38px);border:1px solid #5e907a72;border-radius:14px;background:radial-gradient(ellipse at 85% 35%,#367e6b3f 0,transparent 45%),linear-gradient(120deg,#102623,#172025 65%,#13161e);box-shadow:0 18px 45px #0004}
+.medical-hero:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,#a0f7d006 0 1px,transparent 1px 42px);opacity:.5}
+.medical-hero .medical-overline{display:block;font-size:10px;letter-spacing:.22em;font-weight:800;color:#7fdbbe}
+.medical-hero h2{font:clamp(24px,3vw,38px) 'Cinzel',Georgia,serif;color:#e1fbef;letter-spacing:.03em;margin:8px 0}
+.medical-hero p{font-size:13px;color:#a8c9c1;max-width:590px;line-height:1.6}
+.medical-hero-symbol{font:clamp(70px,9vw,120px) Georgia,serif;color:#92f4c7;text-shadow:0 0 38px #65cfb18c;animation:medicalGlow 5s ease-in-out infinite}
+.medical-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.medical-status span{border:1px solid #7dcaae47;background:#0e292872;color:#b5e7d0;border-radius:50px;padding:5px 10px;font-size:10px;letter-spacing:.06em}
+.medical-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.medical-section-heading h3{margin:0;color:#dff5eb;font-family:'Cinzel',Georgia,serif;font-size:18px}
+.medical-section-heading small{color:#9db7ae;font-size:11px}
+.medical-stock-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.medical-stock-card{padding:17px;background:linear-gradient(145deg,#213b37,#161d24);border:1px solid #628d7c72;border-radius:10px;box-shadow:inset 0 1px #ffffff0a;position:relative;overflow:hidden}
+.medical-stock-card:after{content:"✚";position:absolute;right:14px;top:9px;font-size:27px;color:#8bdbc320}
+.medical-stock-card .medical-item-name{display:block;color:#cee9dc;letter-spacing:.08em;text-transform:uppercase;font-weight:800;font-size:11px}
+.medical-stock-card strong{display:block;font-family:'Cinzel',Georgia,serif;color:#effff4;font-size:clamp(26px,3.4vw,42px);line-height:1.3;margin:9px 0}
+.medical-stock-card strong.negative{color:#f2aba3}
+.medical-stock-card small{color:#a8c8bc;font-size:10px}
+.medical-card-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:10px;margin-top:10px;border-top:1px solid #749e8c37;font-size:10px;color:#92bbaa}
+.medical-bay-workspace{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.medical-bay .card{border:1px solid #65867b59}
+.medical-panel-heading{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.medical-panel-icon{width:37px;height:37px;display:grid;place-items:center;font-size:21px;border:1px solid #76b69b8b;color:#8adeb8;background:#13423959;border-radius:8px}
+.medical-panel-heading h3{font:19px 'Cinzel',Georgia,serif;margin:0;color:#d7f4e6}
+.medical-panel-heading p{font-size:11px;color:#b3c6ba;margin:4px 0 0}
+.medical-buy-row{display:grid;grid-template-columns:minmax(95px,1fr) minmax(65px,90px) minmax(72px,105px);align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid #9bc2ae26}
+.medical-buy-row strong{color:#e0f4ea;font-size:13px}
+.medical-buy-row small{display:block;color:#92ad9f;font-size:10px;margin-top:3px}
+.medical-buy-row .form-input{width:100%;min-width:0}
+.medical-unit-price{color:#d1e5d9;text-align:right;font-variant-numeric:tabular-nums;font-weight:700;font-size:13px}
+.medical-unit-price small{display:block;color:#b7a789}
+.medical-bay .form-grid{gap:12px}
+.medical-buy-amount{margin:14px 0;display:flex;align-items:center;justify-content:space-between;border-radius:9px;background:#12372c66;border:1px solid #729c8266;padding:13px 15px}
+.medical-buy-amount span{color:#b9d2c4;font-size:12px}
+.medical-buy-amount strong{font:23px 'Cinzel',Georgia,serif;color:#a7f2c8}
+.medical-note{border-left:3px solid #7dc9a8;padding:11px 14px;background:#28584a2f;color:#b8d3c4;font-size:12px;line-height:1.55;margin:14px 0}
+.medical-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.medical-bay .button{min-height:38px}
+.medical-payment{display:grid;gap:8px;padding:12px 0}
+.medical-payment label{display:flex;align-items:center;gap:8px;color:#c1d8c9;font-size:12px;cursor:pointer}
+.medical-payment input{accent-color:#8fd2ab}
+.medical-use-preview{border:1px solid #617f7470;background:#172825;border-radius:8px;padding:12px;color:#c6dbce;font-size:12px;margin:12px 0}
+.medical-use-preview strong{color:#b9f2ca}
+.medical-recent{margin:4px 0 0;display:grid;gap:8px}
+.medical-recent-entry{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border-radius:8px;background:#172b2891;border:1px solid #658d7a38}
+.medical-recent-entry strong{font-size:12px;color:#d9eee2}
+.medical-recent-entry small{display:block;font-size:10px;color:#9eb7a9;margin-top:4px}
+.medical-recent-entry .medical-entry-amount{font-weight:800;color:#a1dfbf;white-space:nowrap;font-size:12px}
+.medical-stock-page{margin-top:19px;border:1px solid #6c937954}
+.medical-stock-page .history-tools{margin-bottom:12px}
+.medical-stock-page .history-tools .panel-title{color:#a7e3c2}
+@keyframes medicalGlow{0%,100%{opacity:.68;transform:scale(.96)}50%{opacity:1;transform:scale(1)}}
+@media(max-width:1050px){.medical-stock-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.medical-bay-workspace{grid-template-columns:1fr}}
+@media(max-width:530px){.medical-stock-grid{gap:8px}.medical-stock-card{padding:12px}.medical-hero{padding:17px}.medical-hero-symbol{font-size:58px}.medical-hero h2{font-size:24px}.medical-buy-row{grid-template-columns:minmax(85px,1fr) 70px 78px;gap:8px}.medical-buy-row strong{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.medical-hero-symbol{animation:none}}
