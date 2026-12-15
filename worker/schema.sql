@@ -115,3 +115,40 @@ CREATE TABLE IF NOT EXISTS mo_logistics_jobs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- David's City Intelligence: fictional GTA V map markers and crew-written people files.
+-- Both tables are also created automatically by the Worker for existing D1 databases.
+-- No bank or stock changes from intelligence records.
+CREATE TABLE IF NOT EXISTS mo_david_pins (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  pos_x REAL NOT NULL,
+  pos_y REAL NOT NULL,
+  district TEXT NOT NULL DEFAULT '',
+  faction TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  confidence TEXT NOT NULL DEFAULT 'reported',
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mo_david_people (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  alias TEXT NOT NULL DEFAULT '',
+  faction TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  last_seen TEXT NOT NULL DEFAULT '',
+  linked_pins_json TEXT NOT NULL DEFAULT '[]',
+  confidence TEXT NOT NULL DEFAULT 'reported',
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
