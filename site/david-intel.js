@@ -88,7 +88,7 @@ function diDraw(){
       '</div></div>'+
       '<div id="di-status" class="di-status" role="status" aria-live="polite"></div>'+
       '<div class="di-workspace"><section class="di-map-panel" aria-label="GTA V interactive map">'+
-        '<div class="di-mapbar"><div><strong>LOS SANTOS // BLAINE COUNTY</strong><small>GTA V world map • drag, scroll and zoom to explore</small></div>'+
+        '<div class="di-mapbar"><div><strong>LOS SANTOS // BLAINE COUNTY</strong><small>GTA V world map • select a pin for closer zoom • Centre resets the view</small></div>'+
         '<div class="di-map-controls"><label for="di-style">Map view</label><select id="di-style" class="form-select">'+
          Object.entries(STYLES).map(([key,label])=>'<option value="'+key+'"'+(key===D.style?' selected':'')+'>'+label+'</option>').join('')+
          '</select><button class="button button-quiet" id="di-fit" type="button" title="Show whole GTA V map">⌖ Centre</button></div></div>'+
