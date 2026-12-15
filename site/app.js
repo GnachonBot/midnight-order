@@ -123,7 +123,8 @@ function dossierPhoto(value){
 function dossierActivity(member){
   const events=(S.remote.events||[]).filter(e=>dossierPersonId(e.actor)===member.id||
     dossierPersonId(e.details?.payee)===member.id||
-    dossierPersonId(e.details?.seller)===member.id).slice(0,3);
+    dossierPersonId(e.details?.seller)===member.id||
+    (member.id==='tink'&&isMedicalLedgerEvent(e))).slice(0,3);
   return events.length?events.map(e=>'<li><span>'+esc(date(e.createdAt))+'</span><strong>'+
     esc(jobName(e))+'</strong></li>').join(''):
     '<li class="dossier-empty-text">No recent activity recorded in the latest reports.</li>';
@@ -357,7 +358,12 @@ function dossierPanelMarkup(p){
       ['Supplies ordered',cash(m.supplies)],['Supplies paid',cash(m.suppliesPaid)],
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
-    ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div><p>Self-reported RP ledger records; these totals are not the joint bank balance.</p></div>';
+    ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
+      (p.id==='tink'?'<div class="medical-dossier-link"><h4>✚ TINK’S MEDICAL BAY • LIVE CHEST STOCK</h4>'+
+      '<div class="dossier-game-metrics">'+MEDICAL_SUPPLIES.map(item=>'<div><small>'+esc(item.name)+'</small><strong>'+fmt(stockQty(item.sku))+'</strong></div>').join('')+'</div>'+
+      '<p>Shared inventory • receipts and payments are logged in the same bank and activity ledger as other family supplies.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="medical">ENTER THE MEDICAL BAY ↗</button></div>':'')+
+      '<p>Self-reported RP ledger records; these totals are not the joint bank balance.</p></div>';
     case 'activity':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">04 / FIELD NOTES</span><h3>Recent movements</h3><ol class="dossier-game-activity">'+dossierActivity(p)+'</ol></div>';
     default:return '<div class="dossier-game-prose"><span class="dossier-game-kicker">01 / CONFIDENTIAL PROFILE</span><h3>The person behind the name</h3>'+dossierPagedText(p.description,'No character profile has been filed yet. The family can add its story through a future archive update.')+'</div>';
   }
