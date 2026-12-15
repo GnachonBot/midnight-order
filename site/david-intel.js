@@ -105,8 +105,16 @@ function diDraw(){
         '<div class="di-tabs" role="group" aria-label="Intel record type">'+
           '<button type="button" class="di-tab" data-di-tab="pins">⌖ Map intel</button>'+
           '<button type="button" class="di-tab" data-di-tab="people">♙ People files</button></div>'+
-        '<div id="di-filter-row" class="di-filter-row"><label for="di-filter">TYPE OF INTEL</label><select id="di-filter" class="form-select">'+
-          '<option value="all">All map markers</option>'+CATS.map(c=>'<option value="'+c.id+'">'+c.name+'</option>').join('')+'</select></div>'+
+        '<section id="di-filter-row" class="di-layer-panel" aria-label="Toggle visible map pin categories">'+
+          '<div class="di-layer-heading"><strong>PIN LAYERS</strong><span id="di-visible-layer-count"></span></div>'+
+          '<p>Show or hide each pin type independently. Search only checks the visible layers.</p>'+
+          '<div class="di-layer-actions"><button type="button" data-di-layer-action="all">Show all</button>'+
+          '<button type="button" data-di-layer-action="none">Hide all</button></div>'+
+          '<div class="di-layer-list">'+CATS.map(c=>'<label class="di-layer-item">'+
+            '<input type="checkbox" data-di-layer="'+c.id+'"'+(D.visibleCategories.has(c.id)?' checked':'')+'>'+
+            '<span class="di-layer-icon" style="--di-pin-colour:'+CATEGORY_STYLES[c.id].color+'">'+diSvg(CATEGORY_STYLES[c.id].icon)+'</span>'+
+            '<span class="di-layer-name">'+safe(c.name)+'</span>'+
+            '<small data-di-layer-count="'+c.id+'">0</small></label>').join('')+'</div></section>'+
         '<div id="di-record-list" class="di-record-list"></div>'+
         '<div id="di-detail" class="di-detail"></div>'+
       '</aside></div>'+
@@ -208,8 +216,14 @@ function diUpdate(){
   $("di-count-people").textContent=String(D.people.length);
   $("di-count-confirmed").textContent=String([...D.pins,...D.people].filter(x=>x.confidence==="confirmed").length);
   $("di-search").value=D.search;
-  $("di-filter").value=D.filter;
   $("di-filter-row").hidden=D.tab!=="pins";
+  root().querySelectorAll("[data-di-layer]").forEach(box=>{
+    box.checked=D.visibleCategories.has(box.dataset.diLayer);
+  });
+  root().querySelectorAll("[data-di-layer-count]").forEach(element=>{
+    element.textContent=String(D.pins.filter(pin=>pin.category===element.dataset.diLayerCount).length);
+  });
+  $("di-visible-layer-count").textContent=D.visibleCategories.size+" / "+CATS.length+" ON";
   root().querySelectorAll("[data-di-tab]").forEach(b=>b.classList.toggle("active",b.dataset.diTab===D.tab));
   const place=$("di-drop-pin");place.classList.toggle("di-placing",D.placing);place.textContent=D.placing?"◎ Click the map to place…":"⌖ Drop a map pin";
   diStatus();
@@ -221,11 +235,12 @@ function diRenderList(){
   const pins=D.tab==="pins",records=pins?diFilteredPins():diFilteredPeople();
   const make=(item)=>{
     const isPin=item.kind==="pin",category=isPin?cat(item.category):null,
-      indicator=isPin?category.icon:"♙",label=isPin?category.name:(item.alias||"Person file"),
+      indicator=isPin?diSvg(markerIconId(item)):"♙",label=isPin?category.name:(item.alias||"Person file"),
       meta=isPin?(item.district||item.faction||"Area not recorded"):(item.faction||"Association not recorded");
     return '<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
       '" data-di-open="'+safe(item.id)+'" data-di-kind="'+item.kind+'" type="button">'+
-      '<span class="di-record-icon '+(isPin?"di-pin-"+safe(item.category):"di-pin-person")+'">'+indicator+'</span>'+
+      '<span class="di-record-icon'+(isPin?' di-custom-record-icon':' di-pin-person')+'"'+
+        (isPin?' style="--di-pin-colour:'+markerColour(item)+'"':'')+'>'+indicator+'</span>'+
       '<span class="di-record-main"><strong>'+safe(item.title)+'</strong>'+
         '<small>'+safe(label)+' • '+safe(meta)+'</small></span>'+
       '<span class="di-record-arrow">↗</span></button>';
@@ -257,7 +272,8 @@ function diOpenEditor(kind,item,position){
   D.tab=kind==="pin"?"pins":"people";
   D.draft=item?JSON.parse(JSON.stringify(item)):
     kind==="pin"?{kind:"pin",title:"",category:"other",x:position?.x??4096,y:position?.y??4096,
-      district:"",faction:"",details:"",tags:[],confidence:"reported",revision:0}:
+      district:"",faction:"",details:"",tags:[],confidence:"reported",revision:0,
+      icon:CATEGORY_STYLES.other.icon,color:CATEGORY_STYLES.other.color}:
       {kind:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
       linkedPins:[],confidence:"reported",revision:0};
   diUpdate();
@@ -274,6 +290,9 @@ function diRenderDetail(){
     '<div><small>AREA</small><strong>'+safe(item.district||"Not recorded")+'</strong></div>'+
     '<div><small>GANG / FACTION</small><strong>'+safe(item.faction||"Unknown")+'</strong></div>'+
     '<div><small>MAP COORDINATES</small><strong>'+Number(item.x).toFixed(1)+', '+Number(item.y).toFixed(1)+'</strong></div></div>'+
+    '<div class="di-pin-style-detail"><span class="di-style-detail-pin" style="--di-pin-colour:'+markerColour(item)+'">'+
+      diSvg(markerIconId(item))+'</span><span><small>MAP MARKER</small><strong>'+safe(iconById(markerIconId(item)).name)+
+      '</strong><small>'+safe(markerColour(item).toUpperCase())+'</small></span></div>'+
     '<div class="di-brief"><strong>SCOUT NOTES</strong><p>'+safe(item.details||"No notes yet.")+'</p></div>'+
     (item.tags?.length?'<div class="di-tags">'+item.tags.map(x=>'<span>#'+safe(x)+'</span>').join("")+'</div>':""):
     '<div class="di-detail-grid"><div><small>KNOWN ALIAS</small><strong>'+safe(item.alias||"None recorded")+'</strong></div>'+
