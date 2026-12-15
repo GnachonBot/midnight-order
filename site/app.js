@@ -217,6 +217,162 @@ function logisticsBoardMarkup(){
         <p>${logisticsPending?'Reading the shared command-centre database.':'Create a custom job to put the first briefing on the register.'}</p></div>`);
 }
 
+function logisticsDossierMarkup(job){
+  const places=Array.isArray(job.places)?job.places:[],tools=Array.isArray(job.tools)?job.tools:[],
+    backpacks=Array.isArray(job.backpacks)?job.backpacks:[];
+  const checks=(items,empty)=>items.length?items.map((value,i)=>
+    `<label class="logi-check"><input type="checkbox" aria-label="Mark ${esc(value)} prepared"><span>${String(i+1).padStart(2,'0')} · ${esc(value)}</span></label>`
+  ).join(''):`<p class="logi-planning-note">${esc(empty)}</p>`;
+  const bagRows=backpacks.length?backpacks.map(bag=>
+    `<label class="logi-bag"><input type="checkbox" aria-label="Mark ${esc(bag.name)} packed">
+      <span class="logi-bag-qty">${Number(bag.quantity)}×</span>
+      <span><strong class="logi-bag-name">${esc(bag.name)}</strong>
+        <small class="logi-bag-location">STORAGE: ${esc(bag.storage||'Location not recorded')}</small></span></label>`
+  ).join(''):'<p class="logi-planning-note">No storage backpacks have been specified yet. Edit the job to add them.</p>';
+  return `<div class="logi-dossier">
+    <div class="logi-backbar"><button type="button" class="button button-quiet" id="logi-back">← All jobs</button>
+      <div class="logi-actions"><button type="button" class="button button-quiet" id="logi-copy-kit">⧉ Copy backpack manifest</button>
+        <button type="button" class="button button-quiet" id="logi-print">▤ Print dossier</button>
+        <button type="button" class="button" id="logi-edit" ${S.connected?'':'disabled'}>✎ Edit job</button></div>
+    </div>
+    <article class="logi-dossier-header">
+      <span class="logi-overline">GLITCH // ACTIVE DOSSIER • ${esc(job.id)}</span>
+      <h2>${esc(job.title)}</h2>
+      ${logisticsStatusBadge(job.status)}
+      <p>${esc(job.objective||'This job has no objective briefing yet.')}</p>
+      <div class="logi-dossier-meta"><span>CREW: ${esc(job.crew||'Not assigned')}</span>
+        <span>CREATED BY ${esc(job.createdBy)}</span>
+        <span>UPDATED BY ${esc(job.updatedBy)} • ${esc(date(job.updatedAt))}</span>
+        <span>REVISION ${Number(job.revision)||1}</span></div>
+    </article>
+    <div class="logi-dossier-grid">
+      <section class="logi-panel"><h3><span>01 /</span> Places to visit</h3>
+        <div class="logi-checklist">${checks(places,'No locations have been registered for this job yet.')}</div></section>
+      <section class="logi-panel"><h3><span>02 /</span> Tools and equipment</h3>
+        <div class="logi-checklist">${checks(tools,'No required tools have been registered yet.')}</div></section>
+    </div>
+    <section class="logi-panel"><h3><span>03 /</span> Backpack retrieval manifest</h3>
+      <p class="logi-planning-note">Take the following backpacks from their recorded storage locations. Tick each one when prepared. These checkboxes are local to this screen and do not reserve or remove physical stock.</p>
+      <div class="logi-bags">${bagRows}</div>
+    </section>
+    <section class="logi-panel"><h3><span>04 /</span> Additional briefing</h3>
+      <p class="logi-notes">${esc(job.notes||'No additional briefing notes.')}</p>
+      <div class="logi-save-bar"><button type="button" class="button button-quiet" id="logi-delete" ${S.connected?'':'disabled'}>Delete job dossier</button></div>
+    </section>
+  </div>`;
+}
+
+function logisticsBackpackRowMarkup(pack){
+  const row=pack||{name:'',quantity:1,storage:''};
+  return `<div class="logi-backpack-row" data-logi-backpack-row>
+    <input class="form-input logi-bag-name-input" type="text" maxlength="90" placeholder="Backpack name / kit ID" aria-label="Backpack name" value="${esc(row.name||'')}">
+    <input class="form-input logi-bag-qty-input" type="number" min="1" max="1000" step="1" placeholder="Qty" aria-label="Number of backpacks" value="${Number(row.quantity)||1}">
+    <input class="form-input logi-bag-storage" type="text" maxlength="100" placeholder="Storage locker / shelf" aria-label="Backpack storage location" value="${esc(row.storage||'')}">
+    <button class="button button-quiet logi-bag-remove" type="button" aria-label="Remove backpack row">×</button>
+  </div>`;
+}
+
+function logisticsEditorMarkup(){
+  const job=logisticsEditingId?logisticsFindJob(logisticsEditingId):null;
+  const status=job?.status||'planning';
+  const textArea=(id,label,contents,placeholder,maxlength,rows=4)=>
+    `<div class="form-group"><label class="form-label" for="${id}">${label}</label>
+      <textarea id="${id}" maxlength="${maxlength}" rows="${rows}" placeholder="${esc(placeholder)}">${esc(contents||'')}</textarea></div>`;
+  return `<div class="logi-editor">
+    <div class="logi-backbar"><div><span class="logi-overline">GLITCH // CLASSIFIED PLANNING FILE</span>
+      <h3>${job?'Edit mission dossier':'Create a custom job'}</h3>
+      <p>Set the places, required tools and exact backpacks to retrieve from storage. You can update the dossier as plans change.</p></div>
+      <button type="button" class="button button-quiet" id="logi-cancel">← Cancel</button>
+    </div>
+    <form id="logi-form" class="logi-editor-form">
+      <div class="logi-input-row">
+        <div class="form-group"><label class="form-label" for="logi-title">Job name *</label>
+          <input class="form-input" id="logi-title" type="text" maxlength="100" required placeholder="e.g. Operation Nightfall" value="${esc(job?.title||'')}"></div>
+        <div class="form-group"><label class="form-label" for="logi-status">Job status</label>
+          <select class="form-select" id="logi-status">${['planning','ready','active','complete','archived'].map(k=>
+            `<option value="${k}" ${status===k?'selected':''}>${esc(logisticsStatusLabel(k))}</option>`).join('')}</select></div>
+      </div>
+      ${textArea('logi-objective','Objective and overview',job?.objective,'What is this RP mission about? What should the crew know?',900,3)}
+      <div class="logi-editor-section"><h4>01 / Places to visit</h4><p>One place name per line — each will appear separately in the dossier.</p>
+        ${textArea('logi-places','Location names',job?.places?.join('\n'),'One named location per line\nSecond named location',4000,5)}
+      </div>
+      <div class="logi-editor-section"><h4>02 / Tools required</h4><p>One item per line, including any special equipment the job calls for.</p>
+        ${textArea('logi-tools','Tool and equipment list',job?.tools?.join('\n'),'Required tool\nAnother tool',4000,5)}
+      </div>
+      <div class="logi-editor-section"><h4>03 / Backpacks to retrieve from storage</h4>
+        <p>Specify each backpack, how many to take and where the crew should collect it.</p>
+        <div class="logi-backpack-edit-list" id="logi-backpack-rows">${(job?.backpacks?.length?job.backpacks:[{name:'',quantity:1,storage:''}]).map(logisticsBackpackRowMarkup).join('')}</div>
+        <div><button type="button" class="button button-quiet" id="logi-add-bag">＋ Add backpack to manifest</button></div>
+      </div>
+      <div class="logi-editor-section"><h4>04 / Crew and additional briefing</h4>
+        <div class="form-group"><label class="form-label" for="logi-crew">Assigned crew / coordinator</label>
+          <input class="form-input" id="logi-crew" type="text" maxlength="300" value="${esc(job?.crew||'')}" placeholder="Names or roles assigned"></div>
+        ${textArea('logi-notes','Notes and reminders',job?.notes,'Anything else the crew needs for this RP job dossier.',2200,6)}
+      </div>
+      <div class="logi-save-bar"><button type="submit" class="button" id="logi-save" ${S.connected?'':'disabled'}>${job?'✓ Save dossier changes':'＋ Create shared job dossier'}</button>
+        <button type="button" class="button button-quiet" id="logi-cancel-bottom">Cancel</button>
+        <span class="logi-toast-hint">Changes are stored in the shared Cloudflare database. The RP name at the top is recorded as the author; it is not a verified login.</span></div>
+    </form>
+  </div>`;
+}
+
+function logisticsPage(animate=false){
+  if(S.view!=='logistics')return;
+  let activeJob=logisticsSelectedId?logisticsFindJob(logisticsSelectedId):null;
+  if(logisticsMode==='dossier'&&!activeJob)logisticsMode='board';
+  const content=logisticsMode==='edit'?logisticsEditorMarkup()
+    :logisticsMode==='dossier'?logisticsDossierMarkup(activeJob):logisticsBoardMarkup();
+  APP.innerHTML=page("Glitch's Logistics",'Shared job planning, classified dossiers and storage backpack manifests.','COMMAND CENTRE / GLITCH • LOGISTICS')+offline()+
+  `<div class="logi-shell ${animate?'logi-boot':''}" aria-label="Glitches Logistics command centre">
+    <section class="logi-hero"><div><span class="logi-overline">SIGNAL // CONNECTED • GLITCHES LOGISTICS</span>
+      <h2>COMMAND <em>CENTRE</em><br>GLITCH // 001</h2>
+      <p>Mission files, named places, required tools and storage pickup lists. Open any job name to reveal its complete crew dossier.</p>
+      <div class="logi-tags"><span>CLASSIFIED RP PLANS</span><span>SHARED CREW DATABASE</span><span>NO BANK MOVEMENTS</span></div>
+    </div><div class="logi-hero-mark" aria-hidden="true">⌁</div></section>
+    <div class="logi-toolbar">
+      <div><h3>${logisticsMode==='edit'?'DOSSIER EDITOR':logisticsMode==='dossier'?'ACTIVE BRIEFING':'JOB COMMAND BOARD'}</h3>
+        <p>${logisticsMode==='edit'?'Changes save to the shared command centre.':'Only roleplay plans are stored here. Backpacks listed are preparations, not stock withdrawals.'}</p></div>
+      <div class="logi-actions">${logisticsSoundButtonMarkup()}</div>
+    </div>
+    ${content}
+  </div>`;
+  $('logi-sound-toggle')?.addEventListener('click',logisticsToggleSound);
+  if(logisticsMode==='board'){
+    $('logi-create')?.addEventListener('click',()=>{
+      logisticsEditingId='';logisticsNewId=makeRef();logisticsMode='edit';logisticsPage();
+    });
+    $('logi-refresh')?.addEventListener('click',()=>{logisticsError='';void logisticsFetchJobs();});
+    APP.querySelectorAll('[data-logi-open]').forEach(button=>button.addEventListener('click',()=>{
+      logisticsSelectedId=button.dataset.logiOpen;
+      logisticsMode='dossier';
+      logisticsPlayGlitchSound();logisticsPage(true);
+    }));
+  }else if(logisticsMode==='dossier'){
+    $('logi-back')?.addEventListener('click',()=>{logisticsMode='board';logisticsPage();});
+    $('logi-edit')?.addEventListener('click',()=>{
+      logisticsEditingId=logisticsSelectedId;logisticsMode='edit';logisticsPage();
+    });
+    $('logi-delete')?.addEventListener('click',()=>void logisticsDeleteJob());
+    $('logi-copy-kit')?.addEventListener('click',()=>void logisticsCopyBackpacks());
+    $('logi-print')?.addEventListener('click',()=>window.print?.());
+  }else{
+    const cancel=()=>{logisticsMode=logisticsSelectedId&&logisticsFindJob(logisticsSelectedId)?'dossier':'board';logisticsPage();};
+    $('logi-cancel')?.addEventListener('click',cancel);
+    $('logi-cancel-bottom')?.addEventListener('click',cancel);
+    $('logi-add-bag')?.addEventListener('click',()=>{
+      const rows=$('logi-backpack-rows');
+      if(rows?.children.length>=20){notify('A job can list up to 20 backpack types.','error');return;}
+      rows?.insertAdjacentHTML('beforeend',logisticsBackpackRowMarkup(null));
+    });
+    APP.querySelector('#logi-backpack-rows')?.addEventListener('click',event=>{
+      const button=event.target.closest('.logi-bag-remove');
+      if(button)button.closest('[data-logi-backpack-row]')?.remove();
+    });
+    $('logi-form')?.addEventListener('submit',event=>{event.preventDefault();void logisticsSaveJob();});
+  }
+  if(!logisticsLoaded&&!logisticsPending&&!logisticsError&&S.connected)void logisticsFetchJobs();
+}
+
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
   if(enteringLogistics)logisticsPlayGlitchSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
