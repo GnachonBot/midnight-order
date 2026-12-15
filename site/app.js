@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:'Molly production',supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -18,6 +18,8 @@ let logisticsJobs=[],logisticsMode='board',logisticsSelectedId='',logisticsEditi
   logisticsNewId='',logisticsLoaded=false,logisticsPending=null,logisticsError='';
 let logisticsSoundEnabled=true,logisticsAudioCtx=null;
 try{logisticsSoundEnabled=localStorage.getItem('midnight-order-logistics-sound')!=='off';}catch{}
+let alchemistSoundEnabled=true,alchemistAudioContext=null,alchemistSoundMaster=null;
+try{alchemistSoundEnabled=localStorage.getItem('midnight-order-alchemist-sfx')!=='off';}catch{}
 const DOSSIER_ROSTER=[
   {id:'tiff',name:'Tiff',role:'Alchemist',rank:'THE DONNA • BOSS',level:1},
   {id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2},
@@ -465,10 +467,138 @@ async function logisticsCopyBackpacks(){
   }
 }
 
+function alchemistHeroMarkup(){
+  const bubbles=Array.from({length:23},(_,i)=>{
+    const dx=((i*37)%126)-63,drift=((i*29)%79)-39;
+    const size=String(5+(i*7)%14),time=String((2.4+(i%7)*.37).toFixed(2));
+    const delay=String((-i*.49).toFixed(2));
+    return `<i class="alch-bubble" style="--bubble-x:${dx}px;--bubble-dx:${drift}px;--bubble-size:${size}px;--bubble-time:${time}s;--bubble-delay:${delay}s"></i>`;
+  }).join('');
+  const motes=Array.from({length:13},(_,i)=>{
+    const x=String((11+i*43)%90),y=String((12+i*29)%75);
+    return `<i class="alch-mote" style="--mote-x:${x}%;--mote-y:${y}%;--mote-size:${2+(i*3)%5}px;--mote-time:${5+i%5}s;--mote-delay:${(-i*.73).toFixed(2)}s"></i>`;
+  }).join('');
+  return `<section class="alch-hero" aria-label="Tiff's Alchemist Chamber">
+    <div class="alch-hero-copy">
+      <span class="alch-overline">THE DONNA • TIFF'S PRIVATE ALCHEMY ROOM</span>
+      <h2>TIFF'S<br><span>ALCHEMIST</span><br>CHAMBER</h2>
+      <p>The cauldron awakens. Record completed in-game batches, keep the family's stock accurate and account for crew work in the shared ledger.</p>
+      <div class="alch-controls">
+        <button type="button" class="button button-quiet" id="alch-replay">↻ Replay the boiling ritual</button>
+        <button type="button" class="button button-quiet alch-sfx" id="alch-sfx-toggle"
+          aria-pressed="${alchemistSoundEnabled}" aria-label="${alchemistSoundEnabled?'Mute':'Enable'} alchemist sound effects">
+          ${alchemistSoundEnabled?'♫ Sounds on':'♫ Sounds off'}
+        </button>
+      </div>
+      <div class="alch-tags"><span>MASTER ALCHEMIST: TIFF</span><span>SHARED STOCK</span><span>DISCORD BATCH LOGS</span></div>
+    </div>
+    <div class="alch-visual" aria-hidden="true">
+      <span class="alch-sigil"></span><span class="alch-glow"></span>
+      <span class="alch-steam" style="--steam-delay:-1.5s"></span>
+      <span class="alch-steam" style="--steam-delay:-3.6s"></span>
+      <span class="alch-steam" style="--steam-delay:-2.1s"></span>
+      <span class="alch-steam" style="--steam-delay:-4.2s"></span>
+      <span class="alch-steam" style="--steam-delay:-.6s"></span>
+      ${motes}${bubbles}
+      <div class="alch-pot"><div class="alch-pot-foot a"></div><div class="alch-pot-foot b"></div>
+        <div class="alch-pot-body"></div><div class="alch-pot-rim"></div><span class="alch-pot-mark">✦</span></div>
+    </div>
+    <div class="alch-intro" aria-hidden="true"></div>
+  </section>
+  <section class="alch-ledger-bridge" aria-label="Current RP production and stock context">
+    <div><small>FINISHED MOLLY STOCK</small><strong id="alch-stock-pills">${fmt(stockQty('product:molly'))}</strong><p>Shared pill inventory • updates with completed reports.</p></div>
+    <div><small>COUNTED COKE SUPPLY</small><strong id="alch-stock-coke">${fmt(stockQty('product:coke'))}</strong><p>Recorded product stock used in this RP batch ledger.</p></div>
+    <div><small>WORK PAYMENT PER BATCH</small><strong>${USD(Number(CFG.recipes?.molly?.wage)||0)}</strong><p>Recorded as owed until payment is actually confirmed.</p></div>
+  </section>
+  <p class="alch-ledger-note">This is a fictional RP workroom. The boiling scene is visual only; production accounting, ingredient deductions, member pay and Discord receipts still follow the existing Midnight Order rules.</p>`;
+}
+
+function alchemistStopSound(){
+  if(!alchemistSoundMaster||!alchemistAudioContext)return;
+  try{
+    const t=alchemistAudioContext.currentTime;
+    alchemistSoundMaster.gain.cancelScheduledValues(t);
+    alchemistSoundMaster.gain.setTargetAtTime(0,t,.035);
+  }catch{}
+  alchemistSoundMaster=null;
+}
+
+function alchemistPlaySound(){
+  if(!alchemistSoundEnabled)return;
+  try{
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
+    const Audio=window.AudioContext||window.webkitAudioContext;
+    if(!Audio)return;
+    const ctx=alchemistAudioContext||(alchemistAudioContext=new Audio());
+    if(ctx.state==='suspended')void ctx.resume().catch(()=>{});
+    alchemistStopSound();
+    const master=ctx.createGain();
+    master.gain.value=.32;
+    master.connect(ctx.destination);
+    alchemistSoundMaster=master;
+    const t0=ctx.currentTime+.025;
+    // Original synthesized soft liquid pops and a closing magical chime.
+    // All notes are scheduled once rather than spawning timers or looping audio.
+    for(let i=0;i<24;i++){
+      const t=t0+.15+i*.277+((i*11)%5)*.018;
+      const osc=ctx.createOscillator(),g=ctx.createGain();
+      osc.type=i%6===0?'triangle':'sine';
+      const f=135+(i*53)%180;
+      osc.frequency.setValueAtTime(f,t);
+      osc.frequency.exponentialRampToValueAtTime(f*.53,t+.093);
+      g.gain.setValueAtTime(.0001,t);
+      g.gain.exponentialRampToValueAtTime(.037+(i%4)*.006,t+.012);
+      g.gain.exponentialRampToValueAtTime(.0001,t+.105);
+      osc.connect(g);g.connect(master);osc.start(t);osc.stop(t+.12);
+    }
+    [0,1,2].forEach((i)=>{
+      const t=t0+6.78+i*.22;
+      const osc=ctx.createOscillator(),g=ctx.createGain();
+      osc.type='sine';
+      osc.frequency.setValueAtTime([494,622,740][i],t);
+      osc.frequency.exponentialRampToValueAtTime([420,530,645][i],t+.39);
+      g.gain.setValueAtTime(.0001,t);
+      g.gain.linearRampToValueAtTime(.016,t+.035);
+      g.gain.exponentialRampToValueAtTime(.0001,t+.45);
+      osc.connect(g);g.connect(master);osc.start(t);osc.stop(t+.47);
+    });
+  }catch{}
+}
+
+function alchemistToggleSound(){
+  alchemistSoundEnabled=!alchemistSoundEnabled;
+  try{localStorage.setItem('midnight-order-alchemist-sfx',alchemistSoundEnabled?'on':'off');}catch{}
+  const btn=$('alch-sfx-toggle');
+  if(btn){
+    btn.textContent=alchemistSoundEnabled?'♫ Sounds on':'♫ Sounds off';
+    btn.setAttribute('aria-pressed',String(alchemistSoundEnabled));
+    btn.setAttribute('aria-label',alchemistSoundEnabled?'Mute alchemist sound effects':'Enable alchemist sound effects');
+  }
+  if(!alchemistSoundEnabled)alchemistStopSound();
+  else alchemistPlaySound();
+}
+
+function alchemistReplayBoil(){
+  const scene=$('alchemist-chamber');
+  if(!scene)return;
+  scene.classList.remove('alch-entering');
+  void scene.offsetWidth;
+  scene.classList.add('alch-entering');
+  alchemistPlaySound();
+}
+
+function alchemistBindScene(){
+  $('alch-replay')?.addEventListener('click',alchemistReplayBoil);
+  $('alch-sfx-toggle')?.addEventListener('click',alchemistToggleSound);
+}
+
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
-  if(enteringLogistics)logisticsPlayGlitchSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  const enteringAlchemy=view==='molly'&&S.view!=='molly';
+  if(enteringLogistics)logisticsPlayGlitchSound();
+  if(enteringAlchemy)alchemistPlaySound();
+  else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+  if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -1117,14 +1247,20 @@ async function confirmCokeBags(runId){
 }
 
 function recipesInputRows(product,batches){let rows=CFG.recipes[product].ingredients;return rows.map(x=>`<tr data-sku="${esc(x.sku)}"><td><strong class="ingredient-label">${esc(x.name)}</strong></td><td><input class="form-input p-qty" type="number" min="0" max="1000000" step="0.001" data-base="${x.qty}" value="${x.qty*batches}" ${product==='molly'&&x.sku==='product:coke'?'readonly title="Fixed recipe: one Coke bag per 10 Molly pills"':''} aria-label="${esc(x.name)} quantity used"></td><td><input class="form-input p-cost" type="number" min="0" max="1000000000" step="0.01" value="${x.cost??0}" placeholder="0" aria-label="${esc(x.name)} unit cost"></td><td class="line-total">—</td></tr>`).join('');}
-function production(product){const r=CFG.recipes[product],wage=Number(r.wage||0);APP.innerHTML=page(r.title+' production',r.description+' — log a completed batch so shared stock updates.','BATCH PRODUCTION / '+r.title.toUpperCase())+offline()+`
-<div class="form-layout"><section class="card card-pad"><h2 class="panel-title">Batch ingredients</h2><p class="panel-desc">Quantities and values calculate automatically. Change them to match the actual in-game batch; unknown prices default to $0 and can be edited later.</p>
+function production(product,enteringAlchemy=false){const r=CFG.recipes[product],wage=Number(r.wage||0);
+const isAlchemy=product==='molly';
+APP.innerHTML=(isAlchemy?
+  page("Tiff's Alchemist Chamber",'The Donna’s immersive RP batch laboratory • production, stock and payments.','THE FAMILY / ALCHEMIST'):
+  page(r.title+' production',r.description+' — log a completed batch so shared stock updates.','BATCH PRODUCTION / '+r.title.toUpperCase()))+
+  offline()+`${isAlchemy?'<div class="alchemist-chamber '+(enteringAlchemy?'alch-entering':'')+'" id="alchemist-chamber">'+alchemistHeroMarkup():''}
+<div class="form-layout${isAlchemy?' alch-form-layout':''}"><section class="card card-pad"><h2 class="panel-title">${isAlchemy?'Alchemy batch ledger':'Batch ingredients'}</h2><p class="panel-desc">Quantities and values calculate automatically. Change them to match the actual in-game batch; unknown prices default to $0 and can be edited later.</p>
 <div class="form-grid">${field('batch-count','Batches completed','1','number','min="1" step="1" max="1000000"')}${field('batch-made','Total items made',r.yield||'','number',`min="1" step="1" max="1000000" ${r.yield?'readonly':''} placeholder="Enter actual yield"`)}</div>
 <div class="ingredients-wrap" style="margin-top:20px"><table class="ingredient-table"><thead><tr><th>INGREDIENT</th><th>AMOUNT USED</th><th>COST / UNIT</th><th>VALUE</th></tr></thead><tbody id="recipe-rows">${recipesInputRows(product,1)}</tbody></table></div>
 ${note('Inventory accounting.','Posting a completed batch consumes the ingredients from recorded stock and adds finished goods. The ingredient value is NOT deducted from the bank again; purchase receipts handle that.')}
 ${product==='molly'?note('Estimated Coke is included.','Each batch of 10 Molly consumes exactly 1 Coke bag. The 10-bag-per-brick planning estimate will decrease automatically, even if no physical bags were counted. An estimated brick is considered used after approximately 10 bags of consumption; the chest brick count is not silently changed.') : ''}
 <div class="form-grid" style="margin-top:18px">${field('batch-label','Batch label (optional)','','text','maxlength="65"')}${wage?field('batch-payee','Who should be paid? (RP name)',NAME.value.trim(),'text','maxlength="80"'):''}${field('batch-notes','Notes (optional)','','text','maxlength="400"')}</div></section>
-<aside class="card summary-card"><div class="summary-header"><span>PRODUCTION SUMMARY</span><strong>${esc(r.title)} / work log</strong></div><div class="summary-content"><div class="summary-line"><span>Batches</span><strong id="prod-preview-batches">1</strong></div><div class="summary-line"><span>Items made</span><strong id="prod-preview-made">${r.yield||'—'}</strong></div><div class="summary-line"><span>Ingredient valuation</span><strong id="prod-preview-cost">—</strong></div><div class="summary-line"><span>Cost per item</span><strong id="prod-preview-each">—</strong></div><div class="summary-total"><span>WORK PAYMENT OWED</span><strong id="prod-preview-wage">${USD(wage)}</strong></div><p class="summary-note">${wage?('The $'+wage+(product==='coke'?' per-run':' per-batch')+' work payment is marked pending until a payment confirmation is posted.'):'No crew work payout is currently set for this product.'}</p><div class="submit-area"><button type="button" class="button full" id="prod-submit">✦ Log batch & post to Discord</button>${identity()}</div></div></aside></div>`;
+<aside class="card summary-card"><div class="summary-header"><span>PRODUCTION SUMMARY</span><strong>${esc(r.title)} / work log</strong></div><div class="summary-content"><div class="summary-line"><span>Batches</span><strong id="prod-preview-batches">1</strong></div><div class="summary-line"><span>Items made</span><strong id="prod-preview-made">${r.yield||'—'}</strong></div><div class="summary-line"><span>Ingredient valuation</span><strong id="prod-preview-cost">—</strong></div><div class="summary-line"><span>Cost per item</span><strong id="prod-preview-each">—</strong></div><div class="summary-total"><span>WORK PAYMENT OWED</span><strong id="prod-preview-wage">${USD(wage)}</strong></div><p class="summary-note">${wage?('The $'+wage+(product==='coke'?' per-run':' per-batch')+' work payment is marked pending until a payment confirmation is posted.'):'No crew work payout is currently set for this product.'}</p><div class="submit-area"><button type="button" class="button full" id="prod-submit">✦ Log batch & post to Discord</button>${identity()}</div></div></aside></div>${isAlchemy?'</div>':''}`;
+if(isAlchemy)alchemistBindScene();
 $('batch-count').addEventListener('input',()=>{const batches=Number($('batch-count').value)||0;if(r.yield)$('batch-made').value=String(Math.round(batches*r.yield));document.querySelectorAll('.p-qty').forEach(input=>input.value=String(Math.round(Number(input.dataset.base)*batches*1000)/1000));prodPreview();});
 $('batch-made').addEventListener('input',prodPreview);document.querySelectorAll('.p-qty,.p-cost').forEach(i=>i.addEventListener('input',prodPreview));$('prod-submit').addEventListener('click',()=>submitProduction(product));prodPreview();}
 function draftProduction(product){const batches=Number($('batch-count').value),made=Number($('batch-made').value),ingredients=[...document.querySelectorAll('#recipe-rows tr')].map(tr=>({sku:tr.dataset.sku,name:tr.querySelector('.ingredient-label').textContent,quantity:Number(tr.querySelector('.p-qty').value),unitCost:Number(tr.querySelector('.p-cost').value||0)}));return {product,batches,made,ingredients,payee:$('batch-payee')?.value.trim()||NAME.value.trim(),batchLabel:$('batch-label').value.trim(),notes:$('batch-notes').value.trim()};}
