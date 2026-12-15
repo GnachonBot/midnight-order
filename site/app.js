@@ -713,7 +713,8 @@ function dossierCard(p,index){
 let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierTransitioning=false;
 const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
 const DOSSIER_DEFAULT_PORTRAITS=Object.freeze({
-  tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait.webp'
+  tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait.webp',
+  rick:'https://gnachonbot.github.io/midnight-order/assets/rick-portrait.webp'
 });
 const DOSSIER_ROLES={
   tiff:'Alchemist',rick:'Ironkeeper',megan:'Quartermaster',
@@ -732,6 +733,7 @@ function dossierMembers(){
     // and shown until a crew member explicitly saves a custom D1 dossier.
     // Existing edited D1 records, including intentional photo removal, win.
     if(id==='tiff'&&!saved.photo)member.photo=DOSSIER_DEFAULT_PORTRAITS.tiff;
+    if(id==='rick'&&!saved.photo)member.photo=DOSSIER_DEFAULT_PORTRAITS.rick;
     if(id==='megan'){
       const official=window.MIDNIGHT_MEGAN_DOSSIER;
       if(official){
