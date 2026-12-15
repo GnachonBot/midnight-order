@@ -1,0 +1,413 @@
+(()=>{"use strict";
+const CATS=[{"id":"handoff","name":"Gang hand-off","short":"HAND-OFF","icon":"⇄"},{"id":"turf","name":"Gang turf","short":"TURF","icon":"◆"},{"id":"selling","name":"Selling area","short":"SELLING","icon":"＄"},{"id":"meeting","name":"Meet-up","short":"MEETING","icon":"◎"},{"id":"safehouse","name":"Safehouse","short":"SAFE","icon":"⌂"},{"id":"business","name":"Business","short":"BUSINESS","icon":"▣"},{"id":"other","name":"Other intel","short":"INTEL","icon":"✧"}];
+const STYLES={atlas:"Atlas",satelite:"Satellite",grid:"Grid"};
+const D={api:null,actor:null,notify:null,page:null,offline:null,esc:null,makeRef:null,connected:false,
+  pins:[],people:[],loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
+  style:"atlas",tab:"pins",filter:"all",search:"",kind:"",id:"",mode:"list",draft:null,busy:false};
+try{const s=localStorage.getItem("midnight-order-david-map-style");if(STYLES[s])D.style=s;}catch{}
+const $=id=>document.getElementById(id);
+const root=()=>document.getElementById("david-intel-root");
+const safe=v=>D.esc(String(v??""));
+const nowFmt=raw=>{try{return new Date(raw).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}catch{return "—";}};
+const cat=id=>CATS.find(c=>c.id===id)||CATS.at(-1);
+const getRecord=(kind,id)=>(kind==="pin"?D.pins:D.people).find(record=>record.id===id)||null;
+function diMount(opt){
+  Object.assign(D,opt);
+  if(!D.loaded&&!D.loading)diLoad();
+  diDraw();
+  if(D.loaded&&!D.loading)void diLoad(true);
+}
+
+function diLeave(){
+  D.placing=false;
+  if(D.map){try{D.map.remove();}catch{}}
+  D.map=null;D.tiles=null;D.markers=null;D.pickMarker=null;
+}
+
+function diLoad(silent=false){
+  if(D.loading)return;
+  if(!D.connected){
+    D.error="Cloudflare Worker is not connected. You can explore the map, but shared pins and files need the new Worker.";
+    if(root())diUpdate();
+    return;
+  }
+  D.loading=true;
+  if(!silent)D.error="";
+  if(root())diUpdate();
+  D.api("david-intel").then(response=>{
+    D.pins=Array.isArray(response.pins)?response.pins:[];
+    D.people=Array.isArray(response.people)?response.people:[];
+    D.loaded=true;D.error="";
+  }).catch(error=>{
+    D.error="Could not load David's shared files: "+error.message+". Deploy the latest Cloudflare Worker.";
+  }).finally(()=>{
+    D.loading=false;
+    if(root())diUpdate();
+  });
+}
+
+function diDraw(){
+  diLeave();
+  const app=$("app");
+  if(!app)return;
+  app.innerHTML=D.page("David's City Intelligence",
+    "Scout files • searchable Los Santos and Blaine County intel • every crew member can contribute.",
+    "THE FAMILY / DAVID • RECON")+
+    '<div id="david-intel-root" class="di-shell">'+
+      '<section class="di-hero"><div class="di-hero-text">'+
+        '<span class="di-kicker">DAVID // RECON TERMINAL • SIGNAL ACTIVE</span>'+
+        '<h2>CITY <em>INTELLIGENCE</em></h2>'+
+        '<p>Pin what the crew learns in Los Santos. Search faction turf, hand-off spots, selling areas and meeting points. Open people files to connect names with places.</p>'+
+        '<div class="di-chipset"><span>LOS SANTOS</span><span>BLAINE COUNTY</span><span>CREW-WRITTEN RP INTEL</span></div>'+
+      '</div><div class="di-radar" aria-hidden="true"><div class="di-radar-sweep"></div><span>⌖</span></div></section>'+
+      '<div class="di-topline"><div class="di-metrics">'+
+        '<div><small>MAP MARKERS</small><strong id="di-count-pins">0</strong></div>'+
+        '<div><small>PERSON FILES</small><strong id="di-count-people">0</strong></div>'+
+        '<div><small>CONFIRMED INTEL</small><strong id="di-count-confirmed">0</strong></div>'+
+      '</div><div class="di-actions">'+
+        '<button class="button button-quiet" id="di-sync" type="button">↻ Sync database</button>'+
+        '<button class="button button-quiet" id="di-add-person" type="button">＋ Person file</button>'+
+        '<button class="button" id="di-drop-pin" type="button">⌖ Drop a map pin</button>'+
+      '</div></div>'+
+      '<div id="di-status" class="di-status" role="status" aria-live="polite"></div>'+
+      '<div class="di-workspace"><section class="di-map-panel" aria-label="GTA V interactive map">'+
+        '<div class="di-mapbar"><div><strong>LOS SANTOS // BLAINE COUNTY</strong><small>GTA V world map • drag, scroll and zoom to explore</small></div>'+
+        '<div class="di-map-controls"><label for="di-style">Map view</label><select id="di-style" class="form-select">'+
+         Object.entries(STYLES).map(([key,label])=>'<option value="'+key+'"'+(key===D.style?' selected':'')+'>'+label+'</option>').join('')+
+         '</select><button class="button button-quiet" id="di-fit" type="button" title="Show whole GTA V map">⌖ Centre</button></div></div>'+
+        '<div id="di-map-wrap" class="di-map-wrap"><div id="di-map" role="application" aria-label="Interactive GTA V map. Select Drop a map pin then click a location."></div>'+
+          '<div id="di-map-fallback" class="di-map-fallback" hidden>Interactive tiles unavailable. You can still use people files or enter map X/Y coordinates in a pin form.</div>'+
+          '<div class="di-map-corner"><span class="di-live-dot"></span><span id="di-map-hint">PIN NETWORK // STANDBY</span></div>'+
+        '</div>'+
+        '<div class="di-map-footer"><span>GTA V imagery © Rockstar Games • unofficial fan map tiles via viruxe/gtav-map-tiles</span>'+
+          '<a href="https://viruxe.github.io/gtav-map-tiles/" target="_blank" rel="noopener noreferrer">Map source ↗</a></div>'+
+      '</section>'+
+      '<aside class="di-rail" aria-label="City intelligence files">'+
+        '<div class="di-search-row"><label for="di-search">SEARCH THE SCOUT ARCHIVE</label>'+
+          '<input id="di-search" class="form-input" type="search" placeholder="Search gang, area, alias, tags..." autocomplete="off" maxlength="160"></div>'+
+        '<div class="di-tabs" role="group" aria-label="Intel record type">'+
+          '<button type="button" class="di-tab" data-di-tab="pins">⌖ Map intel</button>'+
+          '<button type="button" class="di-tab" data-di-tab="people">♙ People files</button></div>'+
+        '<div id="di-filter-row" class="di-filter-row"><label for="di-filter">TYPE OF INTEL</label><select id="di-filter" class="form-select">'+
+          '<option value="all">All map markers</option>'+CATS.map(c=>'<option value="'+c.id+'">'+c.name+'</option>').join('')+'</select></div>'+
+        '<div id="di-record-list" class="di-record-list"></div>'+
+        '<div id="di-detail" class="di-detail"></div>'+
+      '</aside></div>'+
+      '<p class="di-disclaimer">Fictional GTA V roleplay intelligence. Pin positions and reports are added by players, not verified against the real world. RP names are credited, but there is no account authentication; avoid real-world personal information. The map is a fan resource and needs an internet connection for tiles.</p>'+
+    '</div>';
+  diBind();
+  diInitMap();
+  diUpdate();
+}
+
+function diInitMap(){
+  const container=$("di-map");
+  if(!container)return;
+  if(!window.L){
+    $("di-map-fallback").hidden=false;
+    $("di-map-fallback").textContent="Map library unavailable. Check your connection, or add pins using the X/Y fields in the editor.";
+    return;
+  }
+  const L=window.L;
+  const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
+  const bounds=[[0,0],[8192,8192]];
+  const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:5,zoomControl:true,attributionControl:false,
+    scrollWheelZoom:true,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
+  map.fitBounds(bounds);
+  D.map=map;D.markers=L.layerGroup().addTo(map);
+  diSetTiles(D.style);
+  map.on("click",e=>{
+    if(D.placing){
+      D.placing=false;
+      const x=Math.round(Math.max(0,Math.min(8192,e.latlng.lng))*100)/100,
+        y=Math.round(Math.max(0,Math.min(8192,e.latlng.lat))*100)/100;
+      diOpenEditor("pin",null,{x,y});
+      diDrawPickMarker(x,y);
+      $("di-map-hint").textContent="PIN POSITION CAPTURED • SAVE TO CONFIRM";
+    }
+  });
+}
+
+function diSetTiles(style){
+  if(!D.map||!window.L||!STYLES[style])return;
+  const L=window.L;
+  if(D.tiles)D.map.removeLayer(D.tiles);
+  D.style=style;
+  try{localStorage.setItem("midnight-order-david-map-style",style);}catch{}
+  D.tiles=L.tileLayer("https://viruxe.github.io/gtav-map-tiles/"+style+"/{z}/{x}-{y}.webp",{
+    minZoom:0,maxZoom:5,tileSize:256,noWrap:true,bounds:[[0,0],[8192,8192]],
+    errorTileUrl:"",className:"di-map-tile"});
+  D.tiles.addTo(D.map);
+}
+
+function diDrawPickMarker(x,y){
+  if(!D.map||!window.L)return;
+  if(D.pickMarker)D.map.removeLayer(D.pickMarker);
+  D.pickMarker=window.L.circleMarker([y,x],{
+    radius:11,color:"#f8d895",fillColor:"#eac070",fillOpacity:.55,
+    weight:3,dashArray:"4 3",className:"di-pick-marker"}).addTo(D.map);
+}
+
+function diFilteredPins(){
+  const q=D.search.trim().toLowerCase();
+  return D.pins.filter(pin=>(D.filter==="all"||pin.category===D.filter)&&
+    (!q||[pin.title,pin.category,pin.district,pin.faction,pin.details,...(pin.tags||[])]
+      .some(value=>String(value||"").toLowerCase().includes(q))));
+}
+
+function diFilteredPeople(){
+  const q=D.search.trim().toLowerCase();
+  return D.people.filter(person=>!q||[person.title,person.alias,person.faction,
+    person.description,person.details,person.lastSeen]
+      .some(value=>String(value||"").toLowerCase().includes(q)));
+}
+
+function diUpdateMarkers(){
+  if(!D.markers||!window.L)return;
+  D.markers.clearLayers();
+  const L=window.L;
+  for(const pin of diFilteredPins()){
+    const c=cat(pin.category),selected=D.kind==="pin"&&D.id===pin.id;
+    const icon=L.divIcon({className:"di-leaflet-icon",html:
+      '<span class="di-map-pin di-pin-'+safe(pin.category)+(selected?' selected':'')+
+      '" role="presentation">'+c.icon+'</span>',iconSize:[30,38],iconAnchor:[15,36]});
+    const marker=L.marker([pin.y,pin.x],{icon,title:pin.title,keyboard:true});
+    marker.bindTooltip(safe(pin.title),{direction:"top",offset:[0,-28],opacity:.95});
+    marker.on("click",()=>diOpen("pin",pin.id,true));
+    marker.addTo(D.markers);
+  }
+}
+
+function diStatus(){
+  const panel=$("di-status");if(!panel)return;
+  if(D.error){panel.className="di-status di-status-error";panel.textContent=D.error;}
+  else if(D.loading){panel.className="di-status di-status-loading";panel.textContent="Synchronising David’s shared scouting files…";}
+  else if(!D.connected){panel.className="di-status di-status-error";panel.textContent="The map works, but saving shared files requires the updated Cloudflare Worker.";}
+  else {panel.className="di-status";panel.textContent="CITY SCAN ONLINE • Map markers and people files are crew-maintained. "+(D.loaded?"Shared records synchronised.":"Connecting to database…");}
+}
+
+function diUpdate(){
+  if(!root())return;
+  $("di-count-pins").textContent=String(D.pins.length);
+  $("di-count-people").textContent=String(D.people.length);
+  $("di-count-confirmed").textContent=String([...D.pins,...D.people].filter(x=>x.confidence==="confirmed").length);
+  $("di-search").value=D.search;
+  $("di-filter").value=D.filter;
+  $("di-filter-row").hidden=D.tab!=="pins";
+  root().querySelectorAll("[data-di-tab]").forEach(b=>b.classList.toggle("active",b.dataset.diTab===D.tab));
+  const place=$("di-drop-pin");place.classList.toggle("di-placing",D.placing);place.textContent=D.placing?"◎ Click the map to place…":"⌖ Drop a map pin";
+  diStatus();
+  diRenderList();diRenderDetail();diUpdateMarkers();
+}
+
+function diRenderList(){
+  const target=$("di-record-list");if(!target)return;
+  const pins=D.tab==="pins",records=pins?diFilteredPins():diFilteredPeople();
+  const make=(item)=>{
+    const isPin=item.kind==="pin",category=isPin?cat(item.category):null,
+      indicator=isPin?category.icon:"♙",label=isPin?category.name:(item.alias||"Person file"),
+      meta=isPin?(item.district||item.faction||"Area not recorded"):(item.faction||"Association not recorded");
+    return '<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
+      '" data-di-open="'+safe(item.id)+'" data-di-kind="'+item.kind+'" type="button">'+
+      '<span class="di-record-icon '+(isPin?"di-pin-"+safe(item.category):"di-pin-person")+'">'+indicator+'</span>'+
+      '<span class="di-record-main"><strong>'+safe(item.title)+'</strong>'+
+        '<small>'+safe(label)+' • '+safe(meta)+'</small></span>'+
+      '<span class="di-record-arrow">↗</span></button>';
+  };
+  target.innerHTML='<div class="di-list-heading"><strong>'+(pins?"MAP INTEL":"PERSON FILES")+'</strong>'+
+    '<span>'+records.length+' RESULTS</span></div>'+
+    (records.length?records.slice(0,150).map(make).join(""):'<div class="di-empty-list">No matches yet. '+(pins?"Place a pin on the map.":"Create a new person file.")+'</div>');
+}
+
+function diOpen(kind,id,fly){
+  const item=getRecord(kind,id);if(!item)return;
+  D.kind=kind;D.id=id;D.mode="view";D.draft=null;D.placing=false;
+  D.tab=kind==="pin"?"pins":"people";
+  if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
+  diUpdate();
+  if(fly&&kind==="pin"&&D.map)D.map.setView([item.y,item.x],Math.max(D.map.getZoom(),3),{animate:true});
+}
+
+function diOpenEditor(kind,item,position){
+  if(!D.connected){
+    D.notify("Shared intel files require the connected Cloudflare Worker.", "error");return;
+  }
+  D.mode="edit";D.kind=kind;D.id=item?.id||"";D.placing=false;
+  D.tab=kind==="pin"?"pins":"people";
+  D.draft=item?JSON.parse(JSON.stringify(item)):
+    kind==="pin"?{kind:"pin",title:"",category:"other",x:position?.x??4096,y:position?.y??4096,
+      district:"",faction:"",details:"",tags:[],confidence:"reported",revision:0}:
+      {kind:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
+      linkedPins:[],confidence:"reported",revision:0};
+  diUpdate();
+  $("di-detail")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+
+function diRenderDetail(){
+  const target=$("di-detail");if(!target)return;
+  if(D.mode==="edit"&&D.draft){target.innerHTML=diEditorMarkup();return;}
+  const item=D.id?getRecord(D.kind,D.id):null;
+  if(!item){target.innerHTML='<div class="di-empty-detail"><span>◈</span><strong>SELECT AN INTEL FILE</strong><p>Click a map pin or a file in the list to open its full report. To add information, use the controls above.</p></div>';return;}
+  const rows=item.kind==="pin"?
+    '<div class="di-detail-grid"><div><small>CATEGORY</small><strong>'+safe(cat(item.category).name)+'</strong></div>'+
+    '<div><small>AREA</small><strong>'+safe(item.district||"Not recorded")+'</strong></div>'+
+    '<div><small>GANG / FACTION</small><strong>'+safe(item.faction||"Unknown")+'</strong></div>'+
+    '<div><small>MAP COORDINATES</small><strong>'+Number(item.x).toFixed(1)+', '+Number(item.y).toFixed(1)+'</strong></div></div>'+
+    '<div class="di-brief"><strong>SCOUT NOTES</strong><p>'+safe(item.details||"No notes yet.")+'</p></div>'+
+    (item.tags?.length?'<div class="di-tags">'+item.tags.map(x=>'<span>#'+safe(x)+'</span>').join("")+'</div>':""):
+    '<div class="di-detail-grid"><div><small>KNOWN ALIAS</small><strong>'+safe(item.alias||"None recorded")+'</strong></div>'+
+    '<div><small>ASSOCIATION</small><strong>'+safe(item.faction||"Unknown")+'</strong></div>'+
+    '<div><small>LAST KNOWN RP AREA</small><strong>'+safe(item.lastSeen||"Not recorded")+'</strong></div>'+
+    '<div><small>MAP CONNECTIONS</small><strong>'+((item.linkedPins||[]).length)+' PINS</strong></div></div>'+
+    '<div class="di-brief"><strong>PERSON DESCRIPTION</strong><p>'+safe(item.description||"No description yet.")+'</p></div>'+
+    '<div class="di-brief"><strong>INTELLIGENCE NOTES</strong><p>'+safe(item.details||"No notes yet.")+'</p></div>'+
+    '<div class="di-linked"><strong>LINKED MAP LOCATIONS</strong>'+((item.linkedPins||[]).length?
+      item.linkedPins.map(id=>{const pin=getRecord("pin",id);return pin?'<button class="di-linked-pin" type="button" data-di-linked="'+safe(id)+'">⌖ '+safe(pin.title)+' ↗</button>':'';}).join(""):"<p>None linked yet.</p>")+'</div>';
+  target.innerHTML='<article class="di-file"><div class="di-file-head">'+
+    '<div><span class="di-kicker">DAVID // '+(item.kind==="pin"?"MAPPED INTELLIGENCE":"PERSONNEL INTELLIGENCE")+'</span>'+
+    '<h3>'+safe(item.title)+'</h3></div><span class="di-confidence di-confidence-'+safe(item.confidence)+'">'+safe(item.confidence.toUpperCase())+'</span></div>'+
+    rows+'<div class="di-file-foot"><span>CREATED '+safe(item.createdBy)+' • '+nowFmt(item.createdAt)+'</span>'+
+    '<span>LAST EDIT '+safe(item.updatedBy)+' • '+nowFmt(item.updatedAt)+'</span></div>'+
+    '<div class="di-file-actions"><button class="button" id="di-edit" type="button">✎ Edit file</button>'+
+    '<button class="button button-quiet" id="di-delete" type="button">Delete</button>'+
+    (item.kind==="pin"?'<button class="button button-quiet" id="di-focus" type="button">⌖ Show on map</button>':'')+'</div></article>';
+}
+
+function diEditorMarkup(){
+  const r=D.draft,people=r.kind==="person";
+  const input=(id,label,value,max=110,placeholder="")=>'<label class="di-form-field"><span>'+label+'</span>'+
+    '<input class="form-input" id="'+id+'" maxlength="'+max+'" value="'+safe(value||"")+'" placeholder="'+safe(placeholder)+'"></label>';
+  const area=(id,label,value,max=4000,placeholder="")=>'<label class="di-form-field"><span>'+label+'</span>'+
+    '<textarea id="'+id+'" rows="4" maxlength="'+max+'" placeholder="'+safe(placeholder)+'">'+safe(value||"")+'</textarea></label>';
+  const opts=(items,current)=>items.map(([id,label])=>'<option value="'+safe(id)+'"'+(current===id?" selected":"")+'>'+safe(label)+'</option>').join("");
+  const common='<div class="di-form-grid">'+input("di-title",people?"PERSON NAME *":"PLACE / PIN NAME *",r.title,100,people?"Person's RP name":"e.g. East Los Santos")+
+    '<label class="di-form-field"><span>RELIABILITY</span><select id="di-confidence" class="form-select">'+opts([["reported","Reported"],["confirmed","Confirmed"],["outdated","Outdated"]],r.confidence)+'</select></label></div>';
+  const pinfields='<div class="di-form-grid"><label class="di-form-field"><span>INTEL TYPE</span><select id="di-category" class="form-select">'+
+    opts(CATS.map(c=>[c.id,c.name]),r.category)+'</select></label>'+
+    input("di-district","NEIGHBOURHOOD / AREA",r.district,110,"e.g. Mirror Park")+
+    input("di-faction","GANG / FACTION (optional)",r.faction,110,"Crew or gang name")+'</div>'+
+    '<div class="di-form-grid">'+input("di-x","MAP X (0–8192)",r.x,12)+input("di-y","MAP Y (0–8192)",r.y,12)+'</div>'+
+    '<p class="di-form-hint">For exact placement choose “Drop a map pin” and click the map. The coordinates here are map pixel positions, not in-game world coordinates.</p>'+
+    area("di-description","INTELLIGENCE / WHAT HAPPENS HERE",r.details,3500,"Write what your character learned and how reliable it is.")+
+    input("di-tags","SEARCH TAGS (comma separated)",(r.tags||[]).join(", "),600,"e.g. gangs, nighttime, deliveries");
+  const personfields='<div class="di-form-grid">'+
+    input("di-alias","ALIASES / NICKNAMES",r.alias,110,"Known RP name")+
+    input("di-faction","GANG / ASSOCIATION",r.faction,110,"Affiliation, if known")+'</div>'+
+    input("di-last-seen","LAST KNOWN RP AREA",r.lastSeen,150,"An in-game area")+
+    area("di-description","PERSON DESCRIPTION",r.description,3200,"Appearance and public RP background")+
+    area("di-notes","SCOUT NOTES",r.details,4000,"Interactions, rumours, relationships, observations")+
+    '<div class="di-form-field"><span>LINK THIS PERSON TO MAP PINS</span>'+
+      (D.pins.length?'<div class="di-pin-checklist">'+D.pins.slice(0,100).map(pin=>
+      '<label><input type="checkbox" data-di-link="'+safe(pin.id)+'"'+((r.linkedPins||[]).includes(pin.id)?" checked":"")+'><span>'+safe(pin.title)+'</span></label>').join("")+'</div>':
+      '<p class="di-form-hint">Add map pins first to link this person to specific places.</p>')+'</div>';
+  return '<form class="di-editor" id="di-editor-form"><div class="di-editor-title"><span class="di-kicker">DAVID // '+(r.revision?"UPDATE FILE":"NEW ENTRY")+'</span>'+
+    '<h3>'+(people?"Person intelligence file":"Map pin intelligence")+'</h3><p>Every crew member can contribute. Your RP name will appear on the saved entry.</p></div>'+
+    common+(people?personfields:pinfields)+
+    '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ Save to shared files</button>'+
+      '<button class="button button-quiet" data-di-action="cancel" type="button">Cancel</button></div></form>';
+}
+
+function diReadForm(){
+  const r=D.draft;
+  const str=id=>$(id)?.value?.trim()||"";
+  const base={id:r.id||D.makeRef(),kind:r.kind,revision:r.revision||0,
+    title:str("di-title"),confidence:str("di-confidence"),actor:D.actor()};
+  if(!base.actor)throw Error("Enter your RP name in the top bar.");
+  if(!base.title)throw Error("Please enter a name for this file.");
+  if(r.kind==="pin"){
+    const tags=str("di-tags").split(",").map(x=>x.trim()).filter(Boolean);
+    const x=Number(str("di-x")),y=Number(str("di-y"));
+    if(str("di-x")===""||str("di-y")===""||![x,y].every(n=>Number.isFinite(n)&&n>=0&&n<=8192))
+      throw Error("Choose a location on the map or enter valid X and Y coordinates from 0 to 8192.");
+    if(tags.length>12)throw Error("Use no more than 12 search tags.");
+    return {...base,category:str("di-category"),x,y,district:str("di-district"),faction:str("di-faction"),
+      details:str("di-description"),tags};
+  }
+  const linkedPins=[...root().querySelectorAll("[data-di-link]:checked")].map(x=>x.dataset.diLink);
+  return {...base,alias:str("di-alias"),faction:str("di-faction"),
+    lastSeen:str("di-last-seen"),description:str("di-description"),
+    details:str("di-notes"),linkedPins};
+}
+
+async function diSave(){
+  if(D.busy)return;
+  let body;
+  try{body=diReadForm();}catch(error){D.notify(error.message,"error");return;}
+  D.busy=true;
+  if($("di-save"))$("di-save").disabled=true;
+  try{
+    const response=await D.api("david-save",{method:"POST",body:JSON.stringify(body)});
+    const record=response.record;
+    const list=record.kind==="pin"?D.pins:D.people;
+    const i=list.findIndex(x=>x.id===record.id);
+    if(i===-1)list.unshift(record);else list[i]=record;
+    D.id=record.id;D.kind=record.kind;D.tab=record.kind==="pin"?"pins":"people";D.mode="view";D.draft=null;
+    if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
+    diUpdate();
+    D.notify("Intelligence file saved to the shared city archive.","success");
+  }catch(error){
+    D.notify("Save failed: "+error.message,"error");
+  }finally{
+    D.busy=false;if($("di-save"))$("di-save").disabled=false;
+  }
+}
+
+async function diDelete(){
+  const r=getRecord(D.kind,D.id);if(!r||D.busy)return;
+  if(!window.confirm('Delete "'+r.title+'" from the shared city intelligence files? This does not change bank or stock.'))return;
+  const actor=D.actor();if(!actor)return;
+  D.busy=true;
+  try{
+    await D.api("david-delete",{method:"POST",body:JSON.stringify({id:r.id,kind:r.kind,revision:r.revision,actor})});
+    if(r.kind==="pin")D.pins=D.pins.filter(item=>item.id!==r.id);
+    else D.people=D.people.filter(item=>item.id!==r.id);
+    D.kind="";D.id="";D.mode="list";diUpdate();
+    D.notify("Shared intelligence record deleted.","success");
+  }catch(error){D.notify("Delete failed: "+error.message,"error");}
+  finally{D.busy=false;}
+}
+
+function diBind(){
+  root().addEventListener("click",e=>{
+    const action=e.target.closest("[data-di-action]")?.dataset.diAction;
+    if(action==="cancel"){
+      D.mode=D.id&&getRecord(D.kind,D.id)?"view":"list";D.draft=null;D.placing=false;
+      if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
+      diUpdate();return;
+    }
+    const tab=e.target.closest("[data-di-tab]")?.dataset.diTab;
+    if(tab){D.tab=tab;D.mode="list";D.id="";D.kind="";D.draft=null;diUpdate();return;}
+    const card=e.target.closest("[data-di-open]");
+    if(card){diOpen(card.dataset.diKind,card.dataset.diOpen,true);return;}
+    const linked=e.target.closest("[data-di-linked]");
+    if(linked){D.filter="all";D.search="";diOpen("pin",linked.dataset.diLinked,true);return;}
+  });
+  $("di-search").addEventListener("input",e=>{D.search=e.target.value;diRenderList();diUpdateMarkers();});
+  $("di-filter").addEventListener("change",e=>{D.filter=e.target.value;diRenderList();diUpdateMarkers();});
+  $("di-style").addEventListener("change",e=>diSetTiles(e.target.value));
+  $("di-fit").addEventListener("click",()=>D.map?.fitBounds([[0,0],[8192,8192]]));
+  $("di-sync").addEventListener("click",()=>diLoad());
+  $("di-drop-pin").addEventListener("click",()=>{
+    if(!D.connected){D.notify("Connect to Cloudflare before adding shared map pins.","error");return;}
+    if(!D.map){
+      diOpenEditor("pin",null,{x:4096,y:4096});
+      D.notify("Map tiles unavailable. Enter the X/Y location manually in the new pin form.");
+      return;
+    }
+    D.placing=!D.placing;
+    $("di-map-hint").textContent=D.placing?"POSITIONING MODE • CLICK ANYWHERE ON THE MAP":"PIN NETWORK // STANDBY";
+    if(D.placing)D.notify("Click a location on the GTA V map to place your intel pin.");
+    diUpdate();
+  });
+  $("di-add-person").addEventListener("click",()=>diOpenEditor("person"));
+  root().addEventListener("click",e=>{
+    if(e.target.closest("#di-edit")){const record=getRecord(D.kind,D.id);if(record)diOpenEditor(record.kind,record);}
+    else if(e.target.closest("#di-delete"))void diDelete();
+    else if(e.target.closest("#di-focus")){const r=getRecord("pin",D.id);if(r&&D.map)D.map.setView([r.y,r.x],4,{animate:true});}
+  });
+  root().addEventListener("submit",e=>{
+    if(e.target.id==="di-editor-form"){e.preventDefault();void diSave();}
+  });
+}
+window.MIDNIGHT_DAVID_INTEL=Object.freeze({mount:diMount,leave:diLeave});
+})();
