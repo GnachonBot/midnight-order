@@ -59,3 +59,23 @@
 @media(max-width:890px){.greenhouse-workspace{grid-template-columns:1fr}.greenhouse-recent{grid-template-columns:1fr}}
 @media(max-width:590px){.greenhouse-hero{padding:19px;min-height:190px}.greenhouse-orb{width:75px;height:75px}.greenhouse-orb span{font-size:58px}.greenhouse-hero h2{font-size:26px}.greenhouse-joints{grid-template-columns:repeat(2,minmax(0,1fr))}.greenhouse-buy-labels{display:none}.greenhouse-buy-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.greenhouse-buy-name{grid-column:1/-1}.greenhouse-line-total{grid-column:1/-1}.greenhouse-finance>div{padding:12px}.greenhouse-finance strong{font-size:21px}.greenhouse-log-row{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.greenhouse-orb,.greenhouse-orb:before{animation:none!important}}
+
+/* Completed-grow ledger: one clear workflow replaces the duplicated Weed page. */
+.greenhouse-grow-workspace{grid-template-columns:minmax(0,1fr)}
+.greenhouse-grow-workspace>.greenhouse-grow-card{order:-1;border-color:#8ab48a80;background:linear-gradient(140deg,#18332847,#18231f18)}
+.greenhouse-subheading{font:15px 'Cinzel',Georgia,serif;letter-spacing:.05em;color:#bce9c2;margin:22px 0 11px}
+.greenhouse-grow-used{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.greenhouse-grow-used-item{display:grid;gap:7px;min-width:0;background:#14332657;border:1px solid #65987a60;border-radius:9px;padding:14px}
+.greenhouse-grow-used-item label{color:#e3f3e6;font-size:12px;font-weight:800;line-height:1.4}
+.greenhouse-grow-have{font-size:10px;color:#a4c5aa}
+.greenhouse-grow-have b{font-variant-numeric:tabular-nums;color:#d4efce}
+.greenhouse-grow-used-item .form-input{width:100%;min-width:0;font-variant-numeric:tabular-nums}
+.greenhouse-grow-varieties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:13px 0 20px}
+.greenhouse-grow-variety{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;cursor:text;padding:12px 14px;border:1px solid #639d7d60;background:linear-gradient(90deg,#203c2b72,#18262273);border-radius:9px}
+.greenhouse-grow-variety>span{display:block;min-width:0;font-size:12px;font-weight:800;color:#e2f4d9}
+.greenhouse-grow-variety small{display:block;color:#92bba0;font-size:10px;font-weight:500;margin-top:5px}
+.greenhouse-grow-variety .form-input{max-width:115px;min-width:72px;width:35%;text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums}
+.greenhouse-grow-preview{white-space:pre-line;border-color:#8bbf9566;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.greenhouse-grow-card .submit-area{margin-top:17px}
+@media(max-width:720px){.greenhouse-grow-used{grid-template-columns:1fr}.greenhouse-grow-varieties{grid-template-columns:1fr}.greenhouse-grow-used-item{padding:12px}}
+@media(max-width:440px){.greenhouse-grow-variety{padding:10px}.greenhouse-grow-variety .form-input{min-width:68px}.greenhouse-grow-preview{font-size:11px}}
