@@ -2240,14 +2240,15 @@ test("Megan's supplied profile is shown until a new D1 dossier is deliberately s
   const start=app.indexOf('function dossierMembers(){');
   const end=app.indexOf('function dossierEnsureAudio(){',start);
   assert.ok(start>0&&end>start);
-  const membersFn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','window',
+  const membersFn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
     app.slice(start,end)+'\nreturn dossierMembers();');
   const roster=[
     {id:'megan',name:'Megan',role:'Quartermaster',rank:'CONSIGLIERE',level:3},
     {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}
   ];
+  const officialPhotos={megan:win.MIDNIGHT_MEGAN_DOSSIER.photo,ana:'https://example.com/ana-portrait-hd.webp'};
   const args=(cache)=>membersFn(cache,['megan','ana'],roster,
-    {megan:'Quartermaster',ana:'Outrider'},win);
+    {megan:'Quartermaster',ana:'Outrider'},officialPhotos,win);
   const noSaved=args(null);
   assert.equal(noSaved[0].description,win.MIDNIGHT_MEGAN_DOSSIER.description);
   assert.equal(noSaved[0].history,win.MIDNIGHT_MEGAN_DOSSIER.history);
@@ -2261,7 +2262,10 @@ test("Megan's supplied profile is shown until a new D1 dossier is deliberately s
     history:'Edited background',photo:'',updatedAt:'2026-12-16T12:00:00Z'}]});
   assert.equal(edited[0].description,'New personal edit');
   assert.equal(edited[0].history,'Edited background');
-  assert.equal(edited[0].photo,'','Intentional photo removal remains possible');
+  assert.equal(edited[0].photo,officialPhotos.megan,'Missing saved photos now fall back to the original HD upload');
+  const custom=args({profiles:[{id:'megan',description:'New edit',history:'New chapter',
+    photo:'https://example.com/custom-portrait.webp',updatedAt:'2026-12-16T12:00:00Z'}]});
+  assert.equal(custom[0].photo,'https://example.com/custom-portrait.webp','A real custom photo still wins');
 });
 
 test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 dossier",()=>{
