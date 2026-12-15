@@ -651,8 +651,8 @@ function dossierCard(p,index){
     <article class="dossier-paper">
       <div class="dossier-paper-header">
         <div><span class="dossier-micro">MIDNIGHT ORDER / PERSONNEL ARCHIVE / RP</span>
-          <h2>${esc(p.name)}</h2>
-          <div class="dossier-job-title">${esc(p.role)}</div>
+          <h2>${esc(p.fullName||p.name)}</h2>
+          <div class="dossier-job-title">${esc(p.role)}${p.alias?' • '+esc(p.alias):''}</div>
           ${person.toLowerCase()===p.name.toLowerCase()?'':'<div class="dossier-alias">Ledger alias: '+esc(person)+'</div>'}
         </div>
         <span class="dossier-inkstamp">${p.level?'HIGH COMMAND':'CLASSIFIED'}</span>
@@ -690,7 +690,7 @@ function dossierCard(p,index){
       <details class="dossier-editor">
         <summary>✎ OPEN EDITOR / ADD DESCRIPTION, PHOTO & HISTORY</summary>
         <div class="dossier-editor-inside">
-          <label>PERSONNEL DESCRIPTION<textarea class="form-textarea dossier-description" maxlength="900" rows="4" placeholder="Personality, role in the family, interesting details…">${esc(p.description)}</textarea></label>
+          <label>PERSONNEL DESCRIPTION<textarea class="form-textarea dossier-description" maxlength="1600" rows="6" placeholder="Personality, role in the family, interesting details…">${esc(p.description)}</textarea></label>
           <label>PERSONAL HISTORY / STORY<textarea class="form-textarea dossier-history" maxlength="4000" rows="6" placeholder="Their backstory, memorable family moments, recruitment history…">${esc(p.history)}</textarea></label>
           <label>PHOTO LINK (HTTPS)<input class="form-input dossier-photo-url" type="url" maxlength="1600" placeholder="https://example.com/portrait.jpg" value="${photo.startsWith('https:')?esc(photo):''}"></label>
           <label>OR UPLOAD AN RP PHOTO<input class="form-input dossier-photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
@@ -723,7 +723,24 @@ function dossierMembers(){
   const source=new Map((dossierCache?.profiles||[]).map(p=>[p.id,p]));
   return DOSSIER_ORDER.map(id=>{
     const base=DOSSIER_ROSTER.find(p=>p.id===id);
-    return {...base,...source.get(id),role:DOSSIER_ROLES[id]||base.role};
+    const saved=source.get(id)||{};
+    const member={...base,...saved,role:DOSSIER_ROLES[id]||base.role};
+    // Megan's user-supplied biography and portrait are shipped with the site
+    // and shown until a crew member explicitly saves a custom D1 dossier.
+    // Existing edited D1 records, including intentional photo removal, win.
+    if(id==='megan'){
+      const official=window.MIDNIGHT_MEGAN_DOSSIER;
+      if(official){
+        member.fullName=official.fullName;
+        member.alias=official.alias;
+        if(!saved.updatedAt){
+          member.description=official.description;
+          member.history=official.history;
+          member.photo=official.photo;
+        }
+      }
+    }
+    return member;
   });
 }
 function dossierEnsureAudio(){
@@ -848,12 +865,23 @@ function dossierInspectRoom(){
 function dossierPagedText(raw,empty){
   const value=String(raw||'').trim();
   if(!value)return dossierText('',empty);
-  // Pages of readable prose, navigated entirely by clicks rather than scrolling.
-  const chunks=[],words=value.split(/\s+/),limit=window.innerWidth<700?190:window.innerHeight<750?290:440;
+  // Preserve the archivist's paragraph breaks while paging long stories.
+  const chunks=[],limit=window.innerWidth<700?190:window.innerHeight<750?290:440;
   let part='';
-  for(const word of words){
-    if(part.length+word.length+1>limit&&part){chunks.push(part);part='';}
-    part+=(part?' ':'')+word;
+  for(const paragraph of value.split(/\n\s*\n/)){
+    const words=paragraph.trim().split(/\s+/).filter(Boolean);
+    if(!words.length)continue;
+    let line='';
+    for(const word of words){
+      if(line&&line.length+word.length+1>limit){
+        if(part)chunks.push(part);
+        part='';chunks.push(line);line='';
+      }
+      line+=(line?' ':'')+word;
+    }
+    if(!line)continue;
+    if(part&&part.length+line.length+2>limit){chunks.push(part);part='';}
+    part+=(part?'\n\n':'')+line;
   }
   if(part)chunks.push(part);
   dossierStoryPage=Math.max(0,Math.min(dossierStoryPage,chunks.length-1));
@@ -900,7 +928,7 @@ function renderDossierPage(){
       (dossierPhoto(person.photo)?'<div class="mo-room-portrait"><img src="'+esc(dossierPhoto(person.photo))+'" alt="'+esc(person.name)+' roleplay portrait"></div>':'')+
       '<button type="button" class="mo-room-interact">◇ INSPECT '+esc(world?.get(person.id)?.object||'THE ROOM')+'</button>'+
       '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
-      '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.level?'RANK 0'+person.level+' / '+(person.level===1?'THE DONNA':person.rank):person.rank)+'</p></div>'+
+      '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.fullName||person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.level?'RANK 0'+person.level+' / '+(person.level===1?'THE DONNA':person.rank):person.rank)+'</p>'+(person.alias?'<p class="mo-dossier-alias">KNOWN AS '+esc(person.alias.toUpperCase())+'</p>':'')+'</div>'+
       '<nav class="dossier-game-tabs" aria-label="Dossier chapters">'+[['story','PROFILE'],['history','HISTORY'],['ledger','INTELLIGENCE'],['activity','ACTIVITY']].map(([key,label])=>'<button type="button" data-dossier-tab="'+key+'" class="'+(dossierPanel===key?'active':'')+'" aria-pressed="'+String(dossierPanel===key)+'">'+label+'</button>').join('')+'</nav>'+
       '<div class="dossier-game-chapter" aria-live="polite">'+dossierPanelMarkup(person)+'</div>'+
       '<div class="dossier-game-footer"><span>LOYALTY IS WRITTEN IN THE RECORD</span><span>LAST UPDATED: '+(person.updatedAt?esc(date(person.updatedAt)):'UNFILED')+'</span></div>'+
@@ -908,7 +936,7 @@ function renderDossierPage(){
     :
       '<section class="dossier-game-home"><div class="dossier-game-intro"><div class="dossier-game-ornament">✦</div><span>THE DONNA’S PRIVATE COLLECTION</span><h1>THE <em>FAMILY</em></h1><p>Every door has a story. Choose a name to enter their world.</p>'+
       (!dossierCache?'<small>'+(S.connected?'Retrieving confidential personnel files…':'Showing the family roster. Shared records are currently offline.')+'</small>':'')+'</div>'+
-      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">'+(m.level?'RANK 0'+m.level+' • '+esc(m.level===1?'THE DONNA':m.rank):'DOOR '+String(i+1).padStart(2,'0'))+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
+      '<div class="dossier-game-roster">'+members.map((m,i)=>'<button type="button" class="dossier-game-member '+(m.level?'dossier-game-command':'')+'" data-dossier-member="'+esc(m.id)+'" aria-label="Enter '+esc(m.fullName||m.name)+' room"><span class="dossier-game-member-image">'+(dossierPhoto(m.photo)?'<img src="'+esc(dossierPhoto(m.photo))+'" alt="">':'<b>'+esc(m.name[0])+'</b>')+'</span><span class="dossier-game-member-index">'+(m.level?'RANK 0'+m.level+' • '+esc(m.level===1?'THE DONNA':m.rank):'DOOR '+String(i+1).padStart(2,'0'))+'</span><strong>'+esc(m.name)+'</strong><small>'+esc(m.role)+'</small><span class="dossier-game-member-open">ENTER ROOM ↗</span></button>').join('')+'</div>'+
       '<div class="dossier-game-home-foot"><span>OPERATIONS ARCHIVE / ROLEPLAY ONLY</span><button type="button" class="dossier-game-btn dossier-reload">↻ REFRESH FILES</button><span>CLICK A DOOR TO ENTER</span></div></section>')+
     '</main>';
   APP.querySelector('.dossier-exit').addEventListener('click',()=>open('dashboard'));
