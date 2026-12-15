@@ -914,27 +914,43 @@ async function medicalCheckWorker(){
 function medicalPurchaseDraft(){
   const items=[...APP.querySelectorAll('[data-med-buy]')].map(el=>{
     const p=MEDICAL_SUPPLIES.find(i=>i.sku===el.dataset.medBuy);
-    const raw=el.value.trim();
-    const quantity=raw===''?NaN:Number(raw);
-    return {sku:p.sku,name:p.name,quantity,unitCost:p.cost};
+    const quantityRaw=el.value.trim(),quantity=quantityRaw===''?NaN:Number(quantityRaw);
+    const priceRaw=APP.querySelector('[data-med-price="'+p.sku+'"]')?.value.trim()??'';
+    const unitCost=priceRaw===''?NaN:Number(priceRaw);
+    return {sku:p.sku,name:p.name,quantity,unitCost};
   });
-  const valid=items.every(i=>Number.isInteger(i.quantity)&&i.quantity>=0&&i.quantity<=1000000);
+  const valid=items.every(i=>Number.isInteger(i.quantity)&&i.quantity>=0&&i.quantity<=1000000&&
+    (i.quantity===0||(Number.isFinite(i.unitCost)&&i.unitCost>=0&&i.unitCost<=1000000&&
+    Math.abs(i.unitCost*100-Math.round(i.unitCost*100))<.00001)));
   const selected=items.filter(i=>i.quantity>0);
-  const total=selected.reduce((n,i)=>n+cents(i.quantity*i.unitCost),0);
-  return {items:selected,valid:valid&&selected.length>0,total};
+  const total=selected.reduce((n,i)=>n+(Number.isFinite(i.unitCost)?cents(i.quantity*i.unitCost):0),0);
+  return {items:selected,valid:valid&&selected.length>0&&Number.isSafeInteger(total)&&total<=100000000000,total};
 }
-
 function medicalBuyPreview(){
   if(!$('medical-buy-total'))return;
   const d=medicalPurchaseDraft(),ready=medicalBaySupported();
-  $('medical-buy-total').textContent=cash(d.total);
+  APP.querySelectorAll('[data-med-line-total]').forEach(el=>{
+    const item=d.items.find(i=>i.sku===el.dataset.medLineTotal);
+    el.textContent=item&&Number.isFinite(item.unitCost)?cash(cents(item.quantity*item.unitCost)):'$0.00';
+  });
+  $('medical-buy-total').textContent=d.valid?cash(d.total):'CHECK PRICES';
   $('medical-buy-submit').disabled=!d.valid||!ready;
+  const paid=APP.querySelector('[name="medical-pay-status"][value="paid"]');
+  if(paid){
+    paid.disabled=d.total===0;
+    if(paid.disabled&&paid.checked){
+      paid.checked=false;
+      const pending=APP.querySelector('[name="medical-pay-status"][value="pending"]');
+      if(pending)pending.checked=true;
+    }
+  }
   $('medical-buy-preview').textContent=!ready
-    ?'Cannot save yet: the website is not connected to the Cloudflare Worker.'
-    :!d.valid?'Enter whole-number quantities of at least one medical supply.'
-      :`${d.items.map(i=>i.name+' × '+fmt(i.quantity)).join(', ')} • Total ${cash(d.total)}. The new quantities will be added to shared stock.`;
+    ?'Cannot save: the website is not connected to Cloudflare.'
+    :!d.valid?'Enter whole-number quantities and valid unit prices (up to two decimal places).'
+    :d.total===0
+      ?'STOCK-ONLY • '+d.items.map(i=>i.name+' × '+fmt(i.quantity)).join(', ')+'. Prices are $0.00; stock and reports will update, but no cash will move or become owed.'
+      :'LINKED RECEIPT • '+d.items.map(i=>i.name+' × '+fmt(i.quantity)).join(', ')+'. Total '+cash(d.total)+'. PAID deducts from the bank; PENDING / NOT PAID adds to money owed until confirmed.';
 }
-
 async function submitMedicalPurchase(){
   const d=medicalPurchaseDraft();
   if(!d.valid){notify('Choose at least one item, using whole-number quantities.','error');return;}
@@ -942,10 +958,15 @@ async function submitMedicalPurchase(){
   if(!actor())return;
   const payee=$('medical-payee').value.trim()||NAME.value.trim();
   const paymentStatus=APP.querySelector('[name="medical-pay-status"]:checked')?.value||'pending';
+  if(d.total===0&&paymentStatus==='paid'){
+    notify('Enter an actual nonzero price before marking the medical receipt as paid.','error');return;
+  }
   const text='RECORD MEDICAL BAY PURCHASE?\n\n'+d.items.map(i=>i.name+' × '+fmt(i.quantity)).join('\n')+
     '\n\nTotal: '+cash(d.total)+' ('+(d.total===0?'prices not confirmed':'configured prices')+')'+
     '\nPayment status: '+paymentStatus+
-    '\n\nEach item will be added to shared stock. Previous receipt amounts are not repriced later.';
+    '\n\nEach item will be added to shared stock. '+
+    (d.total===0?'This is a stock-only $0 receipt, so bank cash remains unchanged.':paymentStatus==='paid'?'This amount will be deducted from the joint bank.':'This amount will be marked owed in Payments until confirmed.')+
+    ' Previous receipt amounts are not repriced later.';
   if(!confirm(text))return;
   await send('supplies',{
     department:'medical',items:d.items,customItems:[],deliveryFee:false,
