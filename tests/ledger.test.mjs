@@ -2576,7 +2576,7 @@ test("David's new GTA V command room has a real interactive map, searchable pin 
   assert.match(js,/function diDelete/);
   assert.match(js,/function diFilteredPins/);
   assert.match(js,/function diFilteredPeople/);
-  assert.match(js,/MO-|map pixel positions/);
+  assert.match(js,/MO-|[Mm]ap pixel positions/);
   assert.match(css,/@keyframes diSweep/);
   assert.match(css,/@media\(max-width:900px\)/);
   assert.match(css,/prefers-reduced-motion:reduce/);
@@ -2851,10 +2851,10 @@ test("David's command screen exposes above-map pin actions and complete no-page-
   const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
   const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
   for(const text of ['id="di-drop-pin"','id="di-new-pin"','id="di-add-pin-category"',
-    'id="di-source-info"','id="di-type-filter"','id="di-file-filter"',
+    'area("di-source-info"','id="di-type-filter"','id="di-file-filter"',
     'id="di-add-person"','id="di-editor-add-file-category"','data-di-record-link',
     'data-di-file-category','data-di-photo-keep','id="di-photo-upload"',
-    'id="di-reference-urls"','data-di-related','di-dossier-gallery']){
+    'area("di-reference-urls"','data-di-related','di-dossier-gallery']){
     assert.ok(js.includes(text),'Missing David intel UI: '+text);
   }
   assert.match(css,/height:calc\(100dvh - 86px\)/);
