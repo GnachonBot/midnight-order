@@ -604,6 +604,11 @@ const MO_DAVID_PEOPLE_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_people (
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL
 )`;
 const MO_DAVID_PIN_CATEGORIES=new Set(['handoff','turf','selling','meeting','safehouse','business','other']);
+const MO_DAVID_ENTITY_TYPES=new Set(['person','gang','group']);
+const MO_DAVID_CATEGORIES_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_categories (
+  id TEXT PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,
+  created_by TEXT NOT NULL,created_at TEXT NOT NULL
+)`;
 const MO_DAVID_MARKER_ICONS=new Set([
   'pin','house','car','shop','cash','package','handshake','shield',
   'flag','warehouse','star','skull','radio','eye'
@@ -612,13 +617,15 @@ const MO_DAVID_CONFIDENCE=new Set(['reported','confirmed','outdated']);
 async function moDavidEnsure(env){
   await env.DB.prepare(MO_DAVID_PINS_TABLE).run();
   await env.DB.prepare(MO_DAVID_PEOPLE_TABLE).run();
+  await env.DB.prepare(MO_DAVID_CATEGORIES_TABLE).run();
   // Existing production databases already have the original table.
   // Add only the new optional style columns; never drop/rebuild RP records.
   const columns=(await env.DB.prepare('PRAGMA table_info(mo_david_pins)').all()).results||[];
   const names=new Set(columns.map(row=>row.name));
   for(const [name,ddl] of [
     ['marker_icon',"ALTER TABLE mo_david_pins ADD COLUMN marker_icon TEXT NOT NULL DEFAULT 'pin'"],
-    ['marker_color',"ALTER TABLE mo_david_pins ADD COLUMN marker_color TEXT NOT NULL DEFAULT '#4c9cad'"]
+    ['marker_color',"ALTER TABLE mo_david_pins ADD COLUMN marker_color TEXT NOT NULL DEFAULT '#4c9cad'"],
+    ['source_info',"ALTER TABLE mo_david_pins ADD COLUMN source_info TEXT NOT NULL DEFAULT ''"]
   ]){
     if(!names.has(name)){
       try{await env.DB.prepare(ddl).run();}
@@ -627,11 +634,25 @@ async function moDavidEnsure(env){
       }
     }
   }
+  const personCols=(await env.DB.prepare('PRAGMA table_info(mo_david_people)').all()).results||[];
+  const personNames=new Set(personCols.map(row=>row.name));
+  for(const [column,ddl] of [
+    ['entity_type',"ALTER TABLE mo_david_people ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'person'"],
+    ['categories_json',"ALTER TABLE mo_david_people ADD COLUMN categories_json TEXT NOT NULL DEFAULT '[]'"],
+    ['linked_records_json',"ALTER TABLE mo_david_people ADD COLUMN linked_records_json TEXT NOT NULL DEFAULT '[]'"],
+    ['photos_json',"ALTER TABLE mo_david_people ADD COLUMN photos_json TEXT NOT NULL DEFAULT '[]'"],
+    ['references_json',"ALTER TABLE mo_david_people ADD COLUMN references_json TEXT NOT NULL DEFAULT '[]'"]
+  ]){
+    if(!personNames.has(column)){
+      try{await env.DB.prepare(ddl).run();}
+      catch(error){if(!/duplicate column name/i.test(String(error)))throw error;}
+    }
+  }
 }
 function moDavidParsePin(row){
   return {id:row.id,kind:'pin',title:row.title,category:row.category,
     x:Number(row.pos_x),y:Number(row.pos_y),district:row.district,faction:row.faction,
-    details:row.details,tags:JSON.parse(row.tags_json),confidence:row.confidence,
+    details:row.details,sourceInfo:row.source_info||'',tags:JSON.parse(row.tags_json),confidence:row.confidence,
     icon:row.marker_icon||'pin',color:row.marker_color||'#4c9cad',
     createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
     createdAt:row.created_at,updatedAt:row.updated_at};
@@ -640,18 +661,23 @@ function moDavidParsePerson(row){
   return {id:row.id,kind:'person',title:row.title,alias:row.alias,faction:row.faction,
     description:row.description,details:row.details,lastSeen:row.last_seen,
     linkedPins:JSON.parse(row.linked_pins_json),confidence:row.confidence,
+    entityType:row.entity_type||'person',categories:JSON.parse(row.categories_json||'[]'),
+    linkedRecords:JSON.parse(row.linked_records_json||'[]'),
+    photos:JSON.parse(row.photos_json||'[]'),references:JSON.parse(row.references_json||'[]'),
     createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
     createdAt:row.created_at,updatedAt:row.updated_at};
 }
 async function moDavidList(env,origin){
   await moDavidEnsure(env);
-  const [pinRows,peopleRows]=await Promise.all([
+  const [pinRows,peopleRows,categoryRows]=await Promise.all([
     env.DB.prepare('SELECT * FROM mo_david_pins ORDER BY updated_at DESC,id DESC LIMIT 500').all(),
-    env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all()
+    env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all(),
+    env.DB.prepare('SELECT id,kind,name FROM mo_david_categories ORDER BY name LIMIT 250').all()
   ]);
   return json({ok:true,feature:'david-city-intelligence',
     pins:(pinRows.results||[]).map(moDavidParsePin),
     people:(peopleRows.results||[]).map(moDavidParsePerson),
+    categories:categoryRows.results||[],
     noStockChange:true,noBankChange:true},200,origin);
 }
 function moDavidArray(raw,label,max,limit){
@@ -665,6 +691,39 @@ function moDavidCoordinates(n,label){
     label+' must be on the GTA V map (0–8192)');
   return Math.round(n*100)/100;
 }
+async function moDavidCategorySave(env,body,origin){
+  const actor=name(body.actor),kind=body.kind;
+  assert(kind==='pin'||kind==='file','Choose a map or dossier category');
+  const label=mo2Text(body.name,45,'Category name',true);
+  const slug=label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  assert(slug.length>=2&&slug.length<=42,'Use a category name with at least two letters or numbers');
+  const id=kind+'-'+slug;
+  await moDavidEnsure(env);
+  await env.DB.prepare('INSERT OR IGNORE INTO mo_david_categories(id,kind,name,created_by,created_at) VALUES(?,?,?,?,?)')
+    .bind(id,kind,label,actor,new Date().toISOString()).run();
+  const record=await env.DB.prepare('SELECT id,kind,name FROM mo_david_categories WHERE id=?').bind(id).first();
+  return json({ok:true,category:record,noBankChange:true,noStockChange:true},200,origin);
+}
+function moDavidImage(raw){
+  assert(typeof raw==='string','Use a valid dossier picture');
+  const value=raw.trim();
+  if(value.startsWith('data:')){
+    assert(value.length<=85000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value),
+      'Dossier image is too large; resize it before saving');
+    return value;
+  }
+  assert(value.length<=1800,'Image link is too long');
+  let uri;try{uri=new URL(value);}catch{fail('Use a valid https:// picture link');}
+  assert(uri.protocol==='https:'&&!uri.username&&!uri.password,'Picture links must use HTTPS');
+  return uri.href;
+}
+function moDavidLink(raw){
+  assert(typeof raw==='string'&&raw.length<=1800,'Link is too long');
+  let uri;try{uri=new URL(raw);}catch{fail('Use a valid https:// reference link');}
+  assert(uri.protocol==='https:'&&!uri.username&&!uri.password,'References must use HTTPS');
+  return uri.href;
+}
 async function moDavidSave(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor);
   const revision=body.revision;
@@ -676,14 +735,22 @@ async function moDavidSave(env,body,origin){
   assert(MO_DAVID_CONFIDENCE.has(confidence),'Invalid verification status');
   await moDavidEnsure(env);
   const now=new Date().toISOString();
+  const old=revision>0?await env.DB.prepare(kind==='pin'?
+    'SELECT * FROM mo_david_pins WHERE id=?':'SELECT * FROM mo_david_people WHERE id=?').bind(id).first():null;
   let params,columns,values,updates,table;
   if(kind==='pin'){
     const category=body.category;
-    assert(MO_DAVID_PIN_CATEGORIES.has(category),'Unknown city intelligence pin category');
+    let allowed=MO_DAVID_PIN_CATEGORIES.has(category);
+    if(!allowed&&typeof category==='string'&&category.startsWith('pin-')){
+      const found=await env.DB.prepare("SELECT id FROM mo_david_categories WHERE id=? AND kind='pin'").bind(category).first();
+      allowed=!!found;
+    }
+    assert(allowed,'Unknown city intelligence pin category');
     const x=moDavidCoordinates(body.x,'Map X'),y=moDavidCoordinates(body.y,'Map Y');
     const district=mo2Text(body.district??'',110,'Area name');
     const faction=mo2Text(body.faction??'',110,'Gang or faction');
     const details=mo2Text(body.details??'',3500,'Pin intelligence');
+    const sourceInfo=mo2Text(body.sourceInfo??old?.source_info??'',1200,'How you found the information');
     const tags=moDavidArray(body.tags,'search tags',12,45);
     const icon=body.icon??'pin',color=body.color??'#4c9cad';
     assert(typeof icon==='string'&&MO_DAVID_MARKER_ICONS.has(icon),
@@ -691,8 +758,8 @@ async function moDavidSave(env,body,origin){
     assert(typeof color==='string'&&/^#[0-9a-fA-F]{6}$/.test(color),
       'Choose a valid six-digit hex pin colour');
     table='mo_david_pins';
-    columns='title,category,pos_x,pos_y,district,faction,details,tags_json,confidence,marker_icon,marker_color';
-    params=[title,category,x,y,district,faction,details,JSON.stringify(tags),confidence,icon,color.toLowerCase()];
+    columns='title,category,pos_x,pos_y,district,faction,details,source_info,tags_json,confidence,marker_icon,marker_color';
+    params=[title,category,x,y,district,faction,details,sourceInfo,JSON.stringify(tags),confidence,icon,color.toLowerCase()];
   }else{
     const alias=mo2Text(body.alias??'',110,'Alias');
     const faction=mo2Text(body.faction??'',110,'Association');
@@ -701,9 +768,25 @@ async function moDavidSave(env,body,origin){
     const lastSeen=mo2Text(body.lastSeen??'',150,'Last known RP area');
     const linkedPins=moDavidArray(body.linkedPins,'linked map pins',25,32);
     for(const pinId of linkedPins)mo2NewId(pinId);
+    const entityType=body.entityType??old?.entity_type??'person';
+    assert(MO_DAVID_ENTITY_TYPES.has(entityType),'Select a person, gang or group');
+    const categories=moDavidArray(body.categories??JSON.parse(old?.categories_json||'[]'),
+      'dossier categories',8,54);
+    for(const category of categories){
+      const found=await env.DB.prepare("SELECT id FROM mo_david_categories WHERE id=? AND kind='file'").bind(category).first();
+      assert(!!found,'Unknown dossier category: '+category);
+    }
+    const linkedRecords=moDavidArray(body.linkedRecords??JSON.parse(old?.linked_records_json||'[]'),
+      'related people and groups',30,32);
+    for(const ref of linkedRecords){mo2NewId(ref);assert(ref!==id,'Cannot link a dossier to itself');}
+    const photos=moDavidArray(body.photos??JSON.parse(old?.photos_json||'[]'),'dossier images',4,85000).map(moDavidImage);
+    assert(photos.join('').length<=250000,'Too many pictures; use image links or smaller uploads');
+    const references=moDavidArray(body.references??JSON.parse(old?.references_json||'[]'),
+      'reference links',10,1800).map(moDavidLink);
     table='mo_david_people';
-    columns='title,alias,faction,description,details,last_seen,linked_pins_json,confidence';
-    params=[title,alias,faction,description,details,lastSeen,JSON.stringify(linkedPins),confidence];
+    columns='title,alias,faction,description,details,last_seen,linked_pins_json,confidence,entity_type,categories_json,linked_records_json,photos_json,references_json';
+    params=[title,alias,faction,description,details,lastSeen,JSON.stringify(linkedPins),confidence,
+      entityType,JSON.stringify(categories),JSON.stringify(linkedRecords),JSON.stringify(photos),JSON.stringify(references)];
   }
   if(revision===0){
     try{
@@ -1825,7 +1908,7 @@ export default {
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
@@ -1848,8 +1931,12 @@ export default {
         return path==="/api/v2/logistics-save"
           ?await moLogisticsSave(env,body,origin):await moLogisticsDelete(env,body,origin);
       }
+      if(path==="/api/v2/david-category-save"){
+        const body=await parseBody(request,2400);
+        return await moDavidCategorySave(env,body,origin);
+      }
       if(path==="/api/v2/david-save"||path==="/api/v2/david-delete"){
-        const body=await parseBody(request,24000);
+        const body=await parseBody(request,320000);
         return path==="/api/v2/david-save"
           ?await moDavidSave(env,body,origin):await moDavidDelete(env,body,origin);
       }
