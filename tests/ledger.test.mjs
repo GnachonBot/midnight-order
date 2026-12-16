@@ -2562,8 +2562,8 @@ test("David's new GTA V command room has a real interactive map, searchable pin 
   const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
   const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
   assert.match(index,/data-view="david"/);
-  assert.match(index,/david-intel\.css\?v=david-directory-v3-20261216/);
-  assert.match(index,/david-intel\.js\?v=david-directory-v3-20261216/);
+  assert.match(index,/david-intel\.css\?v=david-directory-v4-20261216/);
+  assert.match(index,/david-intel\.js\?v=david-directory-v4-20261216/);
   assert.match(index,/leaflet@1\.9\.4\/dist\/leaflet\.js/);
   assert.match(app,/david:"David's City Intelligence"/);
   assert.match(app,/MIDNIGHT_DAVID_INTEL\?\.mount/);
@@ -2657,8 +2657,8 @@ test("David's map supports independent visible layers, reusable house pin styles
   assert.match(css,/\.di-colour-swatch/);
   assert.match(css,/\.di-map-wrap \.di-map-pin/);
   assert.match(css,/@media\(max-width:590px\)/);
-  assert.match(html,/david-intel\.css\?v=david-directory-v3-20261216/);
-  assert.match(html,/david-intel\.js\?v=david-directory-v3-20261216/);
+  assert.match(html,/david-intel\.css\?v=david-directory-v4-20261216/);
+  assert.match(html,/david-intel\.js\?v=david-directory-v4-20261216/);
   assert.doesNotThrow(()=>new Function(js));
 });
 test("Existing David map pins acquire safe marker columns without deleting historical D1 data",async()=>{
