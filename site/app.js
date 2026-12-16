@@ -717,10 +717,12 @@ const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
 // Full-resolution uploaded WebP sources: large dossier views must never upscale
 // the old 6–14 KB thumbnails. Small roster cards reuse the same sharp assets.
 const DOSSIER_DEFAULT_PORTRAITS=Object.freeze({
-  ana:'https://gnachonbot.github.io/midnight-order/assets/ana-portrait-hd.webp',
+  ana:'https://gnachonbot.github.io/midnight-order/assets/ana-portrait-hd.webp?v=20261216',
   rick:'https://gnachonbot.github.io/midnight-order/assets/rick-portrait-hd.webp',
   tiff:'https://gnachonbot.github.io/midnight-order/assets/tiff-portrait-hd.webp',
-  megan:'https://gnachonbot.github.io/midnight-order/assets/megan-dexter-portrait-hd.webp'
+  megan:'https://gnachonbot.github.io/midnight-order/assets/megan-dexter-portrait-hd.webp',
+  tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
+  david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp'
 });
 const DOSSIER_ROLES={
   tiff:'Alchemist',rick:'Ironkeeper',megan:'Quartermaster',
@@ -735,12 +737,12 @@ function dossierMembers(){
     const base=DOSSIER_ROSTER.find(p=>p.id===id);
     const saved=source.get(id)||{};
     const member={...base,...saved,role:DOSSIER_ROLES[id]||base.role};
-    // Official high-resolution portraits for Ana, Rick, Tiff and Megan.
+    // Official high-resolution portraits for Ana, Rick, Tiff, Megan, Tink and David.
     // A crew member's genuinely custom D1 image still takes precedence.
     // Replace old built-in thumbnail references even when cached in D1.
     const builtin=DOSSIER_DEFAULT_PORTRAITS[id];
     const oldBuiltin=typeof saved.photo==='string'&&
-      /^https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/(?:ana|rick|tiff|megan-dexter)-portrait\.webp(?:\?.*)?$/i.test(saved.photo);
+      /^https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/(?:ana|rick|tiff|megan-dexter|tink|david)-portrait(?:-hd)?\.webp(?:\?.*)?$/i.test(saved.photo);
     if(builtin&&(!saved.photo||oldBuiltin))member.photo=builtin;
     if(id==='megan'){
       const official=window.MIDNIGHT_MEGAN_DOSSIER;

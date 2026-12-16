@@ -2347,12 +2347,14 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(html,/app\.js\?v=david-pin-layers-v2-20261215/);
 });
 
-test("Four uploaded full-resolution personnel portraits preserve the exact original image sizes",()=>{
+test("Six uploaded full-resolution personnel portraits preserve their original image sizes",()=>{
   const originals=[
-    {name:'Ana',path:'ana-portrait-hd.webp',width:1292,height:1218,minBytes:130000},
+    {name:'Ana',path:'ana-portrait-hd.webp',width:1254,height:1254,minBytes:200000},
     {name:'Rick',path:'rick-portrait-hd.webp',width:1122,height:1402,minBytes:140000},
     {name:'Tiff',path:'tiff-portrait-hd.webp',width:1121,height:1403,minBytes:125000},
-    {name:'Megan',path:'megan-dexter-portrait-hd.webp',width:1254,height:1254,minBytes:280000}
+    {name:'Megan',path:'megan-dexter-portrait-hd.webp',width:1254,height:1254,minBytes:280000},
+    {name:'Tink',path:'tink-portrait-hd.webp',width:1053,height:1494,minBytes:275000},
+    {name:'David',path:'david-portrait-hd.webp',width:1068,height:1473,minBytes:222000}
   ];
   for(const item of originals){
     const image=readFileSync(new URL('../site/assets/'+item.path,import.meta.url));
@@ -2364,6 +2366,44 @@ test("Four uploaded full-resolution personnel portraits preserve the exact origi
     assert.ok(image.length>=item.minBytes,item.name+' should not be recompressed to thumbnail quality');
   }
 });
+test("Tink, David and updated Ana get their own HD dossier portraits without erasing custom photos",()=>{
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  assert.ok(html.includes('app.js?v=david-pin-layers-v2-20261215-portraits-20261216'));
+  const official={
+    tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
+    david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp',
+    ana:'https://gnachonbot.github.io/midnight-order/assets/ana-portrait-hd.webp?v=20261216'
+  };
+  for(const [name,url] of Object.entries(official)){
+    assert.ok(app.includes(name+":'"+url+"'"),name+' official picture is mapped to its own profile');
+  }
+  const source=app.slice(app.indexOf('function dossierMembers(){'),app.indexOf('function dossierEnsureAudio(){'));
+  const roster=[
+    {id:'tink',name:'Tink',role:'Apothecary',rank:'FAMILY',level:0},
+    {id:'david',name:'David',role:'Scout',rank:'FAMILY',level:0},
+    {id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}
+  ];
+  const run=dossierCache=>new Function(
+    'dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
+    source+'\nreturn dossierMembers();'
+  )(dossierCache,['tink','david','ana'],roster,
+    {tink:'Apothecary',david:'Scout',ana:'Outrider'},official,{});
+  const fallback=run(null);
+  assert.deepEqual(fallback.map(person=>person.photo),[official.tink,official.david,official.ana]);
+  const existing=run({profiles:[
+    {id:'tink',photo:'https://example.com/custom-tink.webp',description:'Existing Tink lore'},
+    {id:'david',photo:'https://example.com/custom-david.webp',history:'Existing David lore'},
+    {id:'ana',photo:'https://gnachonbot.github.io/midnight-order/assets/ana-portrait-hd.webp',description:'Existing Ana lore'}
+  ]});
+  assert.equal(existing[0].photo,'https://example.com/custom-tink.webp');
+  assert.equal(existing[0].description,'Existing Tink lore');
+  assert.equal(existing[1].photo,'https://example.com/custom-david.webp');
+  assert.equal(existing[1].history,'Existing David lore');
+  assert.equal(existing[2].photo,official.ana,'Previous official Ana image refreshes with a new cache version');
+  assert.equal(existing[2].description,'Existing Ana lore');
+});
+
 test("Dossier uses HD files for every supplied photo and preserves custom D1 image overrides",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
