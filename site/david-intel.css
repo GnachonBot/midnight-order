@@ -365,3 +365,8 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:hidden}
   .di-command-head{padding-block:5px!important}
 }
 @media(prefers-reduced-motion:reduce){.di-editor-modal{backdrop-filter:none}}
+
+/* Keep the detailed icon collection collapsed until explicitly requested. */
+.di-editor-content .di-marker-editor:not([open])>:not(summary){display:none!important}
+.di-editor-content .di-marker-editor[open]>.di-icon-picker{display:grid}
+.di-editor-content .di-marker-editor[open]>.di-colour-editor{display:flex}
