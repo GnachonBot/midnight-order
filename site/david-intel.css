@@ -370,3 +370,12 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:hidden}
 .di-editor-content .di-marker-editor:not([open])>:not(summary){display:none!important}
 .di-editor-content .di-marker-editor[open]>.di-icon-picker{display:grid}
 .di-editor-content .di-marker-editor[open]>.di-colour-editor{display:flex}
+
+/* Evidence lightbox: full-resolution viewing without moving the command screen. */
+.di-photo-preview{display:block;border:0;background:none;padding:0;width:100%;cursor:zoom-in}
+.di-photo-preview:focus-visible{outline:3px solid #c2e8dd;outline-offset:-3px}
+.di-dossier-gallery .di-photo-preview img{display:block;width:100%}
+.di-image-lightbox[hidden]{display:none}
+.di-image-lightbox:not([hidden]){position:fixed;inset:0;z-index:10001;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#070913ee;backdrop-filter:blur(9px);padding:18px}
+.di-image-lightbox img{max-width:min(96vw,1450px);max-height:calc(96dvh - 68px);object-fit:contain;border:1px solid #c3a46aab;border-radius:7px;box-shadow:0 24px 60px #000b}
+.di-lightbox-close{border:1px solid #cbb8ad9b;border-radius:5px;background:#28263a;color:#f7e5dc;padding:8px 17px;font-size:12px;letter-spacing:.1em;cursor:pointer}
