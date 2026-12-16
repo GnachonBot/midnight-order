@@ -12,7 +12,7 @@ const diSvg=(id)=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" s
 const diMarkerMarkup=(item,selected=false)=>'<span class="di-map-pin'+(selected?' selected':'')+'" style="--di-pin-colour:'+markerColour(item)+'"><span class="di-map-pin-symbol">'+diSvg(markerIconId(item))+'</span></span>';
 
 const D={api:null,actor:null,notify:null,page:null,offline:null,esc:null,makeRef:null,connected:false,
-  pins:[],people:[],categories:[],loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
+  pins:[],people:[],categories:[],supportsAdvanced:false,loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
   style:"atlas",tab:"pins",visibleCategories:new Set(CATS.map(item=>item.id)),search:"",kind:"",id:"",mode:"list",draft:null,busy:false,
   typeFilter:"all",fileCategoryFilter:"all",layersExpanded:false};
 try{const s=localStorage.getItem("midnight-order-david-map-style");if(STYLES[s])D.style=s;}catch{}
@@ -63,7 +63,10 @@ function diLoad(silent=false){
     const known=new Set([...CATS.map(c=>c.id),...D.categories.filter(c=>c.kind==='pin').map(c=>c.id)]);
     for(const c of nextCategories)if(c.kind==='pin'&&!known.has(c.id))D.visibleCategories.add(c.id);
     D.categories=nextCategories;
-    D.loaded=true;D.error="";
+    D.supportsAdvanced=Array.isArray(response.categories);
+    D.loaded=true;
+    D.error=D.supportsAdvanced?'':
+      'Cloudflare Worker update needed for custom pin categories and photo dossiers. Existing map records remain readable.';
   }).catch(error=>{
     D.error="Could not load David's shared files: "+error.message+". Deploy the latest Cloudflare Worker.";
   }).finally(()=>{
@@ -299,8 +302,8 @@ function diOpen(kind,id,fly){
 }
 
 function diOpenEditor(kind,item,position){
-  if(!D.connected){
-    D.notify("Shared intel files require the connected Cloudflare Worker.", "error");return;
+  if(!D.connected||!D.supportsAdvanced){
+    D.notify("Update the Cloudflare Worker before editing full intelligence dossiers, to avoid losing new fields.", "error");return;
   }
   D.mode="edit";D.kind=kind;D.id=item?.id||"";D.placing=false;
   D.tab=kind==="pin"?"pins":"people";
@@ -599,7 +602,9 @@ function diCategoryStyleChanged(nextCategory){
 }
 
 async function diAddCategory(kind){
-  if(!D.connected){D.notify('Connect the updated Cloudflare Worker to create shared categories.','error');return;}
+  if(!D.connected||!D.supportsAdvanced){
+    D.notify('Deploy the latest Cloudflare Worker before creating shared categories.','error');return;
+  }
   const title=window.prompt(kind==='pin'?'Name your new map pin category:':'Name your new person, gang or group category:');
   if(title===null)return;
   const name=title.trim().replace(/\s+/g,' ');
