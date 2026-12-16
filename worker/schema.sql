@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS mo_david_pins (
   district TEXT NOT NULL DEFAULT '',
   faction TEXT NOT NULL DEFAULT '',
   details TEXT NOT NULL DEFAULT '',
+  source_info TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]',
   confidence TEXT NOT NULL DEFAULT 'reported',
   marker_icon TEXT NOT NULL DEFAULT 'pin',
@@ -148,9 +149,24 @@ CREATE TABLE IF NOT EXISTS mo_david_people (
   last_seen TEXT NOT NULL DEFAULT '',
   linked_pins_json TEXT NOT NULL DEFAULT '[]',
   confidence TEXT NOT NULL DEFAULT 'reported',
+  entity_type TEXT NOT NULL DEFAULT 'person',
+  categories_json TEXT NOT NULL DEFAULT '[]',
+  linked_records_json TEXT NOT NULL DEFAULT '[]',
+  photos_json TEXT NOT NULL DEFAULT '[]',
+  references_json TEXT NOT NULL DEFAULT '[]',
   created_by TEXT NOT NULL,
   updated_by TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+
+-- Optional crew-created categories for GTA V map pins and personnel/group dossiers.
+-- Existing installs create this table lazily; no database reset is needed.
+CREATE TABLE IF NOT EXISTS mo_david_categories (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
