@@ -567,7 +567,7 @@ async function diDelete(){
 }
 
 function diSetVisibleCategories(categories){
-  D.visibleCategories=new Set(categories.filter(id=>CATS.some(c=>c.id===id)));
+  D.visibleCategories=new Set(categories.filter(id=>pinCats().some(c=>c.id===id)));
   try{localStorage.setItem('midnight-order-david-visible-layers',
     JSON.stringify([...D.visibleCategories]));}catch{}
   if(root())diUpdate();
@@ -584,18 +584,54 @@ function diUpdateMarkerPreview(){
     button.classList.toggle('active',button.dataset.diSwatch.toLowerCase()===colour.toLowerCase()));
 }
 function diCategoryStyleChanged(nextCategory){
-  if(!CATEGORY_STYLES[nextCategory])return;
+  const newStyle=CATEGORY_STYLES[nextCategory]||CATEGORY_STYLES.other;
   const old=CATEGORY_STYLES[D.editorCategory]||CATEGORY_STYLES.other;
   const input=$('di-pin-color');
   const selected=root()?.querySelector('input[name="di-icon"]:checked');
   if(input&&selected&&selected.value===old.icon&&
       input.value.toLowerCase()===old.color.toLowerCase()){
-    input.value=CATEGORY_STYLES[nextCategory].color;
-    const next=root().querySelector('input[name="di-icon"][value="'+CATEGORY_STYLES[nextCategory].icon+'"]');
+    input.value=newStyle.color;
+    const next=root().querySelector('input[name="di-icon"][value="'+newStyle.icon+'"]');
     if(next)next.checked=true;
   }
   D.editorCategory=nextCategory;
   diUpdateMarkerPreview();
+}
+
+async function diAddCategory(kind){
+  if(!D.connected){D.notify('Connect the updated Cloudflare Worker to create shared categories.','error');return;}
+  const title=window.prompt(kind==='pin'?'Name your new map pin category:':'Name your new person, gang or group category:');
+  if(title===null)return;
+  const name=title.trim().replace(/\s+/g,' ');
+  if(name.length<2||name.length>45){D.notify('Category names must be between 2 and 45 characters.','error');return;}
+  const actor=D.actor();if(!actor)return;
+  try{
+    const result=await D.api('david-category-save',{method:'POST',body:JSON.stringify({name,kind,actor})});
+    const c=result.category;
+    if(!D.categories.some(x=>x.id===c.id))D.categories.push(c);
+    if(kind==='pin')D.visibleCategories.add(c.id);
+    if(D.mode==='edit'){
+      if(kind==='pin'){
+        const select=$('di-category');
+        if(select&&!Array.from(select.options).some(o=>o.value===c.id)){
+          select.add(new Option(c.name,c.id));
+        }
+        if(select){select.value=c.id;diCategoryStyleChanged(c.id);}
+      }else{
+        const panel=$('di-file-categories');
+        if(panel){
+          const label=document.createElement('label');
+          label.className='di-multi-option';
+          const input=document.createElement('input');input.type='checkbox';input.checked=true;
+          input.dataset.diFileCategory=c.id;
+          const caption=document.createElement('span');caption.textContent=c.name;
+          label.append(input,caption);panel.appendChild(label);
+        }
+      }
+      diRenderLayers();
+    }else diUpdate();
+    D.notify('New shared '+(kind==='pin'?'map':'dossier')+' category created: '+c.name,'success');
+  }catch(error){D.notify('Category not saved: '+error.message,'error');}
 }
 
 function diBind(){
@@ -607,32 +643,53 @@ function diBind(){
       diUpdate();return;
     }
     const layerAction=e.target.closest('[data-di-layer-action]')?.dataset.diLayerAction;
-    if(layerAction){
-      diSetVisibleCategories(layerAction==='all'?CATS.map(c=>c.id):[]);return;
-    }
+    if(layerAction){diSetVisibleCategories(layerAction==='all'?pinCats().map(c=>c.id):[]);return;}
     const swatch=e.target.closest('[data-di-swatch]')?.dataset.diSwatch;
     if(swatch&&$('di-pin-color')){$('di-pin-color').value=swatch;diUpdateMarkerPreview();return;}
     const tab=e.target.closest("[data-di-tab]")?.dataset.diTab;
-    if(tab){D.tab=tab;D.mode="list";D.id="";D.kind="";D.draft=null;diUpdate();return;}
+    if(tab){
+      D.tab=tab;D.mode="list";D.id="";D.kind="";D.draft=null;D.placing=false;
+      diUpdate();return;
+    }
     const card=e.target.closest("[data-di-open]");
     if(card){diOpen(card.dataset.diKind,card.dataset.diOpen,true);return;}
-    const linked=e.target.closest("[data-di-linked]");
+    const related=e.target.closest('[data-di-related]')?.dataset.diRelated;
+    if(related){diOpen('person',related,false);return;}
+    const linked=e.target.closest("[data-di-linked]")?.dataset.diLinked;
     if(linked){
-      const pin=getRecord('pin',linked.dataset.diLinked);
-      if(pin){D.visibleCategories.add(pin.category);
-        try{localStorage.setItem('midnight-order-david-visible-layers',JSON.stringify([...D.visibleCategories]));}catch{}
+      const pin=getRecord('pin',linked);
+      if(pin){
+        D.visibleCategories.add(pin.category);
         D.search='';diOpen('pin',pin.id,true);
       }
       return;
     }
+    if(e.target.closest('#di-add-pin-category')||e.target.closest('#di-editor-add-map-category')){
+      void diAddCategory('pin');return;
+    }
+    if(e.target.closest('#di-add-file-category')||e.target.closest('#di-editor-add-file-category')){
+      void diAddCategory('file');return;
+    }
+    if(e.target.closest('#di-back-list')){
+      D.kind='';D.id='';D.mode='list';diUpdate();return;
+    }
+    if(e.target.closest("#di-edit")){
+      const item=getRecord(D.kind,D.id);if(item)diOpenEditor(item.kind,item);return;
+    }
+    if(e.target.closest("#di-delete")){void diDelete();return;}
+    if(e.target.closest("#di-focus")){
+      const pin=getRecord("pin",D.id);if(pin)diOpen("pin",pin.id,true);
+      return;
+    }
   });
   $("di-search").addEventListener("input",e=>{D.search=e.target.value;diRenderList();diUpdateMarkers();});
+  $("di-type-filter").addEventListener("change",e=>{D.typeFilter=e.target.value;diRenderList();});
+  $("di-file-filter").addEventListener("change",e=>{D.fileCategoryFilter=e.target.value;diRenderList();});
   root().addEventListener('change',e=>{
     const layer=e.target.closest('[data-di-layer]');
     if(layer){
       const selected=new Set(D.visibleCategories);
-      if(layer.checked)selected.add(layer.dataset.diLayer);
-      else selected.delete(layer.dataset.diLayer);
+      if(layer.checked)selected.add(layer.dataset.diLayer);else selected.delete(layer.dataset.diLayer);
       diSetVisibleCategories([...selected]);return;
     }
     if(e.target.id==='di-category'){diCategoryStyleChanged(e.target.value);return;}
@@ -644,28 +701,25 @@ function diBind(){
   $("di-style").addEventListener("change",e=>diSetTiles(e.target.value));
   $("di-fit").addEventListener("click",()=>D.map?.fitBounds([[0,0],[8192,8192]]));
   $("di-sync").addEventListener("click",()=>diLoad());
+  $("di-new-pin").addEventListener("click",()=>diOpenEditor("pin",null,{x:4096,y:4096}));
   $("di-drop-pin").addEventListener("click",()=>{
     if(!D.connected){D.notify("Connect to Cloudflare before adding shared map pins.","error");return;}
     if(!D.map){
       diOpenEditor("pin",null,{x:4096,y:4096});
-      D.notify("Map tiles unavailable. Enter the X/Y location manually in the new pin form.");
+      D.notify("Map tiles unavailable. Enter the X/Y location manually.");
       return;
     }
     D.placing=!D.placing;
-    $("di-map-hint").textContent=D.placing?"POSITIONING MODE • CLICK ANYWHERE ON THE MAP":"PIN NETWORK // STANDBY";
-    if(D.placing)D.notify("Click a location on the GTA V map to place your intel pin.");
+    $("di-map-hint").textContent=D.placing?"POSITIONING MODE • CLICK THE MAP":"CLICK PLACE PIN TO START";
+    if(D.placing)D.notify("Click a location on the GTA V map to add your intel pin.");
     diUpdate();
   });
   $("di-add-person").addEventListener("click",()=>diOpenEditor("person"));
-  root().addEventListener("click",e=>{
-    if(e.target.closest("#di-edit")){const record=getRecord(D.kind,D.id);if(record)diOpenEditor(record.kind,record);}
-    else if(e.target.closest("#di-delete"))void diDelete();
-    else if(e.target.closest("#di-focus")){const r=getRecord("pin",D.id);if(r)diOpen("pin",r.id,true);}
-  });
   root().addEventListener("submit",e=>{
     if(e.target.id==="di-editor-form"){e.preventDefault();void diSave();}
   });
 }
+
 function diRefresh(connected){
   const was=D.connected;
   D.connected=!!connected;
