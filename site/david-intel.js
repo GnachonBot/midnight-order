@@ -12,8 +12,9 @@ const diSvg=(id)=>'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" s
 const diMarkerMarkup=(item,selected=false)=>'<span class="di-map-pin'+(selected?' selected':'')+'" style="--di-pin-colour:'+markerColour(item)+'"><span class="di-map-pin-symbol">'+diSvg(markerIconId(item))+'</span></span>';
 
 const D={api:null,actor:null,notify:null,page:null,offline:null,esc:null,makeRef:null,connected:false,
-  pins:[],people:[],loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
-  style:"atlas",tab:"pins",visibleCategories:new Set(CATS.map(item=>item.id)),search:"",kind:"",id:"",mode:"list",draft:null,busy:false};
+  pins:[],people:[],categories:[],loaded:false,loading:false,error:"",map:null,tiles:null,markers:null,pickMarker:null,placing:false,
+  style:"atlas",tab:"pins",visibleCategories:new Set(CATS.map(item=>item.id)),search:"",kind:"",id:"",mode:"list",draft:null,busy:false,
+  typeFilter:"all",fileCategoryFilter:"all",layersExpanded:false};
 try{const s=localStorage.getItem("midnight-order-david-map-style");if(STYLES[s])D.style=s;}catch{}
 try{
   const raw=localStorage.getItem("midnight-order-david-visible-layers");
@@ -26,7 +27,11 @@ const $=id=>document.getElementById(id);
 const root=()=>document.getElementById("david-intel-root");
 const safe=v=>D.esc(String(v??""));
 const nowFmt=raw=>{try{return new Date(raw).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}catch{return "—";}};
-const cat=id=>CATS.find(c=>c.id===id)||CATS.at(-1);
+const cat=id=>CATS.find(c=>c.id===id)||D.categories.find(c=>c.kind==='pin'&&c.id===id)||CATS.at(-1);
+const pinCats=()=>[...CATS,...D.categories.filter(c=>c.kind==='pin')];
+const fileCats=()=>D.categories.filter(c=>c.kind==='file');
+const entityType=item=>['person','gang','group'].includes(item?.entityType)?item.entityType:'person';
+const distinct=arr=>[...new Set(arr||[])];
 const getRecord=(kind,id)=>(kind==="pin"?D.pins:D.people).find(record=>record.id===id)||null;
 function diMount(opt){
   Object.assign(D,opt);
@@ -54,6 +59,10 @@ function diLoad(silent=false){
   D.api("david-intel").then(response=>{
     D.pins=Array.isArray(response.pins)?response.pins:[];
     D.people=Array.isArray(response.people)?response.people:[];
+    const nextCategories=Array.isArray(response.categories)?response.categories:[];
+    const known=new Set([...CATS.map(c=>c.id),...D.categories.filter(c=>c.kind==='pin').map(c=>c.id)]);
+    for(const c of nextCategories)if(c.kind==='pin'&&!known.has(c.id))D.visibleCategories.add(c.id);
+    D.categories=nextCategories;
     D.loaded=true;D.error="";
   }).catch(error=>{
     D.error="Could not load David's shared files: "+error.message+". Deploy the latest Cloudflare Worker.";
@@ -65,64 +74,64 @@ function diLoad(silent=false){
 
 function diDraw(){
   diLeave();
-  const app=$("app");
-  if(!app)return;
-  app.innerHTML=D.page("David's City Intelligence",
-    "Scout files • searchable Los Santos and Blaine County intel • every crew member can contribute.",
-    "THE FAMILY / DAVID • RECON")+
-    '<div id="david-intel-root" class="di-shell">'+
-      '<section class="di-hero"><div class="di-hero-text">'+
-        '<span class="di-kicker">DAVID // RECON TERMINAL • SIGNAL ACTIVE</span>'+
+  const app=$("app");if(!app)return;
+  app.innerHTML=
+    '<div id="david-intel-root" class="di-shell di-command" aria-label="David’s GTA V city intelligence command centre">'+
+      '<header class="di-command-head"><div class="di-command-title">'+
+        '<span class="di-kicker">MIDNIGHT ORDER / DAVID // SCOUT ARCHIVE</span>'+
         '<h2>CITY <em>INTELLIGENCE</em></h2>'+
-        '<p>Pin what the crew learns in Los Santos. Search faction turf, hand-off spots, selling areas and meeting points. Open people files to connect names with places.</p>'+
-        '<div class="di-chipset"><span>LOS SANTOS</span><span>BLAINE COUNTY</span><span>CREW-WRITTEN RP INTEL</span></div>'+
-      '</div><div class="di-radar" aria-hidden="true"><div class="di-radar-sweep"></div><span>⌖</span></div></section>'+
-      '<div class="di-topline"><div class="di-metrics">'+
-        '<div><small>MAP MARKERS</small><strong id="di-count-pins">0</strong></div>'+
-        '<div><small>PERSON FILES</small><strong id="di-count-people">0</strong></div>'+
-        '<div><small>CONFIRMED INTEL</small><strong id="di-count-confirmed">0</strong></div>'+
-      '</div><div class="di-actions">'+
-        '<button class="button button-quiet" id="di-sync" type="button">↻ Sync database</button>'+
-        '<button class="button button-quiet" id="di-add-person" type="button">＋ Person file</button>'+
-        '<button class="button" id="di-drop-pin" type="button">⌖ Drop a map pin</button>'+
-      '</div></div>'+
+        '<p>Shared GTA V field records • Everyone in the family can contribute</p></div>'+
+        '<nav class="di-main-tabs" aria-label="Intelligence workspace">'+
+          '<button class="di-main-tab" data-di-tab="pins" type="button">⌖ LIVE MAP</button>'+
+          '<button class="di-main-tab" data-di-tab="people" type="button">♙ PEOPLE / GANGS / GROUPS</button>'+
+        '</nav><div class="di-command-summary"><span><b id="di-count-pins">0</b> PINS</span>'+
+          '<span><b id="di-count-people">0</b> FILES</span>'+
+          '<span><b id="di-count-confirmed">0</b> CONFIRMED</span>'+
+          '<button class="button button-quiet" id="di-sync" type="button">↻ Sync</button></div></header>'+
       '<div id="di-status" class="di-status" role="status" aria-live="polite"></div>'+
       '<div class="di-workspace"><section class="di-map-panel" aria-label="GTA V interactive map">'+
-        '<div class="di-mapbar"><div><strong>LOS SANTOS // BLAINE COUNTY</strong><small>GTA V world map • select a pin for closer zoom • Centre resets the view</small></div>'+
-        '<div class="di-map-controls"><label for="di-style">Map view</label><select id="di-style" class="form-select">'+
-         Object.entries(STYLES).map(([key,label])=>'<option value="'+key+'"'+(key===D.style?' selected':'')+'>'+label+'</option>').join('')+
-         '</select><button class="button button-quiet" id="di-fit" type="button" title="Show whole GTA V map">⌖ Centre</button></div></div>'+
-        '<div id="di-map-wrap" class="di-map-wrap"><div id="di-map" role="application" aria-label="Interactive GTA V map. Select Drop a map pin then click a location."></div>'+
-          '<div id="di-map-fallback" class="di-map-fallback" hidden>Interactive tiles unavailable. You can still use people files or enter map X/Y coordinates in a pin form.</div>'+
-          '<div class="di-map-corner"><span class="di-live-dot"></span><span id="di-map-hint">PIN NETWORK // STANDBY</span></div>'+
-        '</div>'+
-        '<div class="di-map-footer"><span>GTA V imagery © Rockstar Games • unofficial fan map tiles via viruxe/gtav-map-tiles</span>'+
+        '<div class="di-mapbar"><div class="di-mapbar-primary">'+
+          '<button class="button di-primary-action" id="di-drop-pin" type="button">⌖ PLACE PIN ON MAP</button>'+
+          '<button class="button button-quiet" id="di-new-pin" type="button">＋ Pin details</button>'+
+          '<button class="button button-quiet" id="di-add-pin-category" type="button">＋ Map category</button>'+
+        '</div><div class="di-map-controls"><label for="di-style">MAP</label>'+
+          '<select id="di-style" class="form-select">'+Object.entries(STYLES).map(([key,label])=>
+            '<option value="'+key+'"'+(key===D.style?' selected':'')+'>'+label+'</option>').join('')+
+          '</select><button class="button button-quiet" id="di-fit" type="button">⌖ Reset</button></div></div>'+
+        '<div id="di-map-wrap" class="di-map-wrap">'+
+          '<div id="di-map" role="application" aria-label="GTA V map. Choose Place Pin, then select a position."></div>'+
+          '<div id="di-map-fallback" class="di-map-fallback" hidden>Map tiles unavailable. Enter X/Y in Pin details.</div>'+
+          '<div class="di-map-corner"><span class="di-live-dot"></span><span id="di-map-hint">CLICK PLACE PIN TO START</span></div></div>'+
+        '<div class="di-map-footer"><span>Fictional RP scouting • GTA V map tiles by viruxe</span>'+
           '<a href="https://viruxe.github.io/gtav-map-tiles/" target="_blank" rel="noopener noreferrer">Map source ↗</a></div>'+
       '</section>'+
-      '<aside class="di-rail" aria-label="City intelligence files">'+
-        '<div class="di-search-row"><label for="di-search">SEARCH THE SCOUT ARCHIVE</label>'+
-          '<input id="di-search" class="form-input" type="search" placeholder="Search gang, area, alias, tags..." autocomplete="off" maxlength="160"></div>'+
-        '<div class="di-tabs" role="group" aria-label="Intel record type">'+
-          '<button type="button" class="di-tab" data-di-tab="pins">⌖ Map intel</button>'+
-          '<button type="button" class="di-tab" data-di-tab="people">♙ People files</button></div>'+
-        '<section id="di-filter-row" class="di-layer-panel" aria-label="Toggle visible map pin categories">'+
-          '<div class="di-layer-heading"><strong>PIN LAYERS</strong><span id="di-visible-layer-count"></span></div>'+
-          '<p>Show or hide each pin type independently. Search only checks the visible layers.</p>'+
+      '<aside class="di-rail" aria-label="Intelligence records">'+
+        '<div class="di-search-row"><label for="di-search">SEARCH ALL FILES</label>'+
+          '<input id="di-search" class="form-input" type="search" placeholder="Name, gang, category, place, source..." autocomplete="off" maxlength="160">'+
+          '<div id="di-directory-tools" class="di-directory-tools" hidden>'+
+            '<div class="di-directory-controls"><label for="di-type-filter">DOSSIER TYPE</label>'+
+              '<select id="di-type-filter" class="form-select"><option value="all">All files</option>'+
+              '<option value="person">People</option><option value="gang">Gangs</option><option value="group">Groups</option></select>'+
+              '<label for="di-file-filter">CATEGORY</label><select id="di-file-filter" class="form-select">'+
+              '<option value="all">All categories</option></select></div>'+
+            '<div class="di-directory-buttons">'+
+              '<button class="button" id="di-add-person" type="button">＋ New dossier</button>'+
+              '<button class="button button-quiet" id="di-add-file-category" type="button">＋ Dossier category</button></div></div></div>'+
+        '<section id="di-filter-row" class="di-layer-panel" aria-label="Map categories">'+
+          '<div class="di-layer-heading"><strong>MAP LAYERS</strong><span id="di-visible-layer-count"></span></div>'+
           '<div class="di-layer-actions"><button type="button" data-di-layer-action="all">Show all</button>'+
           '<button type="button" data-di-layer-action="none">Hide all</button></div>'+
-          '<div class="di-layer-list">'+CATS.map(c=>'<label class="di-layer-item">'+
-            '<input type="checkbox" data-di-layer="'+c.id+'"'+(D.visibleCategories.has(c.id)?' checked':'')+'>'+
-            '<span class="di-layer-icon" style="--di-pin-colour:'+CATEGORY_STYLES[c.id].color+'">'+diSvg(CATEGORY_STYLES[c.id].icon)+'</span>'+
-            '<span class="di-layer-name">'+safe(c.name)+'</span>'+
-            '<small data-di-layer-count="'+c.id+'">0</small></label>').join('')+'</div></section>'+
+          '<div class="di-layer-list" id="di-layer-list"></div></section>'+
         '<div id="di-record-list" class="di-record-list"></div>'+
         '<div id="di-detail" class="di-detail"></div>'+
       '</aside></div>'+
-      '<p class="di-disclaimer">Fictional GTA V roleplay intelligence. Pin positions and reports are added by players, not verified against the real world. RP names are credited, but there is no account authentication; avoid real-world personal information. The map is a fan resource and needs an internet connection for tiles.</p>'+
+      '<div id="di-editor-modal" class="di-editor-modal" hidden role="dialog" aria-modal="true" aria-label="Edit shared intelligence">'+
+        '<div class="di-editor-dialog"><div class="di-modal-top"><strong>CLASSIFIED // CREATE OR EDIT RECORD</strong>'+
+          '<button type="button" class="di-modal-close" data-di-action="cancel" aria-label="Close dossier editor">✕</button></div>'+
+          '<div id="di-editor-content" class="di-editor-content"></div></div></div>'+
+      '<p class="di-disclaimer">Roleplay only: fictional GTA V locations and characters. RP author names are self-reported; no login verification. Do not store real-world personal information.</p>'+
     '</div>';
-  diBind();
-  diInitMap();
-  diUpdate();
+  diBind();diInitMap();diUpdate();
 }
 
 function diInitMap(){
@@ -176,15 +185,20 @@ function diDrawPickMarker(x,y){
 function diFilteredPins(){
   const q=D.search.trim().toLowerCase();
   return D.pins.filter(pin=>D.visibleCategories.has(pin.category)&&
-    (!q||[pin.title,pin.category,pin.district,pin.faction,pin.details,...(pin.tags||[])]
+    (!q||[pin.title,cat(pin.category).name,pin.category,pin.district,pin.faction,pin.details,pin.sourceInfo,...(pin.tags||[])]
       .some(value=>String(value||"").toLowerCase().includes(q))));
 }
 
 function diFilteredPeople(){
   const q=D.search.trim().toLowerCase();
-  return D.people.filter(person=>!q||[person.title,person.alias,person.faction,
-    person.description,person.details,person.lastSeen]
-      .some(value=>String(value||"").toLowerCase().includes(q)));
+  return D.people.filter(person=>{
+    if(D.typeFilter!=='all'&&entityType(person)!==D.typeFilter)return false;
+    if(D.fileCategoryFilter!=='all'&&!(person.categories||[]).includes(D.fileCategoryFilter))return false;
+    return !q||[person.title,person.alias,person.faction,person.entityType,
+      person.description,person.details,person.lastSeen,
+      ...(person.categories||[]).map(id=>fileCats().find(c=>c.id===id)?.name||id)]
+      .some(value=>String(value||"").toLowerCase().includes(q));
+  });
 }
 
 function diUpdateMarkers(){
@@ -210,44 +224,64 @@ function diStatus(){
   else {panel.className="di-status";panel.textContent="CITY SCAN ONLINE • Map markers and people files are crew-maintained. "+(D.loaded?"Shared records synchronised.":"Connecting to database…");}
 }
 
+function diRenderLayers(){
+  const list=$("di-layer-list");if(!list)return;
+  list.innerHTML=pinCats().map(c=>{
+    const st=CATEGORY_STYLES[c.id]||CATEGORY_STYLES.other;
+    return '<label class="di-layer-item"><input type="checkbox" data-di-layer="'+safe(c.id)+'"'+
+      (D.visibleCategories.has(c.id)?' checked':'')+'>'+
+      '<span class="di-layer-icon" style="--di-pin-colour:'+st.color+'">'+diSvg(st.icon)+'</span>'+
+      '<span class="di-layer-name">'+safe(c.name)+'</span>'+
+      '<small>'+D.pins.filter(p=>p.category===c.id).length+'</small></label>';
+  }).join('');
+  $("di-visible-layer-count").textContent=D.visibleCategories.size+' / '+pinCats().length+' ON';
+}
 function diUpdate(){
   if(!root())return;
+  root().classList.toggle('di-directory-mode',D.tab==='people');
+  root().classList.toggle('di-editing',D.mode==='edit');
   $("di-count-pins").textContent=String(D.pins.length);
   $("di-count-people").textContent=String(D.people.length);
-  $("di-count-confirmed").textContent=String([...D.pins,...D.people].filter(x=>x.confidence==="confirmed").length);
+  $("di-count-confirmed").textContent=String([...D.pins,...D.people].filter(x=>x.confidence==='confirmed').length);
   $("di-search").value=D.search;
-  $("di-filter-row").hidden=D.tab!=="pins";
-  root().querySelectorAll("[data-di-layer]").forEach(box=>{
-    box.checked=D.visibleCategories.has(box.dataset.diLayer);
+  $("di-filter-row").hidden=D.tab!=='pins';
+  $("di-directory-tools").hidden=D.tab!=='people';
+  root().querySelectorAll("[data-di-tab]").forEach(b=>{
+    const active=b.dataset.diTab===D.tab;
+    b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
   });
-  root().querySelectorAll("[data-di-layer-count]").forEach(element=>{
-    element.textContent=String(D.pins.filter(pin=>pin.category===element.dataset.diLayerCount).length);
-  });
-  $("di-visible-layer-count").textContent=D.visibleCategories.size+" / "+CATS.length+" ON";
-  root().querySelectorAll("[data-di-tab]").forEach(b=>b.classList.toggle("active",b.dataset.diTab===D.tab));
-  const place=$("di-drop-pin");place.classList.toggle("di-placing",D.placing);place.textContent=D.placing?"◎ Click the map to place…":"⌖ Drop a map pin";
-  diStatus();
-  diRenderList();diRenderDetail();diUpdateMarkers();
+  $("di-type-filter").value=D.typeFilter;
+  $("di-file-filter").innerHTML='<option value="all">All categories</option>'+
+    fileCats().map(c=>'<option value="'+safe(c.id)+'"'+(D.fileCategoryFilter===c.id?' selected':'')+'>'+safe(c.name)+'</option>').join('');
+  diRenderLayers();
+  const place=$("di-drop-pin");place.classList.toggle("di-placing",D.placing);
+  place.textContent=D.placing?"◎ SELECT A POINT ON THE MAP":"⌖ PLACE PIN ON MAP";
+  $("di-editor-modal").hidden=D.mode!=='edit';
+  diStatus();diRenderList();diRenderDetail();diUpdateMarkers();
+  if(D.tab==='pins'&&D.map)requestAnimationFrame(()=>D.map?.invalidateSize());
 }
 
 function diRenderList(){
   const target=$("di-record-list");if(!target)return;
   const pins=D.tab==="pins",records=pins?diFilteredPins():diFilteredPeople();
-  const make=(item)=>{
-    const isPin=item.kind==="pin",category=isPin?cat(item.category):null,
-      indicator=isPin?diSvg(markerIconId(item)):"♙",label=isPin?category.name:(item.alias||"Person file"),
-      meta=isPin?(item.district||item.faction||"Area not recorded"):(item.faction||"Association not recorded");
-    return '<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
-      '" data-di-open="'+safe(item.id)+'" data-di-kind="'+item.kind+'" type="button">'+
-      '<span class="di-record-icon'+(isPin?' di-custom-record-icon':' di-pin-person')+'"'+
-        (isPin?' style="--di-pin-colour:'+markerColour(item)+'"':'')+'>'+indicator+'</span>'+
-      '<span class="di-record-main"><strong>'+safe(item.title)+'</strong>'+
+  target.innerHTML='<div class="di-list-heading"><strong>'+(pins?'PIN REGISTRY':'DOSSIER INDEX')+
+    '</strong><span>'+records.length+' RECORDS</span></div>'+
+    (records.length?records.slice(0,300).map(item=>{
+      const isPin=item.kind==='pin',category=isPin?cat(item.category):null,
+        categoryLabel=isPin?category.name:entityType(item).toUpperCase(),
+        indicator=isPin?diSvg(markerIconId(item)):'♙',
+        label=isPin?categoryLabel:(item.categories||[]).map(id=>fileCats().find(c=>c.id===id)?.name||id).join(' • ')||categoryLabel,
+        meta=isPin?(item.district||item.faction||'Location'):(item.faction||'Independent');
+      const firstPhoto=!isPin&&(item.photos||[])[0];
+      return '<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
+        '" data-di-open="'+safe(item.id)+'" data-di-kind="'+item.kind+'" type="button">'+
+        (firstPhoto?'<img class="di-record-photo" src="'+safe(firstPhoto)+'" alt="">':
+        '<span class="di-record-icon'+(isPin?' di-custom-record-icon':' di-pin-person')+'"'+
+        (isPin?' style="--di-pin-colour:'+markerColour(item)+'"':'')+'>'+indicator+'</span>')+
+        '<span class="di-record-main"><strong>'+safe(item.title)+'</strong>'+
         '<small>'+safe(label)+' • '+safe(meta)+'</small></span>'+
-      '<span class="di-record-arrow">↗</span></button>';
-  };
-  target.innerHTML='<div class="di-list-heading"><strong>'+(pins?"MAP INTEL":"PERSON FILES")+'</strong>'+
-    '<span>'+records.length+' RESULTS</span></div>'+
-    (records.length?records.slice(0,150).map(make).join(""):'<div class="di-empty-list">No matches yet. '+(pins?"Place a pin on the map.":"Create a new person file.")+'</div>');
+        '<span class="di-record-arrow">↗</span></button>';
+    }).join(''):'<div class="di-empty-list">Nothing recorded here yet. Use the Add button to create a file.</div>');
 }
 
 function diOpen(kind,id,fly){
