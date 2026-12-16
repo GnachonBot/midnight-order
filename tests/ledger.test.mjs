@@ -2562,8 +2562,8 @@ test("David's new GTA V command room has a real interactive map, searchable pin 
   const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
   const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
   assert.match(index,/data-view="david"/);
-  assert.match(index,/david-intel\.css\?v=david-pin-layers-v2-20261215/);
-  assert.match(index,/david-intel\.js\?v=david-pin-layers-v2-20261215/);
+  assert.match(index,/david-intel\.css\?v=david-directory-v3-20261216/);
+  assert.match(index,/david-intel\.js\?v=david-directory-v3-20261216/);
   assert.match(index,/leaflet@1\.9\.4\/dist\/leaflet\.js/);
   assert.match(app,/david:"David's City Intelligence"/);
   assert.match(app,/MIDNIGHT_DAVID_INTEL\?\.mount/);
@@ -2650,15 +2650,15 @@ test("David's map supports independent visible layers, reusable house pin styles
   assert.match(js,/maxZoom:MAX_PIN_ZOOM/);
   assert.match(js,/maxNativeZoom:5/);
   assert.match(js,/\.flyTo\(\[item\.y,item\.x\],targetZoom/);
-  assert.match(js,/diOpen\("pin",r\.id,true\)/);
+  assert.match(js,/diOpen\("pin",pin\.id,true\)/);
   assert.match(css,/\.di-layer-item:has\(input:not\(:checked\)\)/);
   assert.match(css,/\.di-marker-editor/);
   assert.match(css,/\.di-icon-picker/);
   assert.match(css,/\.di-colour-swatch/);
   assert.match(css,/\.di-map-wrap \.di-map-pin/);
   assert.match(css,/@media\(max-width:590px\)/);
-  assert.match(html,/david-intel\.css\?v=david-pin-layers-v2-20261215/);
-  assert.match(html,/david-intel\.js\?v=david-pin-layers-v2-20261215/);
+  assert.match(html,/david-intel\.css\?v=david-directory-v3-20261216/);
+  assert.match(html,/david-intel\.js\?v=david-directory-v3-20261216/);
   assert.doesNotThrow(()=>new Function(js));
 });
 test("Existing David map pins acquire safe marker columns without deleting historical D1 data",async()=>{
@@ -2753,4 +2753,116 @@ test("Ana's official story supersedes older D1 drafts, not newer edits or person
   assert.equal(newer.description,'New personal edit');
   assert.equal(newer.history,'New history');
   assert.equal(newer.photo,'https://example.com/another.webp');
+});
+
+test("David's custom map categories and information sources persist with no bank movement",async()=>{
+  const before=await s(),discordBefore=posted.length;
+  const category=await call('/api/v2/david-category-save',{
+    kind:'pin',name:'Rival Hideouts',actor:'David RP'
+  });
+  assert.equal(category.status,200,JSON.stringify(category.body));
+  assert.equal(category.body.category.id,'pin-rival-hideouts');
+  const id='MO-20261216-PINAAA';
+  const r=await call('/api/v2/david-save',{
+    id,kind:'pin',title:'East LS mechanic yard',category:'pin-rival-hideouts',
+    x:4300,y:5900,district:'Los Santos',faction:'RP contacts',
+    sourceInfo:'Ana observed the vehicle handover during a roleplay encounter.',
+    details:'Fictional scout report.',tags:['cars'],confidence:'reported',
+    actor:'David RP',revision:0,icon:'car',color:'#112233'
+  });
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.record.sourceInfo,'Ana observed the vehicle handover during a roleplay encounter.');
+  const intel=(await call('/api/v2/david-intel')).body;
+  assert.equal(intel.pins.find(p=>p.id===id).category,'pin-rival-hideouts');
+  assert.equal(intel.pins.find(p=>p.id===id).sourceInfo,r.body.record.sourceInfo);
+  assert.ok(intel.categories.some(c=>c.id==='pin-rival-hideouts'&&c.kind==='pin'));
+  assert.deepEqual((await s()).bank,before.bank);
+  assert.deepEqual((await s()).stock,before.stock);
+  assert.equal(posted.length,discordBefore);
+});
+test("David has interconnected person, gang and group dossiers with multiple categories and pictures",async()=>{
+  const before=await s();
+  const known=await call('/api/v2/david-category-save',{kind:'file',name:'Reliable Contacts',actor:'Tiff RP'});
+  const danger=await call('/api/v2/david-category-save',{kind:'file',name:'High Risk',actor:'David RP'});
+  assert.equal(known.status,200);assert.equal(danger.status,200);
+  const id='MO-20261216-PERAAA',gangId='MO-20261216-GANGAA';
+  const person=await call('/api/v2/david-save',{
+    id,kind:'person',entityType:'person',title:'The Driver',alias:'Night Shift',
+    faction:'Independent',description:'RP scout contact.',details:'Known from in-game convoy.',
+    lastSeen:'Vespucci',categories:[known.body.category.id,danger.body.category.id],
+    linkedPins:['MO-20261216-PINAAA'],linkedRecords:[],
+    photos:['https://example.com/driver-one.webp','https://example.com/driver-two.webp'],
+    references:['https://example.com/roleplay-scout-report'],
+    confidence:'reported',actor:'David RP',revision:0
+  });
+  assert.equal(person.status,200,JSON.stringify(person.body));
+  const gang=await call('/api/v2/david-save',{
+    id:gangId,kind:'person',entityType:'gang',title:'Example Gang',
+    alias:'',faction:'Fictional district',description:'Gang dossier.',details:'Unverified RP notes.',
+    lastSeen:'Los Santos',categories:[danger.body.category.id],
+    linkedPins:['MO-20261216-PINAAA'],linkedRecords:[id],
+    photos:['https://example.com/crew-photo.webp'],
+    references:['https://example.com/another-report'],
+    confidence:'reported',actor:'Ana RP',revision:0
+  });
+  assert.equal(gang.status,200,JSON.stringify(gang.body));
+  const list=(await call('/api/v2/david-intel')).body;
+  const stored=list.people.find(p=>p.id===id),storedGang=list.people.find(p=>p.id===gangId);
+  assert.deepEqual(stored.categories,[known.body.category.id,danger.body.category.id]);
+  assert.deepEqual(stored.photos,['https://example.com/driver-one.webp','https://example.com/driver-two.webp']);
+  assert.deepEqual(stored.references,['https://example.com/roleplay-scout-report']);
+  assert.equal(stored.entityType,'person');
+  assert.equal(storedGang.entityType,'gang');
+  assert.deepEqual(storedGang.linkedRecords,[id]);
+  const update=await call('/api/v2/david-save',{
+    id:gangId,kind:'person',entityType:'group',title:'Example Organisation',
+    alias:'',faction:'Fictional district',description:'Updated group details.',details:'Rechecked.',
+    lastSeen:'Los Santos',categories:[known.body.category.id,danger.body.category.id],
+    linkedPins:[],linkedRecords:[id],photos:storedGang.photos,references:storedGang.references,
+    confidence:'confirmed',actor:'Megan RP',revision:1
+  });
+  assert.equal(update.status,200,JSON.stringify(update.body));
+  assert.equal(update.body.record.entityType,'group');
+  assert.deepEqual(update.body.record.categories,[known.body.category.id,danger.body.category.id]);
+  assert.equal(update.body.record.revision,2);
+  assert.deepEqual((await s()).bank,before.bank);
+  assert.deepEqual((await s()).stock,before.stock);
+});
+test("David refuses unsafe images, links, invalid category IDs and self-linked dossiers",async()=>{
+  const pin={kind:'pin',title:'Test place',category:'unknown-custom',x:4200,y:4200,
+    details:'',sourceInfo:'',district:'',faction:'',tags:[],confidence:'reported',
+    actor:'David RP',revision:0,id:'MO-20261216-CATBAD'};
+  assert.equal((await call('/api/v2/david-save',pin)).status,422);
+  const base={id:'MO-20261216-PERBAD',kind:'person',actor:'David RP',revision:0,
+    title:'Test file',entityType:'person',alias:'',faction:'',description:'',details:'',lastSeen:'',
+    categories:[],linkedPins:[],linkedRecords:[],photos:[],references:[],confidence:'reported'};
+  for(const changed of [
+    {entityType:'unverified'}, {categories:['file-does-not-exist']},
+    {photos:['javascript:alert(1)']},{photos:['http://example.com/pic.webp']},
+    {references:['javascript:alert(1)']},{linkedRecords:[base.id]},
+    {photos:Array.from({length:5},(_,i)=>'https://example.com/'+i+'.webp')}
+  ]){
+    const response=await call('/api/v2/david-save',{...base,...changed});
+    assert.equal(response.status,422,JSON.stringify({changed,body:response.body}));
+  }
+});
+test("David's command screen exposes above-map pin actions and complete no-page-scroll dossier workspace",()=>{
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
+  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
+  for(const text of ['id="di-drop-pin"','id="di-new-pin"','id="di-add-pin-category"',
+    'id="di-source-info"','id="di-type-filter"','id="di-file-filter"',
+    'id="di-add-person"','id="di-editor-add-file-category"','data-di-record-link',
+    'data-di-file-category','data-di-photo-keep','id="di-photo-upload"',
+    'id="di-reference-urls"','data-di-related','di-dossier-gallery']){
+    assert.ok(js.includes(text),'Missing David intel UI: '+text);
+  }
+  assert.match(css,/height:calc\(100dvh - 86px\)/);
+  assert.match(css,/body:has\(#david-intel-root\)\{overflow:hidden\}/);
+  assert.match(css,/\.di-directory-mode \.di-map-panel\{display:none\}/);
+  assert.match(css,/\.di-editor-modal:not\(\[hidden\]\)/);
+  assert.match(worker,/CREATE TABLE IF NOT EXISTS mo_david_categories/);
+  assert.match(worker,/source_info/);
+  assert.match(worker,/linked_records_json/);
+  assert.doesNotThrow(()=>new Function(js));
 });
