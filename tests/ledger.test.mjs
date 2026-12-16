@@ -2707,17 +2707,17 @@ test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier 
   assert.equal(ana.role,'Outrider');
   assert.equal(ana.rank,'FAMILY');
   assert.equal(ana.level,0);
-  assert.match(ana.photo,/ana-portrait-hd\\.webp\\?v=20261216$/);
+  assert.match(ana.photo,/ana-portrait-hd\.webp\?v=20261216$/);
   assert.match(ana.description,/not a woman who was built for sitting still/);
   assert.match(ana.description,/wife, Megan/);
   assert.match(ana.description,/professionally unprofessional/);
-  assert.match(ana.description,/Her patience is limited\\. Her loyalty is not/);
+  assert.match(ana.description,/Her patience is limited\. Her loyalty is not/);
   assert.match(ana.history,/Born Ana Steele/);
   for(const name of ['Jamie','Ammu-Nation',"Benny's",'Megan Dexter','Angels of Death','Ursa Major','Iron Saints MC','The Sanctuary']){
     assert.ok(ana.history.includes(name),'Preserve lore chapter '+name);
   }
-  assert.match(ana.history,/The rest is just horsepower and history\\.$/);
-  assert.ok(ana.description.includes('\\n\\n')&&ana.history.includes('\\n\\n'),'Keep paragraphs for dossier paging');
+  assert.match(ana.history,/The rest is just horsepower and history\.$/);
+  assert.ok(ana.description.includes('\n\n')&&ana.history.includes('\n\n'),'Keep paragraphs for dossier paging');
   assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
   assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
   assert.ok(html.includes('app.js?v=ana-story-v1-20261216'));
@@ -2733,7 +2733,7 @@ test("Ana's official story supersedes older D1 drafts, not newer edits or person
   const end=app.indexOf('function dossierEnsureAudio(){',start);
   assert.ok(start>0&&end>start);
   const membersFn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
-    app.slice(start,end)+'\\nreturn dossierMembers();');
+    app.slice(start,end)+'\nreturn dossierMembers();');
   const roster=[{id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}];
   const photos={ana:official.photo};
   const run=cache=>membersFn(cache,['ana'],roster,{ana:'Outrider'},photos,w)[0];
