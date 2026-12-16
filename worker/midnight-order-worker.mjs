@@ -590,6 +590,7 @@ const MO_DAVID_PINS_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_pins (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL,
   pos_x REAL NOT NULL, pos_y REAL NOT NULL, district TEXT NOT NULL DEFAULT '',
   faction TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '',
+  source_info TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]', confidence TEXT NOT NULL DEFAULT 'reported',
   marker_icon TEXT NOT NULL DEFAULT 'pin', marker_color TEXT NOT NULL DEFAULT '#4c9cad',
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
@@ -600,6 +601,9 @@ const MO_DAVID_PEOPLE_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_people (
   faction TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
   details TEXT NOT NULL DEFAULT '', last_seen TEXT NOT NULL DEFAULT '',
   linked_pins_json TEXT NOT NULL DEFAULT '[]', confidence TEXT NOT NULL DEFAULT 'reported',
+  entity_type TEXT NOT NULL DEFAULT 'person',categories_json TEXT NOT NULL DEFAULT '[]',
+  linked_records_json TEXT NOT NULL DEFAULT '[]',photos_json TEXT NOT NULL DEFAULT '[]',
+  references_json TEXT NOT NULL DEFAULT '[]',
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL
 )`;
@@ -1904,14 +1908,14 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
