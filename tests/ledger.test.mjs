@@ -2692,3 +2692,65 @@ test("Existing David map pins acquire safe marker columns without deleting histo
   assert.ok(columns.some(c=>c.name==='marker_icon'));
   assert.ok(columns.some(c=>c.name==='marker_color'));
 });
+
+test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier editor",()=>{
+  const anaSrc=readFileSync(new URL('../site/ana-dossier.js',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+  const w={};
+  new Function('window',anaSrc)(w);
+  const ana=w.MIDNIGHT_ANA_DOSSIER;
+  assert.equal(ana.id,'ana');
+  assert.equal(ana.name,'Ana');
+  assert.equal(ana.fullName,'Ana Dexter');
+  assert.equal(ana.alias,'The Knightmare');
+  assert.equal(ana.role,'Outrider');
+  assert.equal(ana.rank,'FAMILY');
+  assert.equal(ana.level,0);
+  assert.match(ana.photo,/ana-portrait-hd\\.webp\\?v=20261216$/);
+  assert.match(ana.description,/not a woman who was built for sitting still/);
+  assert.match(ana.description,/wife, Megan/);
+  assert.match(ana.description,/professionally unprofessional/);
+  assert.match(ana.description,/Her patience is limited\\. Her loyalty is not/);
+  assert.match(ana.history,/Born Ana Steele/);
+  for(const name of ['Jamie','Ammu-Nation',"Benny's",'Megan Dexter','Angels of Death','Ursa Major','Iron Saints MC','The Sanctuary']){
+    assert.ok(ana.history.includes(name),'Preserve lore chapter '+name);
+  }
+  assert.match(ana.history,/The rest is just horsepower and history\\.$/);
+  assert.ok(ana.description.includes('\\n\\n')&&ana.history.includes('\\n\\n'),'Keep paragraphs for dossier paging');
+  assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
+  assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
+  assert.ok(html.includes('app.js?v=ana-story-v1-20261216'));
+  assert.match(app,/function dossierPagedText/);
+});
+test("Ana's official story supersedes older D1 drafts, not newer edits or personal portrait uploads",()=>{
+  const anaSrc=readFileSync(new URL('../site/ana-dossier.js',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+  const w={};
+  new Function('window',anaSrc)(w);
+  const official=w.MIDNIGHT_ANA_DOSSIER;
+  const start=app.indexOf('function dossierMembers(){');
+  const end=app.indexOf('function dossierEnsureAudio(){',start);
+  assert.ok(start>0&&end>start);
+  const membersFn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
+    app.slice(start,end)+'\\nreturn dossierMembers();');
+  const roster=[{id:'ana',name:'Ana',role:'Outrider',rank:'FAMILY',level:0}];
+  const photos={ana:official.photo};
+  const run=cache=>membersFn(cache,['ana'],roster,{ana:'Outrider'},photos,w)[0];
+  const fresh=run(null);
+  assert.equal(fresh.description,official.description);
+  assert.equal(fresh.history,official.history);
+  assert.equal(fresh.photo,official.photo);
+  assert.equal(fresh.fullName,'Ana Dexter');
+  assert.equal(fresh.alias,'The Knightmare');
+  const oldDraft=run({profiles:[{id:'ana',description:'Old draft',history:'Older text',
+    photo:'https://example.com/ana-custom.webp',updatedAt:'2026-12-14T10:00:00Z'}]});
+  assert.equal(oldDraft.description,official.description);
+  assert.equal(oldDraft.history,official.history);
+  assert.equal(oldDraft.photo,'https://example.com/ana-custom.webp');
+  const newer=run({profiles:[{id:'ana',description:'New personal edit',history:'New history',
+    photo:'https://example.com/another.webp',updatedAt:'2026-12-17T10:00:00Z'}]});
+  assert.equal(newer.description,'New personal edit');
+  assert.equal(newer.history,'New history');
+  assert.equal(newer.photo,'https://example.com/another.webp');
+});

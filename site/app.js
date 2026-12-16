@@ -756,6 +756,20 @@ function dossierMembers(){
         }
       }
     }
+    if(id==='ana'){
+      const official=window.MIDNIGHT_ANA_DOSSIER;
+      if(official){
+        member.fullName=official.fullName;
+        member.alias=official.alias;
+        // Publish Ana's newly supplied story even if an older D1 draft exists.
+        // Preserve an intentional future edit, including independently saved photos.
+        const isNewerSaved=Date.parse(saved.updatedAt||'')>Date.parse('2026-12-16T19:26:00Z');
+        if(!isNewerSaved){
+          member.description=official.description;
+          member.history=official.history;
+        }
+      }
+    }
     return member;
   });
 }
