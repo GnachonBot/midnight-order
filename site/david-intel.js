@@ -128,6 +128,10 @@ function diDraw(){
         '<div id="di-record-list" class="di-record-list"></div>'+
         '<div id="di-detail" class="di-detail"></div>'+
       '</aside></div>'+
+      '<div id="di-image-lightbox" class="di-image-lightbox" hidden aria-label="Dossier image viewer">'+
+        '<button type="button" data-di-lightbox-close class="di-lightbox-close">✕ CLOSE PHOTO</button>'+
+        '<img id="di-image-full" alt="Enlarged dossier evidence photograph">'+
+      '</div>'+
       '<div id="di-editor-modal" class="di-editor-modal" hidden role="dialog" aria-modal="true" aria-label="Edit shared intelligence">'+
         '<div class="di-editor-dialog"><div class="di-modal-top"><strong>CLASSIFIED // CREATE OR EDIT RECORD</strong>'+
           '<button type="button" class="di-modal-close" data-di-action="cancel" aria-label="Close dossier editor">✕</button></div>'+
@@ -293,6 +297,7 @@ function diOpen(kind,id,fly){
   D.tab=kind==="pin"?"pins":"people";
   if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
   diUpdate();
+  if($('di-detail'))$('di-detail').scrollTop=0;
   if(fly&&kind==="pin"&&D.map){
     const targetZoom=Math.min(MAX_PIN_ZOOM,D.map.getMaxZoom());
     const prefersReducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -330,6 +335,7 @@ function diRenderDetail(){
   }
   const isPin=item.kind==="pin";
   const tags=values=>values?.length?'<div class="di-tags">'+values.map(x=>'<span>'+safe(x)+'</span>').join('')+'</div>':'';
+  const pinConnections=isPin?D.people.filter(p=>(p.linkedPins||[]).includes(item.id)):[];
   const pinRows='<div class="di-detail-grid"><div><small>CATEGORY</small><strong>'+safe(cat(item.category).name)+'</strong></div>'+
     '<div><small>AREA</small><strong>'+safe(item.district||"Not recorded")+'</strong></div>'+
     '<div><small>FACTION</small><strong>'+safe(item.faction||"Unspecified")+'</strong></div>'+
@@ -339,10 +345,16 @@ function diRenderDetail(){
       '</strong><small>'+safe(markerColour(item).toUpperCase())+'</small></span></div>'+
     '<div class="di-brief"><strong>WHAT THE SCOUT KNOWS</strong><p>'+safe(item.details||'No scouting notes recorded yet.')+'</p></div>'+
     '<div class="di-brief di-source-brief"><strong>HOW THIS INTELLIGENCE WAS OBTAINED</strong><p>'+
-      safe(item.sourceInfo||'Source has not yet been recorded.')+'</p></div>'+tags(item.tags?.map(t=>'#'+t));
+      safe(item.sourceInfo||'Source has not yet been recorded.')+'</p></div>'+tags(item.tags?.map(t=>'#'+t))+
+    '<section class="di-dossier-section"><h4>CONNECTED DOSSIERS · '+pinConnections.length+'</h4>'+
+      (pinConnections.length?'<div class="di-link-grid">'+pinConnections.map(p=>
+        '<button class="di-linked-pin" type="button" data-di-related="'+safe(p.id)+'">♙ '+
+        safe(p.title)+' <small>'+safe(entityType(p).toUpperCase())+'</small> ↗</button>').join('')+'</div>':
+        '<p>No people or groups linked to this location yet.</p>')+'</section>';
   const photos=item.photos||[];
   const photoMarkup=photos.length?'<div class="di-dossier-gallery">'+photos.map((url,i)=>
-      '<figure><img src="'+safe(url)+'" alt="'+safe(item.title)+' dossier photo '+(i+1)+'" loading="lazy">'+
+      '<figure><button type="button" class="di-photo-preview" data-di-photo-preview="'+i+'" aria-label="Enlarge dossier photograph '+(i+1)+'">'+
+      '<img src="'+safe(url)+'" alt="'+safe(item.title)+' dossier photo '+(i+1)+'" loading="lazy"></button>'+
       '<figcaption>EVIDENCE PHOTO / '+String(i+1).padStart(2,'0')+'</figcaption></figure>').join('')+'</div>':
     '<div class="di-no-photo">NO REFERENCE PHOTOGRAPH ON FILE</div>';
   const related=[...(item.linkedRecords||[])].map(id=>getRecord('person',id)).filter(Boolean);
@@ -625,6 +637,7 @@ async function diAddCategory(kind){
       }else{
         const panel=$('di-file-categories');
         if(panel){
+          panel.querySelector('p')?.remove();
           const label=document.createElement('label');
           label.className='di-multi-option';
           const input=document.createElement('input');input.type='checkbox';input.checked=true;
@@ -658,6 +671,20 @@ function diBind(){
     }
     const card=e.target.closest("[data-di-open]");
     if(card){diOpen(card.dataset.diKind,card.dataset.diOpen,true);return;}
+    const photoButton=e.target.closest('[data-di-photo-preview]');
+    if(photoButton){
+      const current=getRecord(D.kind,D.id),n=Number(photoButton.dataset.diPhotoPreview);
+      const url=current?.photos?.[n];
+      if(url){
+        $('di-image-full').src=url;
+        $('di-image-full').alt=current.title+' — evidence photograph '+(n+1);
+        $('di-image-lightbox').hidden=false;
+      }
+      return;
+    }
+    if(e.target.closest('[data-di-lightbox-close]')||e.target.id==='di-image-lightbox'){
+      $('di-image-lightbox').hidden=true;$('di-image-full').removeAttribute('src');return;
+    }
     const related=e.target.closest('[data-di-related]')?.dataset.diRelated;
     if(related){diOpen('person',related,false);return;}
     const linked=e.target.closest("[data-di-linked]")?.dataset.diLinked;
@@ -685,6 +712,16 @@ function diBind(){
     if(e.target.closest("#di-focus")){
       const pin=getRecord("pin",D.id);if(pin)diOpen("pin",pin.id,true);
       return;
+    }
+  });
+  root().addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    if(!$('di-image-lightbox').hidden){
+      $('di-image-lightbox').hidden=true;$('di-image-full').removeAttribute('src');return;
+    }
+    if(D.mode==='edit'){
+      D.mode=D.id&&getRecord(D.kind,D.id)?'view':'list';
+      D.draft=null;D.placing=false;diUpdate();
     }
   });
   $("di-search").addEventListener("input",e=>{D.search=e.target.value;diRenderList();diUpdateMarkers();});
