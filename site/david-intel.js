@@ -306,97 +306,169 @@ function diOpenEditor(kind,item,position){
   D.tab=kind==="pin"?"pins":"people";
   D.draft=item?JSON.parse(JSON.stringify(item)):
     kind==="pin"?{kind:"pin",title:"",category:"other",x:position?.x??4096,y:position?.y??4096,
-      district:"",faction:"",details:"",tags:[],confidence:"reported",revision:0,
+      district:"",faction:"",details:"",sourceInfo:"",tags:[],confidence:"reported",revision:0,
       icon:CATEGORY_STYLES.other.icon,color:CATEGORY_STYLES.other.color}:
-      {kind:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
-      linkedPins:[],confidence:"reported",revision:0};
+      {kind:"person",entityType:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
+      categories:[],linkedPins:[],linkedRecords:[],photos:[],references:[],confidence:"reported",revision:0};
   D.editorCategory=D.draft.category||'other';
   diUpdate();
-  $("di-detail")?.scrollIntoView({behavior:"smooth",block:"nearest"});
+  $("di-editor-content")?.scrollTo({top:0});
 }
 
 function diRenderDetail(){
-  const target=$("di-detail");if(!target)return;
-  if(D.mode==="edit"&&D.draft){target.innerHTML=diEditorMarkup();return;}
+  const target=$("di-detail"),modal=$("di-editor-content");if(!target||!modal)return;
+  if(D.mode==="edit"&&D.draft){modal.innerHTML=diEditorMarkup();return;}
+  modal.innerHTML="";
   const item=D.id?getRecord(D.kind,D.id):null;
-  if(!item){target.innerHTML='<div class="di-empty-detail"><span>◈</span><strong>SELECT AN INTEL FILE</strong><p>Click a map pin or a file in the list to open its full report. To add information, use the controls above.</p></div>';return;}
-  const rows=item.kind==="pin"?
-    '<div class="di-detail-grid"><div><small>CATEGORY</small><strong>'+safe(cat(item.category).name)+'</strong></div>'+
+  if(!item){
+    target.innerHTML='<div class="di-empty-detail"><span>◈</span><strong>CHOOSE A FILE</strong>'+
+      '<p>'+(D.tab==='people'?'Open a person, gang or group to see its dossier, photos and every linked record.':
+        'Choose a pin to inspect its source and scouting notes.')+'</p></div>';return;
+  }
+  const isPin=item.kind==="pin";
+  const tags=values=>values?.length?'<div class="di-tags">'+values.map(x=>'<span>'+safe(x)+'</span>').join('')+'</div>':'';
+  const pinRows='<div class="di-detail-grid"><div><small>CATEGORY</small><strong>'+safe(cat(item.category).name)+'</strong></div>'+
     '<div><small>AREA</small><strong>'+safe(item.district||"Not recorded")+'</strong></div>'+
-    '<div><small>GANG / FACTION</small><strong>'+safe(item.faction||"Unknown")+'</strong></div>'+
-    '<div><small>MAP COORDINATES</small><strong>'+Number(item.x).toFixed(1)+', '+Number(item.y).toFixed(1)+'</strong></div></div>'+
+    '<div><small>FACTION</small><strong>'+safe(item.faction||"Unspecified")+'</strong></div>'+
+    '<div><small>MAP POSITION</small><strong>'+Number(item.x).toFixed(1)+', '+Number(item.y).toFixed(1)+'</strong></div></div>'+
     '<div class="di-pin-style-detail"><span class="di-style-detail-pin" style="--di-pin-colour:'+markerColour(item)+'">'+
-      diSvg(markerIconId(item))+'</span><span><small>MAP MARKER</small><strong>'+safe(iconById(markerIconId(item)).name)+
+      diSvg(markerIconId(item))+'</span><span><small>MARKER</small><strong>'+safe(iconById(markerIconId(item)).name)+
       '</strong><small>'+safe(markerColour(item).toUpperCase())+'</small></span></div>'+
-    '<div class="di-brief"><strong>SCOUT NOTES</strong><p>'+safe(item.details||"No notes yet.")+'</p></div>'+
-    (item.tags?.length?'<div class="di-tags">'+item.tags.map(x=>'<span>#'+safe(x)+'</span>').join("")+'</div>':""):
-    '<div class="di-detail-grid"><div><small>KNOWN ALIAS</small><strong>'+safe(item.alias||"None recorded")+'</strong></div>'+
-    '<div><small>ASSOCIATION</small><strong>'+safe(item.faction||"Unknown")+'</strong></div>'+
-    '<div><small>LAST KNOWN RP AREA</small><strong>'+safe(item.lastSeen||"Not recorded")+'</strong></div>'+
-    '<div><small>MAP CONNECTIONS</small><strong>'+((item.linkedPins||[]).length)+' PINS</strong></div></div>'+
-    '<div class="di-brief"><strong>PERSON DESCRIPTION</strong><p>'+safe(item.description||"No description yet.")+'</p></div>'+
-    '<div class="di-brief"><strong>INTELLIGENCE NOTES</strong><p>'+safe(item.details||"No notes yet.")+'</p></div>'+
-    '<div class="di-linked"><strong>LINKED MAP LOCATIONS</strong>'+((item.linkedPins||[]).length?
-      item.linkedPins.map(id=>{const pin=getRecord("pin",id);return pin?'<button class="di-linked-pin" type="button" data-di-linked="'+safe(id)+'">⌖ '+safe(pin.title)+' ↗</button>':'';}).join(""):"<p>None linked yet.</p>")+'</div>';
-  target.innerHTML='<article class="di-file"><div class="di-file-head">'+
-    '<div><span class="di-kicker">DAVID // '+(item.kind==="pin"?"MAPPED INTELLIGENCE":"PERSONNEL INTELLIGENCE")+'</span>'+
-    '<h3>'+safe(item.title)+'</h3></div><span class="di-confidence di-confidence-'+safe(item.confidence)+'">'+safe(item.confidence.toUpperCase())+'</span></div>'+
-    rows+'<div class="di-file-foot"><span>CREATED '+safe(item.createdBy)+' • '+nowFmt(item.createdAt)+'</span>'+
-    '<span>LAST EDIT '+safe(item.updatedBy)+' • '+nowFmt(item.updatedAt)+'</span></div>'+
-    '<div class="di-file-actions"><button class="button" id="di-edit" type="button">✎ Edit file</button>'+
-    '<button class="button button-quiet" id="di-delete" type="button">Delete</button>'+
-    (item.kind==="pin"?'<button class="button button-quiet" id="di-focus" type="button">⌖ Show on map</button>':'')+'</div></article>';
+    '<div class="di-brief"><strong>WHAT THE SCOUT KNOWS</strong><p>'+safe(item.details||'No scouting notes recorded yet.')+'</p></div>'+
+    '<div class="di-brief di-source-brief"><strong>HOW THIS INTELLIGENCE WAS OBTAINED</strong><p>'+
+      safe(item.sourceInfo||'Source has not yet been recorded.')+'</p></div>'+tags(item.tags?.map(t=>'#'+t));
+  const photos=item.photos||[];
+  const photoMarkup=photos.length?'<div class="di-dossier-gallery">'+photos.map((url,i)=>
+      '<figure><img src="'+safe(url)+'" alt="'+safe(item.title)+' dossier photo '+(i+1)+'" loading="lazy">'+
+      '<figcaption>EVIDENCE PHOTO / '+String(i+1).padStart(2,'0')+'</figcaption></figure>').join('')+'</div>':
+    '<div class="di-no-photo">NO REFERENCE PHOTOGRAPH ON FILE</div>';
+  const related=[...(item.linkedRecords||[])].map(id=>getRecord('person',id)).filter(Boolean);
+  const backlinks=D.people.filter(p=>p.id!==item.id&&(p.linkedRecords||[]).includes(item.id));
+  const allRelated=[...new Map([...related,...backlinks].map(p=>[p.id,p])).values()];
+  const connectedPins=[...(item.linkedPins||[])].map(id=>getRecord('pin',id)).filter(Boolean);
+  const peopleRows=photoMarkup+
+    '<div class="di-detail-grid di-dossier-facts">'+
+      '<div><small>FILE TYPE</small><strong>'+safe(entityType(item).toUpperCase())+'</strong></div>'+
+      '<div><small>ALIAS / CALLSIGN</small><strong>'+safe(item.alias||'None filed')+'</strong></div>'+
+      '<div><small>FACTION / AFFILIATION</small><strong>'+safe(item.faction||'Unknown')+'</strong></div>'+
+      '<div><small>LAST KNOWN AREA</small><strong>'+safe(item.lastSeen||'Not recorded')+'</strong></div></div>'+
+    '<section class="di-dossier-section"><h4>CLASSIFICATION</h4>'+
+      tags((item.categories||[]).map(id=>fileCats().find(c=>c.id===id)?.name||id))+
+      (!(item.categories||[]).length?'<p>No categories filed yet.</p>':'')+'</section>'+
+    '<section class="di-dossier-section"><h4>PERSONNEL / GROUP OVERVIEW</h4>'+
+      '<p>'+safe(item.description||'No profile recorded yet.')+'</p></section>'+
+    '<section class="di-dossier-section"><h4>FIELD NOTES & CONTACT HISTORY</h4>'+
+      '<p>'+safe(item.details||'No scouting notes yet.')+'</p></section>'+
+    '<section class="di-dossier-section"><h4>CONNECTED PEOPLE, GANGS & GROUPS · '+allRelated.length+'</h4>'+
+      (allRelated.length?'<div class="di-link-grid">'+allRelated.map(p=>
+        '<button class="di-linked-pin" type="button" data-di-related="'+safe(p.id)+'">♙ '+
+        safe(p.title)+' <small>'+safe(entityType(p).toUpperCase())+'</small> ↗</button>').join('')+'</div>':
+        '<p>No linked dossiers yet.</p>')+'</section>'+
+    '<section class="di-dossier-section"><h4>LINKED MAP LOCATIONS · '+connectedPins.length+'</h4>'+
+      (connectedPins.length?'<div class="di-link-grid">'+connectedPins.map(p=>
+        '<button class="di-linked-pin" type="button" data-di-linked="'+safe(p.id)+'">⌖ '+safe(p.title)+' ↗</button>').join('')+'</div>':
+        '<p>No connected pins yet.</p>')+'</section>'+
+    '<section class="di-dossier-section"><h4>EXTERNAL REFERENCE LINKS · '+(item.references||[]).length+'</h4>'+
+      ((item.references||[]).length?'<div class="di-link-grid">'+item.references.map((url,i)=>
+        '<a class="di-linked-pin" href="'+safe(url)+'" target="_blank" rel="noopener noreferrer">↗ Source '+(i+1)+
+        ' <small>'+safe(url)+'</small></a>').join('')+'</div>':'<p>No external sources attached.</p>')+'</section>';
+  target.innerHTML='<article class="di-file '+(isPin?'di-map-file':'di-dossier-file')+'">'+
+    '<div class="di-file-head"><div><span class="di-kicker">MIDNIGHT ORDER // '+
+      (isPin?'PIN INTELLIGENCE':'CLASSIFIED '+entityType(item).toUpperCase()+' DOSSIER')+'</span>'+
+      '<h3>'+safe(item.title)+'</h3></div><span class="di-confidence di-confidence-'+safe(item.confidence)+'">'+
+      safe(item.confidence.toUpperCase())+'</span></div>'+
+    (isPin?pinRows:peopleRows)+
+    '<div class="di-file-foot"><span>OPENED '+safe(item.createdBy||'Unknown')+' • '+nowFmt(item.createdAt)+'</span>'+
+      '<span>UPDATED '+safe(item.updatedBy||'Unknown')+' • '+nowFmt(item.updatedAt)+'</span></div>'+
+    '<div class="di-file-actions">'+
+      (D.tab==='pins'?'<button class="button button-quiet" id="di-back-list" type="button">← All pins</button>':'')+
+      '<button class="button" id="di-edit" type="button">✎ Edit dossier</button>'+
+      '<button class="button button-quiet" id="di-delete" type="button">Delete</button>'+
+      (isPin?'<button class="button button-quiet" id="di-focus" type="button">⌖ Locate</button>':'')+
+    '</div></article>';
 }
 
 function diEditorMarkup(){
   const r=D.draft,people=r.kind==="person";
   const input=(id,label,value,max=110,placeholder="")=>'<label class="di-form-field"><span>'+label+'</span>'+
-    '<input class="form-input" id="'+id+'" maxlength="'+max+'" value="'+safe(value||"")+'" placeholder="'+safe(placeholder)+'"></label>';
+    '<input class="form-input" id="'+id+'" maxlength="'+max+'" value="'+safe(value??"")+'" placeholder="'+safe(placeholder)+'"></label>';
   const area=(id,label,value,max=4000,placeholder="")=>'<label class="di-form-field"><span>'+label+'</span>'+
-    '<textarea id="'+id+'" rows="4" maxlength="'+max+'" placeholder="'+safe(placeholder)+'">'+safe(value||"")+'</textarea></label>';
+    '<textarea id="'+id+'" rows="3" maxlength="'+max+'" placeholder="'+safe(placeholder)+'">'+safe(value||"")+'</textarea></label>';
   const opts=(items,current)=>items.map(([id,label])=>'<option value="'+safe(id)+'"'+(current===id?" selected":"")+'>'+safe(label)+'</option>').join("");
-  const common='<div class="di-form-grid">'+input("di-title",people?"PERSON NAME *":"PLACE / PIN NAME *",r.title,100,people?"Person's RP name":"e.g. East Los Santos")+
-    '<label class="di-form-field"><span>RELIABILITY</span><select id="di-confidence" class="form-select">'+opts([["reported","Reported"],["confirmed","Confirmed"],["outdated","Outdated"]],r.confidence)+'</select></label></div>';
+  const common='<div class="di-form-grid">'+input("di-title",people?'DOSSIER NAME *':'PIN NAME *',r.title,100,
+      people?'Person, gang or group name':'Give this location a name')+
+    '<label class="di-form-field"><span>CONFIDENCE</span><select id="di-confidence" class="form-select">'+
+      opts([["reported","Reported"],["confirmed","Confirmed"],["outdated","Outdated"]],r.confidence)+'</select></label></div>';
   const chosenIcon=markerIconId(r),chosenColour=markerColour(r);
-  const markerPicker='<section class="di-marker-editor">'+
-    '<div class="di-marker-heading"><div><strong>PIN SYMBOL & COLOUR</strong>'+
-      '<p>Choose what the marker looks like on the map. Each pin can have its own design.</p></div>'+
-      '<span id="di-pin-preview" class="di-pin-preview">'+diMarkerMarkup(r,true)+'</span></div>'+
+  const markerPicker='<details class="di-marker-editor"><summary>⌖ EDIT MAP MARKER APPEARANCE'+
+      '<span id="di-pin-preview" class="di-pin-preview">'+diMarkerMarkup(r,true)+'</span></summary>'+
     '<div class="di-icon-picker" role="radiogroup" aria-label="Map marker symbol">'+ICONS.map(icon=>
       '<label class="di-icon-choice" title="'+safe(icon.name)+'">'+
         '<input type="radio" name="di-icon" value="'+safe(icon.id)+'"'+(chosenIcon===icon.id?' checked':'')+'>'+
-        '<span class="di-icon-art">'+diSvg(icon.id)+'</span>'+
-        '<span>'+safe(icon.name)+'</span></label>').join('')+'</div>'+
+        '<span class="di-icon-art">'+diSvg(icon.id)+'</span><span>'+safe(icon.name)+'</span></label>').join('')+'</div>'+
     '<div class="di-colour-editor"><label class="di-form-field" for="di-pin-color"><span>PIN COLOUR</span>'+
       '<input id="di-pin-color" type="color" value="'+chosenColour+'" aria-label="Custom pin colour"></label>'+
       '<strong id="di-color-hex">'+safe(chosenColour.toUpperCase())+'</strong>'+
-      '<div class="di-colour-swatches" aria-label="Quick pin colours">'+COLOUR_SWATCHES.map(colour=>
+      '<div class="di-colour-swatches">'+COLOUR_SWATCHES.map(colour=>
         '<button type="button" class="di-colour-swatch" data-di-swatch="'+colour+
         '" style="--di-pin-colour:'+colour+'" aria-label="Set pin colour '+colour+'"></button>').join('')+
-      '</div></div></section>';
-  const pinfields='<div class="di-form-grid"><label class="di-form-field"><span>INTEL TYPE</span><select id="di-category" class="form-select">'+
-    opts(CATS.map(c=>[c.id,c.name]),r.category)+'</select></label>'+
-    input("di-district","NEIGHBOURHOOD / AREA",r.district,110,"e.g. Mirror Park")+
-    input("di-faction","GANG / FACTION (optional)",r.faction,110,"Crew or gang name")+'</div>'+
-    '<div class="di-form-grid">'+input("di-x","MAP X (0–8192)",r.x,12)+input("di-y","MAP Y (0–8192)",r.y,12)+'</div>'+
-    markerPicker+
-    '<p class="di-form-hint">For exact placement choose “Drop a map pin” and click the map. The coordinates here are map pixel positions, not in-game world coordinates.</p>'+
-    area("di-description","INTELLIGENCE / WHAT HAPPENS HERE",r.details,3500,"Write what your character learned and how reliable it is.")+
-    input("di-tags","SEARCH TAGS (comma separated)",(r.tags||[]).join(", "),600,"e.g. gangs, nighttime, deliveries");
-  const personfields='<div class="di-form-grid">'+
-    input("di-alias","ALIASES / NICKNAMES",r.alias,110,"Known RP name")+
-    input("di-faction","GANG / ASSOCIATION",r.faction,110,"Affiliation, if known")+'</div>'+
-    input("di-last-seen","LAST KNOWN RP AREA",r.lastSeen,150,"An in-game area")+
-    area("di-description","PERSON DESCRIPTION",r.description,3200,"Appearance and public RP background")+
-    area("di-notes","SCOUT NOTES",r.details,4000,"Interactions, rumours, relationships, observations")+
-    '<div class="di-form-field"><span>LINK THIS PERSON TO MAP PINS</span>'+
-      (D.pins.length?'<div class="di-pin-checklist">'+D.pins.slice(0,100).map(pin=>
-      '<label><input type="checkbox" data-di-link="'+safe(pin.id)+'"'+((r.linkedPins||[]).includes(pin.id)?" checked":"")+'><span>'+safe(pin.title)+'</span></label>').join("")+'</div>':
-      '<p class="di-form-hint">Add map pins first to link this person to specific places.</p>')+'</div>';
-  return '<form class="di-editor" id="di-editor-form"><div class="di-editor-title"><span class="di-kicker">DAVID // '+(r.revision?"UPDATE FILE":"NEW ENTRY")+'</span>'+
-    '<h3>'+(people?"Person intelligence file":"Map pin intelligence")+'</h3><p>Every crew member can contribute. Your RP name will appear on the saved entry.</p></div>'+
+      '</div></div></details>';
+  const pinfields='<div class="di-form-grid"><label class="di-form-field"><span>PIN CATEGORY</span>'+
+      '<select id="di-category" class="form-select">'+opts(pinCats().map(c=>[c.id,c.name]),r.category)+'</select></label>'+
+      input("di-district","NEIGHBOURHOOD / AREA",r.district,110,"e.g. Mirror Park")+
+      input("di-faction","GANG / FACTION",r.faction,110,"Crew or faction")+'</div>'+
+    '<div class="di-inline-action"><button type="button" class="button button-quiet" id="di-editor-add-map-category">＋ New pin category</button></div>'+
+    '<div class="di-form-grid">'+input("di-x","MAP X (0–8192)",r.x,12)+
+      input("di-y","MAP Y (0–8192)",r.y,12)+'</div>'+
+    '<p class="di-form-hint">Map pixel positions (not in-game coordinates). Use Place Pin above the map to choose a point.</p>'+
+    area("di-description","INTELLIGENCE / WHAT HAPPENS HERE",r.details,3500,"What did your RP character see or learn?")+
+    area("di-source-info","HOW DID YOU FIND OUT? / SOURCE OF INTEL",r.sourceInfo,1200,
+      "Witnessed it yourself? Heard it from a contact? Which encounter or report?")+
+    input("di-tags","SEARCH TAGS (comma separated)",(r.tags||[]).join(", "),600,"handoff, gang, vehicle")+
+    markerPicker;
+  const catChoices=fileCats().map(c=>
+    '<label class="di-multi-option"><input type="checkbox" data-di-file-category="'+safe(c.id)+'"'+
+      ((r.categories||[]).includes(c.id)?' checked':'')+'><span>'+safe(c.name)+'</span></label>').join('');
+  const connectedPins=D.pins.map(pin=>
+    '<label class="di-multi-option"><input type="checkbox" data-di-link="'+safe(pin.id)+'"'+
+      ((r.linkedPins||[]).includes(pin.id)?' checked':'')+'><span>⌖ '+safe(pin.title)+'</span></label>').join('');
+  const connectedPeople=D.people.filter(p=>p.id!==r.id).map(p=>
+    '<label class="di-multi-option"><input type="checkbox" data-di-record-link="'+safe(p.id)+'"'+
+      ((r.linkedRecords||[]).includes(p.id)?' checked':'')+'><span>♙ '+safe(p.title)+
+      ' <small>'+safe(entityType(p))+'</small></span></label>').join('');
+  const existingPhotos=(r.photos||[]).map((url,i)=>
+    '<label class="di-photo-keep"><img src="'+safe(url)+'" alt="Existing dossier photo '+(i+1)+'">'+
+      '<span><input type="checkbox" data-di-photo-keep="'+i+'" checked> Keep photo '+(i+1)+'</span></label>').join('');
+  const personfields='<div class="di-form-grid"><label class="di-form-field"><span>FILE TYPE</span>'+
+      '<select id="di-entity-type" class="form-select">'+opts([['person','Person'],['gang','Gang'],['group','Group / organisation']],entityType(r))+
+      '</select></label>'+input("di-alias","ALIASES / NICKNAMES",r.alias,110,"Also known as")+
+      input("di-faction","GANG / ASSOCIATION",r.faction,110,"Relationship or parent organisation")+'</div>'+
+    input("di-last-seen","LAST SEEN / AREA",r.lastSeen,150,"In-game location")+
+    '<section class="di-editor-section"><div class="di-editor-section-head"><strong>CLASSIFY THIS DOSSIER · SELECT MULTIPLE</strong>'+
+      '<button type="button" class="button button-quiet" id="di-editor-add-file-category">＋ New category</button></div>'+
+      '<div class="di-multi-grid" id="di-file-categories">'+(catChoices||'<p>No custom categories yet. Add your first above.</p>')+
+      '</div></section>'+
+    '<section class="di-editor-section"><strong>PHOTOGRAPHIC EVIDENCE · UP TO 4</strong>'+
+      '<div class="di-photo-keep-list">'+existingPhotos+'</div>'+
+      '<label class="di-form-field"><span>ADD PHOTOS FROM YOUR DEVICE</span>'+
+        '<input id="di-photo-upload" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" multiple>'+
+      '</label>'+
+      area("di-photo-urls","OR ADD IMAGE LINKS (ONE HTTPS URL PER LINE)","",4000,"https://example.com/image.webp")+
+      '<p class="di-form-hint">New uploads are reduced to a safe size for Cloudflare. Existing images stay unless unticked.</p></section>'+
+    area("di-description","PERSON / GANG / GROUP PROFILE",r.description,3200,"Appearance, history, leadership or organisation")+
+    area("di-notes","INTELLIGENCE NOTES / HOW YOU KNOW THEM",r.details,4000,"Encounters, reliability, alliances, observations")+
+    '<section class="di-editor-section"><strong>LINK TO MAP PINS · MULTIPLE</strong>'+
+      '<div class="di-multi-grid">'+(connectedPins||'<p>No pins filed yet.</p>')+'</div></section>'+
+    '<section class="di-editor-section"><strong>LINK TO PEOPLE, GANGS & GROUPS · MULTIPLE</strong>'+
+      '<div class="di-multi-grid">'+(connectedPeople||'<p>No other dossiers yet.</p>')+'</div></section>'+
+    area("di-reference-urls","REFERENCE LINKS (ONE HTTPS URL PER LINE)",(r.references||[]).join("\n"),8000,
+      "https://example.com/roleplay-report");
+  return '<form class="di-editor" id="di-editor-form"><div class="di-editor-title">'+
+    '<span class="di-kicker">DAVID // '+(r.revision?"UPDATE INTELLIGENCE":"NEW CLASSIFIED ENTRY")+'</span>'+
+    '<h3>'+(people?"People, gangs & groups dossier":"Map pin intelligence")+'</h3>'+
+    '<p>Shared RP records. Your name is credited; existing records are revision-protected.</p></div>'+
     common+(people?personfields:pinfields)+
-    '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ Save to shared files</button>'+
+    '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ Save intelligence</button>'+
       '<button class="button button-quiet" data-di-action="cancel" type="button">Cancel</button></div></form>';
 }
 
@@ -414,19 +486,54 @@ function diReadForm(){
       throw Error("Choose a location on the map or enter valid X and Y coordinates from 0 to 8192.");
     if(tags.length>12)throw Error("Use no more than 12 search tags.");
     return {...base,category:str("di-category"),x,y,district:str("di-district"),faction:str("di-faction"),
-      details:str("di-description"),tags,icon:root()?.querySelector('input[name="di-icon"]:checked')?.value||'pin',
+      details:str("di-description"),sourceInfo:str("di-source-info"),tags,
+      icon:root()?.querySelector('input[name="di-icon"]:checked')?.value||'pin',
       color:str('di-pin-color')};
   }
+  const checked=selector=>[...root().querySelectorAll(selector)].map(x=>x.dataset[Object.keys(x.dataset)[0]]);
   const linkedPins=[...root().querySelectorAll("[data-di-link]:checked")].map(x=>x.dataset.diLink);
-  return {...base,alias:str("di-alias"),faction:str("di-faction"),
+  const linkedRecords=[...root().querySelectorAll("[data-di-record-link]:checked")].map(x=>x.dataset.diRecordLink);
+  const categories=[...root().querySelectorAll("[data-di-file-category]:checked")].map(x=>x.dataset.diFileCategory);
+  const retainedPhotos=[...root().querySelectorAll("[data-di-photo-keep]:checked")].map(x=>r.photos[Number(x.dataset.diPhotoKeep)]);
+  const photoLinks=str("di-photo-urls").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const references=str("di-reference-urls").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  return {...base,entityType:str("di-entity-type"),alias:str("di-alias"),faction:str("di-faction"),
     lastSeen:str("di-last-seen"),description:str("di-description"),
-    details:str("di-notes"),linkedPins};
+    details:str("di-notes"),linkedPins,linkedRecords,categories,
+    photos:[...retainedPhotos,...photoLinks],references};
 }
 
+async function diCompactPhoto(file){
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Use PNG, JPEG or WebP photographs.');
+  if(file.size>12*1024*1024)throw Error('Choose an image smaller than 12 MB.');
+  const blob=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('Cannot read photo.'));img.src=blob;});
+    const scale=Math.min(1,900/img.naturalWidth,1050/img.naturalHeight);
+    const canvas=document.createElement('canvas');canvas.width=Math.round(img.naturalWidth*scale)||1;
+    canvas.height=Math.round(img.naturalHeight*scale)||1;
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    for(const q of [.83,.72,.59,.46,.36]){
+      const data=canvas.toDataURL('image/webp',q);
+      if(data.length<80000)return data;
+    }
+    throw Error('Picture is too complex for shared storage. Use a hosted HTTPS photo link instead.');
+  }finally{URL.revokeObjectURL(blob);}
+}
 async function diSave(){
   if(D.busy)return;
   let body;
-  try{body=diReadForm();}catch(error){D.notify(error.message,"error");return;}
+  try{
+    body=diReadForm();
+    if(body.kind==='person'){
+      const selected=[...($('di-photo-upload')?.files||[])];
+      if(body.photos.length+selected.length>4)throw Error('Keep no more than four dossier photos.');
+      for(const file of selected)body.photos.push(await diCompactPhoto(file));
+      if(body.photos.reduce((total,p)=>total+p.length,0)>250000)
+        throw Error('Dossier images exceed the storage limit. Use smaller images or hosted links.');
+    }
+  }catch(error){D.notify(error.message,'error');return;}
   D.busy=true;
   if($("di-save"))$("di-save").disabled=true;
   try{
@@ -435,15 +542,13 @@ async function diSave(){
     const list=record.kind==="pin"?D.pins:D.people;
     const i=list.findIndex(x=>x.id===record.id);
     if(i===-1)list.unshift(record);else list[i]=record;
-    D.id=record.id;D.kind=record.kind;D.tab=record.kind==="pin"?"pins":"people";D.mode="view";D.draft=null;
+    D.id=record.id;D.kind=record.kind;D.tab=record.kind==="pin"?"pins":"people";
+    D.mode="view";D.draft=null;
     if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
     diUpdate();
     D.notify("Intelligence file saved to the shared city archive.","success");
-  }catch(error){
-    D.notify("Save failed: "+error.message,"error");
-  }finally{
-    D.busy=false;if($("di-save"))$("di-save").disabled=false;
-  }
+  }catch(error){D.notify("Save failed: "+error.message,"error");}
+  finally{D.busy=false;if($("di-save"))$("di-save").disabled=false;}
 }
 
 async function diDelete(){
