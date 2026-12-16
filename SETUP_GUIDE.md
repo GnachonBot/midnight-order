@@ -1,5 +1,38 @@
 # Midnight Order RP — Molly Sales, Coke Pay & D Collection Reminders
 
+## David's City Intelligence — map categories and full dossier directory (16 December 2026)
+
+The **David’s City Intelligence** navigation now opens a viewport-sized scouting terminal.
+**Place Pin On Map** is above the GTA V map; Pin Details opens the pin editor directly,
+and **Map Category** creates reusable custom map categories. Pin records have a
+separate **How did you find out? / Source of intel** field.
+
+The **People / Gangs / Groups** tab has a searchable dossier index, type and category
+filters, and full record files. Each dossier can be assigned **multiple custom
+categories**, linked to multiple map pins and other dossiers, and supplied with up
+to **four pictures** (HTTPS links or browser-compressed uploads), notes and external
+HTTPS references. File detail panes and editors scroll internally where necessary,
+rather than scrolling the main website. Only RP characters and fictional GTA V
+information should be stored.
+
+**Backend activation:** GitHub Pages publishes the interface automatically, but
+**GitHub does not deploy the Cloudflare Worker**. Deploy the matching
+[`worker/midnight-order-worker.mjs`](worker/midnight-order-worker.mjs) to the
+existing **`icy-rose-receipts`** Cloudflare Worker before using the new editing
+controls. Keep its existing D1 binding `DB`, `DISCORD_WEBHOOK_URL` secret,
+`ALLOWED_ORIGIN` variable and Cron configuration. The Worker **automatically
+creates `mo_david_categories` and adds optional columns to the original
+`mo_david_pins` and `mo_david_people` tables**: no D1 deletion, reset or
+manual data migration is needed. `worker/schema.sql` includes the new layout
+for fresh installations.
+
+To avoid dropping image evidence or custom classifications, the frontend will
+show a Worker-update warning and prevent advanced dossier edits until the API
+exposes its `categories` collection. Health diagnostics will advertise
+`davidIntelDossiers: true` after the new Worker deployment. Intelligence
+records never update the joint bank, stock or Discord receipts.
+
+
 **Existing website:** https://gnachonbot.github.io/midnight-order/
 
 ## D1 dashboard snapshot — no manual migration needed
