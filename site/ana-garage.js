@@ -280,5 +280,5 @@ function leave(){
  if(G.map){G.map.remove();G.map=null;}
  G.layer=null;G.tiles=null;G.pick=null;G.placing=false;
 }
-window.MIDNIGHT_ANA_GARAGE=Object.freeze({mount:opts=>{Object.assign(G,opts);render();},leave});
+window.MIDNIGHT_ANA_GARAGE=Object.freeze({mount:opts=>{leave();Object.assign(G,opts);render();},leave});
 })();
