@@ -3348,5 +3348,7 @@ test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command
  assert.doesNotMatch(html,/<div class="nav-label">D COLLECTION<\/div>/);
  assert.match(app,/else if\(view==='greenhouse'\)/);
  assert.match(app,/else if\(view==='medical'\)/);
- assert.match(app,/else if\(view==='molly'\)/);
+ assert.match(app,/view==='molly'/,'Alchemist Chamber remains a valid production view');
+ assert.ok(app.includes('if(CFG.recipes?.[view])production(view,enteringAlchemy)'),
+   'Tiff production workflow must still run after moving its nav button');
 });
