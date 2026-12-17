@@ -63,3 +63,24 @@
 @media(max-width:1050px){.mh-layout{grid-template-columns:1fr}.mh-index{max-height:210px;overflow:auto}}
 @media(max-width:700px){.mh-seal{display:none}.mh-fields,.mh-finalize{grid-template-columns:1fr}.mh-finalize .mh-live-preview{grid-column:auto}.mh-crew-row{grid-template-columns:1fr auto}.mh-crew-identity{grid-column:1/-1}.mh-cut-control{grid-column:1}.mh-rules{gap:4px}.mh-hero{min-height:0}}
 @media(max-width:440px){.mh-paper{padding:12px}.mh-btn{font-size:10px;padding:9px}.mh-crew-row{padding:7px}.mh-toolbar{padding:10px}}
+
+
+/* Dual-currency heist cuts: independent dollar and Delirium percentages */
+.mh-dual-cut{display:grid;gap:8px;min-width:0}
+.mh-cut-line{display:grid;gap:3px;min-width:0}
+.mh-cut-line>small{font-size:9px;letter-spacing:.08em;color:#cdb8df}
+.mh-cut-line:last-child>small{color:#bdebd6}
+.mh-cut-line .mh-d-cut-slider{flex:1;min-width:38px;accent-color:#79ddb5;cursor:pointer}
+.mh-d-total{border-top:0;padding-top:0;color:#a8dfbf}
+.mh-d-total strong{font-size:20px}
+.mh-d-preview{border-top:1px dashed #9a79b4;padding-top:10px}
+.mh-d-preview .mh-preview-list strong{color:#b1f8cc}
+.mh-d-take{font-size:17px;font-weight:900;color:#b4f8ce;margin-top:9px}
+.mh-sealed-payout{display:grid;gap:5px;text-align:right}
+.mh-sealed-payout strong{color:#efd6a7}
+.mh-sealed-payout b{color:#b6eac8;font-size:11px;white-space:nowrap}
+.mh-crew-row{grid-template-columns:minmax(140px,.9fr) minmax(170px,1.4fr) auto}
+.mh-finalize{grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(125px,.66fr))}
+.mh-finalize .mh-live-preview{grid-column:1/-1}
+@media(max-width:800px){.mh-finalize{grid-template-columns:1fr 1fr}.mh-finalize>div:first-child{grid-column:1/-1}}
+@media(max-width:560px){.mh-crew-row{grid-template-columns:1fr auto}.mh-dual-cut{grid-column:1}.mh-finalize{grid-template-columns:1fr}.mh-finalize>div:first-child{grid-column:auto}}
