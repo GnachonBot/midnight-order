@@ -3203,7 +3203,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  assert.match(app,/data-go="ironcloud"/);
  assert.match(app,/id="coke-run-delirium-request"/);
  assert.match(app,/deliriumRequested/);
- assert.match(app,/id="d-delirium-amount"/);
+ assert.ok(app.includes("field('d-delirium-amount'"));
  for(const field of ['mh-d-cut-slider','mh-d-cut-input','mh-d-income',
    'mh-d-live-preview','deliriumPayouts','deliriumAmount'])assert.ok(heist.includes(field),field);
  assert.ok(heist.includes('H.makeRef()'));
@@ -3216,4 +3216,17 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  assert.match(worker,/async function moShopBuy/);
  assert.match(worker,/async function moIronPayClaim/);
  for(const code of [app,heist,shop,iron])assert.doesNotThrow(()=>new Function(code));
+});
+
+test('IronCloud collection credits and paid Coke claims cannot be silently removed by deleting the old report',async()=>{
+ const bank=(await s()).bank;
+ const credited=await call('/api/v2/delete',{id:'MO-20261217-ICDBAD',
+  actor:'Rick',reportId:'MO-20261217-DIRAAA',
+  reason:'Attempt to erase credited D collection',confirm:'DELETE'});
+ assert.equal(credited.status,409,JSON.stringify(credited.body));
+ const paidClaim=await call('/api/v2/delete',{id:'MO-20261217-ICDBBB',
+  actor:'Rick',reportId:'MO-20261217-CIRAAA',
+  reason:'Attempt to erase paid Coke Run',confirm:'DELETE'});
+ assert.equal(paidClaim.status,409,JSON.stringify(paidClaim.body));
+ assert.deepEqual((await s()).bank,bank);
 });
