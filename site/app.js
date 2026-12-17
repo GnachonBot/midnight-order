@@ -100,7 +100,8 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';
+function jobName(e){if(e.kind==='molly_buy'&&e.product==='shop')return 'Family Shop • '+(e.details?.items||[]).map(i=>i.name).join(', ');
+  if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';
   if(isGreenhouseLedgerEvent(e)){
     if(e.kind==='supplies')return "Ice & Frost's Greenhouse • supply purchase";
     if(e.kind==='payment')return "Greenhouse • payment confirmation";
@@ -934,7 +935,7 @@ function dossierPanelMarkup(p){
     case 'ledger':return '<div class="dossier-game-intel"><span class="dossier-game-kicker">03 / LEDGER INTELLIGENCE</span><h3>Business of the family</h3><div class="dossier-game-metrics">'+[
       ['Supplies ordered',cash(m.supplies)],['Supplies paid',cash(m.suppliesPaid)],
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
-      ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
+      ['Wages outstanding',cash(m.owed)],['Molly & shop sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
       (p.id==='rick'?'<div class="medical-dossier-link"><h4>⌘ RICK’S IRONCLOUD • DELIRIUM VAULT</h4>'+
       '<p>Encrypted RP wallet directory, Delirium collection ledger, Coke Run payouts and custom Ironkeeper checkouts. Shared D credits and debits are kept separately from the dollar bank.</p>'+
