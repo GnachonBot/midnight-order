@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1635,7 +1635,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
   const css=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8');
   assert.match(html,/data-view="medical"/);
-  assert.match(html,/medical-bay\.css\?v=medical-six-v2-20261215/);
+  assert.match(html,/medical-bay\.css\?v=medical-joints-v1-20261217/);
   assert.match(app,/function medicalPage/);
   assert.match(app,/function medicalPurchaseDraft/);
   assert.match(app,/function submitMedicalPurchase/);
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(index,/app\.js\?v=heist-garage-v1-20261217/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2220,7 +2220,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2344,7 +2344,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
 });
 
 test("Six uploaded full-resolution personnel portraits preserve their original image sizes",()=>{
@@ -2369,7 +2369,7 @@ test("Six uploaded full-resolution personnel portraits preserve their original i
 test("Tink, David and updated Ana get their own HD dossier portraits without erasing custom photos",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.ok(html.includes('app.js?v=ana-story-v1-20261216'));
+  assert.ok(html.includes('app.js?v=heist-garage-v1-20261217'));
   const official={
     tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
     david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp',
@@ -2418,7 +2418,7 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=ana-story-v1-20261216/);
+  assert.match(html,/app\.js\?v=heist-garage-v1-20261217/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
@@ -2720,7 +2720,7 @@ test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier 
   assert.ok(ana.description.includes('\n\n')&&ana.history.includes('\n\n'),'Keep paragraphs for dossier paging');
   assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
   assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
-  assert.ok(html.includes('app.js?v=ana-story-v1-20261216'));
+  assert.ok(html.includes('app.js?v=heist-garage-v1-20261217'));
   assert.match(app,/function dossierPagedText/);
 });
 test("Ana's official story supersedes older D1 drafts, not newer edits or personal portrait uploads",()=>{
@@ -2879,4 +2879,170 @@ test("David's dossier photos enlarge without leaving the fixed command screen an
   assert.match(css,/\.di-image-lightbox:not\(\[hidden\]\)/);
   assert.match(css,/\.di-photo-preview/);
   assert.doesNotThrow(()=>new Function(js));
+});
+
+test("Megan heist plans support any named crew up to the server limit and exact 100% cuts",async()=>{
+ const before=await s(),postedBefore=posted.length;
+ const id='MO-20261217-HSTAAA';
+ const data={id,heistType:'cayo_perico',title:'The Cayo Perico Heist',
+   actor:'Megan RP',revision:0,status:'planning',notes:'RP planning notes',
+   participants:[{name:'Megan',percent:34},{name:'Ana',percent:33},{name:'David',percent:33}],
+   income:0};
+ const draft=await call('/api/v2/megan-heist-save',data);
+ assert.equal(draft.status,200,JSON.stringify(draft.body));
+ assert.equal(draft.body.record.revision,1);
+ assert.equal(draft.body.record.status,'planning');
+ assert.deepEqual(draft.body.record.payouts,[]);
+ const list=await call('/api/v2/megan-heists');
+ assert.equal(list.status,200,JSON.stringify(list.body));
+ assert.equal(list.body.heists.find(x=>x.id===id).participants.length,3);
+ const revised=await call('/api/v2/megan-heist-save',{
+   ...data,revision:1,actor:'Tiff RP',notes:'Approach agreed'});
+ assert.equal(revised.status,200,JSON.stringify(revised.body));
+ assert.equal(revised.body.record.revision,2);
+ assert.equal(revised.body.record.updatedBy,'Tiff RP');
+ const complete=await call('/api/v2/megan-heist-save',{
+   ...data,revision:2,actor:'Megan RP',status:'completed',income:101.03});
+ assert.equal(complete.status,200,JSON.stringify(complete.body));
+ assert.equal(complete.body.record.incomeCents,10103);
+ assert.deepEqual(complete.body.record.payouts.map(p=>p.amountCents),[3435,3334,3334]);
+ assert.equal(complete.body.record.payouts.reduce((a,p)=>a+p.amountCents,0),10103);
+ assert.equal(complete.body.record.revision,3);
+ assert.ok(complete.body.record.completedAt);
+ assert.equal((await call('/api/v2/megan-heist-save',{
+   ...data,revision:3,status:'planning'})).status,409,'Sealed payouts must remain immutable');
+ assert.equal((await call('/api/v2/megan-heist-delete',{id,revision:3,actor:'Megan RP'})).status,409);
+ assert.deepEqual((await s()).bank,before.bank,'Split calculations never transfer bank funds');
+ assert.deepEqual((await s()).stock,before.stock,'Heists never touch inventory');
+ assert.equal(posted.length,postedBefore,'Heist plans do not send financial receipts');
+});
+test("Megan heist payout validation rejects overallocated, duplicate or fractional cuts",async()=>{
+ const base={id:'MO-20261217-HSTBAD',heistType:'fleeca',title:'Fleeca',
+    actor:'Megan RP',revision:0,status:'planning',notes:'',
+    participants:[{name:'Ana',percent:50},{name:'Megan',percent:50}],income:0};
+ for(const changed of [
+  {participants:[{name:'Ana',percent:49},{name:'Megan',percent:50}]},
+  {participants:[{name:'Ana',percent:51},{name:'Megan',percent:50}]},
+  {participants:[{name:'Ana',percent:50.5},{name:'Megan',percent:49.5}]},
+  {participants:[{name:'Ana',percent:100},{name:'ana',percent:0}]},
+  {participants:[{name:'Ana',percent:101}]},
+  {participants:[]},
+  {heistType:'fake heist'},
+  {status:'completed',income:0},
+  {status:'completed',income:1.234},
+  {status:'completed',income:-1}
+ ]){
+  const response=await call('/api/v2/megan-heist-save',{...base,...changed});
+  assert.equal(response.status,422,JSON.stringify({changed,result:response.body}));
+ }
+ const start=await call('/api/v2/megan-heist-save',{...base,id:'MO-20261217-HSTDEL'});
+ assert.equal(start.status,200,JSON.stringify(start.body));
+ const gone=await call('/api/v2/megan-heist-delete',{
+  id:'MO-20261217-HSTDEL',revision:1,actor:'Megan RP'});
+ assert.equal(gone.status,200,JSON.stringify(gone.body));
+ assert.equal((await call('/api/v2/megan-heists')).body.heists.some(x=>x.id==='MO-20261217-HSTDEL'),false);
+});
+test("Ana's Garage saves custom purple drop and jump locations with safe revisions",async()=>{
+ const initial=await s(),postedBefore=posted.length;
+ const category=await call('/api/v2/ana-garage-category',{name:'Midnight Rally',actor:'Ana RP'});
+ assert.equal(category.status,200,JSON.stringify(category.body));
+ assert.equal(category.body.category.id,'custom-midnight-rally');
+ const id='MO-20261217-GARAAA';
+ const base={id,revision:0,actor:'Ana RP',title:'Vespucci mechanic handoff',
+   category:'drop',x:4551.25,y:5090.75,expected:'Purple Elegy and parts',
+   instructions:'Drop the car beside the RP garage door.',
+   approach:'Take the fictional alley from the north.',
+   caution:'RP lookout sometimes near the overpass.',
+   contact:'Ana',tags:['car','drop','purple'],status:'active'};
+ const created=await call('/api/v2/ana-garage-save',base);
+ assert.equal(created.status,200,JSON.stringify(created.body));
+ assert.equal(created.body.record.revision,1);
+ assert.equal(created.body.record.expected,'Purple Elegy and parts');
+ const next=await call('/api/v2/ana-garage-save',{
+    ...base,revision:1,category:'custom-midnight-rally',actor:'David RP',
+    status:'watch',caution:'New RP danger report'});
+ assert.equal(next.status,200,JSON.stringify(next.body));
+ assert.equal(next.body.record.status,'watch');
+ assert.equal(next.body.record.category,'custom-midnight-rally');
+ assert.equal(next.body.record.updatedBy,'David RP');
+ assert.equal((await call('/api/v2/ana-garage-save',{
+    ...base,revision:1,actor:'Ana RP'})).status,409);
+ const jump=await call('/api/v2/ana-garage-save',{
+    ...base,id:'MO-20261217-GARJMP',revision:0,
+    title:'Airport ramp',category:'jump',expected:'Clean landing spot',
+    approach:'Jump toward the RP landing zone'});
+ assert.equal(jump.status,200,JSON.stringify(jump.body));
+ const rats=await call('/api/v2/ana-garage-save',{
+    ...base,id:'MO-20261217-GARRAT',revision:0,
+    title:'Vespucci lookout',category:'rats',expected:'Nothing stored',
+    caution:'Check for watchers'});
+ assert.equal(rats.status,200,JSON.stringify(rats.body));
+ const listed=(await call('/api/v2/ana-garage')).body;
+ assert.ok(listed.categories.some(x=>x.id==='custom-midnight-rally'));
+ assert.ok(listed.pins.some(x=>x.id==='MO-20261217-GARRAT'&&x.category==='rats'));
+ assert.ok(listed.pins.some(x=>x.id==='MO-20261217-GARJMP'&&x.category==='jump'));
+ assert.equal((await call('/api/v2/ana-garage-delete',{
+    id:'MO-20261217-GARJMP',revision:1,actor:'Ana RP'})).status,200);
+ assert.equal((await call('/api/v2/ana-garage')).body.pins.some(p=>p.id==='MO-20261217-GARJMP'),false);
+ assert.deepEqual((await s()).bank,initial.bank);
+ assert.deepEqual((await s()).stock,initial.stock);
+ assert.equal(posted.length,postedBefore);
+});
+test("Ana garage map rejects unsafe categories, invalid coordinates, and duplicate tags",async()=>{
+ const base={id:'MO-20261217-GARBAD',revision:0,actor:'Ana RP',title:'RP test spot',
+   category:'jump',x:4096,y:4096,expected:'',instructions:'',approach:'',
+   caution:'',contact:'',tags:[],status:'active'};
+ for(const changed of [
+  {category:'unknown'}, {category:'custom-not-created'}, {x:-1},{y:8193},
+  {x:'4096'}, {tags:['car','CAR']},{tags:'cars'},{status:'invalid'},
+  {title:''},{revision:-1},{expected:'x'.repeat(901)}
+ ]){
+  const response=await call('/api/v2/ana-garage-save',{...base,...changed});
+  assert.equal(response.status,422,JSON.stringify({changed,result:response.body}));
+ }
+});
+test("Megan heist and Ana garage frontends are linked from dossiers and work with original RP reference IDs",()=>{
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8'),
+   html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8'),
+   heist=readFileSync(new URL('../site/megan-heists.js',import.meta.url),'utf8'),
+   garage=readFileSync(new URL('../site/ana-garage.js',import.meta.url),'utf8'),
+   medicalCSS=readFileSync(new URL('../site/medical-bay.css',import.meta.url),'utf8'),
+   heistCSS=readFileSync(new URL('../site/megan-heists.css',import.meta.url),'utf8'),
+   garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
+ assert.match(html,/data-view="heists"/);
+ assert.match(html,/data-view="garage"/);
+ assert.match(html,/megan-heists\.js\?v=heist-garage-v1-20261217/);
+ assert.match(html,/ana-garage\.js\?v=heist-garage-v1-20261217/);
+ assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
+ assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
+ assert.match(app,/OPEN THE HEIST PLANNING LEDGER/);
+ assert.match(app,/ENTER ANA’S GARAGE ATLAS/);
+ assert.match(app,/function medicalJointCabinetMarkup/);
+ assert.match(app,/data-med-joint-stock/);
+ assert.match(app,/data-go="greenhouse"/);
+ assert.match(app,/medical-joint-total/);
+ assert.match(medicalCSS,/\.medical-joint-cabinet/);
+ assert.match(medicalCSS,/\.medical-joint-grid/);
+ for(const type of ['fleeca','prison_break','humane_labs','series_a','pacific_standard',
+   'doomsday','diamond_casino','cayo_perico','union_depository','custom']){
+  assert.ok(heist.includes(type),'Missing heist choice '+type);
+ }
+ for(const field of ['mh-crew-name','mh-cut-slider','mh-cut-input','mh-live-preview',
+   'mh-income','mh-add-person','mh-complete','mh-save-plan']){
+  assert.ok(heist.includes(field));
+ }
+ assert.ok(heist.includes('H.makeRef()'),'Heist must use valid MO reference IDs');
+ assert.ok(garage.includes('G.makeRef()'),'Garage must use valid MO reference IDs');
+ for(const type of ['drop','pickup','jump','rats','garage','storage','route']){
+   assert.ok(garage.includes("id:'"+type+"'"),type);
+ }
+ assert.match(garage,/new L\.Transformation\(1\/32,0,1\/32,0\)/);
+ assert.match(garage,/id="ag-place"/);
+ assert.match(garage,/id="ag-expected"/);
+ assert.match(garage,/id="ag-caution"/);
+ assert.match(garageCSS,/\.ag-shell/);
+ assert.match(heistCSS,/\.mh-shell/);
+ assert.doesNotThrow(()=>new Function(heist));
+ assert.doesNotThrow(()=>new Function(garage));
+ assert.doesNotThrow(()=>new Function(app));
 });
