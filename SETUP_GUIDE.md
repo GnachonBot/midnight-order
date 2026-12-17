@@ -1,6 +1,73 @@
 # Midnight Order RP — Molly Sales, Coke Pay & D Collection Reminders
 
 
+## IronCloud Delirium and the combined Family Shop — 17 December 2026
+
+**Rick’s IronCloud** appears in the left command menu and Rick’s family dossier.
+It is a hacker-styled RP currency dashboard with a **shared Delirium treasury
+balance**, a timestamped signed audit ledger, a **member-submitted in-game wallet
+number directory**, the **five-hour Collect D** workflow, 800-D Coke Run
+payment claims, and Rick’s custom checkout panel. Wallet references are
+public, self-reported RP identifiers; never submit private keys or real
+financial access credentials.
+
+Megan’s Heist Ledger now has **two separate percentage sliders per crew
+member**, one for dollar cash and one for Delirium. Each set of cuts must
+total exactly 100%. When the final Delirium income is entered and the heist
+is sealed, the **total Delirium earned is credited once to the shared
+IronCloud treasury**; the per-member cuts are a transparent payout *plan*.
+No automatic transfer to individual wallets occurs. Dollar heist payouts
+remain informational and do not alter the dollar bank.
+
+Collecting D from either **IronCloud → Collect D** or the existing
+**Collect D** page now accepts a whole-number amount. This credits the
+Delirium vault and starts the same existing five-hour Discord reminder.
+If no currency was earned, enter **0 D** for reminder-only collection.
+The same collection reference cannot credit Delirium twice.
+
+On Coke Run, the optional **REQUEST 800 DELIRIUM** checkbox creates an
+**UNPAID claim** for the named runner alongside the existing $500 dollar
+wage owed. Go to **IronCloud → Coke Payouts**, select **Mark Paid**, and
+confirm. Only then is 800 D subtracted from the Delirium treasury. If
+the balance is insufficient, payment is rejected without changing anything.
+Paid claims and Delirium-credited D collections are protected from deletion
+so currency balances cannot silently drift.
+
+**Rick’s Custom Checkout** deducts any whole-number Delirium price after
+confirmation and records its item description, recipient, author and
+timestamp. The vault also provides an optional documented **opening-balance
+credit** for existing RP holdings. Transactions cannot overdraw the ledger.
+All Delirium records remain entirely separate from dollar money and stock.
+
+**Midnight Order Family Shop** is one storefront for **Molly Pills**, **all six
+Tink Medical Bay supplies**, and **all five Ice/Frost joint varieties**.
+Every joint costs **$10 per item**, everything else including Molly costs
+**$50 per item** in the *new shop*. Each receipt can include multiple items.
+Unpaid is the default; choose Paid only after cash was already received.
+The backend checks actual existing stock, removes items once, posts Discord
+receipts, and credits the existing dollar bank only for confirmed-paid
+purchases. Older receipts and legacy Molly-sale amounts are not repriced.
+Tiff’s Alchemist Chamber remains the *production* page.
+
+### Activating the new backend
+
+GitHub Pages publishes the website automatically. The updated source in
+[`worker/midnight-order-worker.mjs`](worker/midnight-order-worker.mjs) must
+still be deployed to the **existing Cloudflare Worker** for IronCloud,
+Delirium heist credits, Coke claims, and the family shop to accept shared
+records. Preserve the same `DB` D1 binding, `ALLOWED_ORIGIN` variable,
+Discord webhook secret and Cron trigger. The Worker uses
+`CREATE TABLE IF NOT EXISTS` and one additive `delirium_amount` column
+on existing heists. **Do not delete or reset D1.** The
+[`worker/schema.sql`](worker/schema.sql) file also documents a fresh install.
+
+Confirm the Worker’s `/api/health` flags include
+`ironCloud: true` and `familyShop: true`. If the old Worker is live,
+the new interface may be visible, but saving new records will fail clearly
+rather than creating false balances.
+
+
+
 ## Megan Heist Ledger, Ana's Garage Atlas, and Tink's joint cabinet — 17 December 2026
 
 The **Megan's Heist Ledger** navigation and her family dossier now open a
