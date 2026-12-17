@@ -835,20 +835,20 @@ async function moDavidDelete(env,body,origin){
  * entries, never bank API credentials. Coke requests become liabilities until
  * Rick / a family character explicitly marks the payout as sent.
  */
-const MO_IRON_EVENTS=\`CREATE TABLE IF NOT EXISTS mo_iron_events (
+const MO_IRON_EVENTS=`CREATE TABLE IF NOT EXISTS mo_iron_events (
  id TEXT PRIMARY KEY,source_id TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,
  delta INTEGER NOT NULL,person TEXT NOT NULL DEFAULT '',
  title TEXT NOT NULL,actor TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL)\`;
-const MO_IRON_WALLETS=\`CREATE TABLE IF NOT EXISTS mo_iron_wallets (
+ created_at TEXT NOT NULL)`;
+const MO_IRON_WALLETS=`CREATE TABLE IF NOT EXISTS mo_iron_wallets (
  name_key TEXT PRIMARY KEY,member TEXT NOT NULL,wallet_number TEXT NOT NULL,
  revision INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,
- updated_at TEXT NOT NULL)\`;
-const MO_IRON_CLAIMS=\`CREATE TABLE IF NOT EXISTS mo_iron_claims (
+ updated_at TEXT NOT NULL)`;
+const MO_IRON_CLAIMS=`CREATE TABLE IF NOT EXISTS mo_iron_claims (
  run_id TEXT PRIMARY KEY,person TEXT NOT NULL,amount INTEGER NOT NULL,
  status TEXT NOT NULL DEFAULT 'pending',claimed_by TEXT NOT NULL,
  claimed_at TEXT NOT NULL,paid_by TEXT NOT NULL DEFAULT '',
- paid_at TEXT NOT NULL DEFAULT '')\`;
+ paid_at TEXT NOT NULL DEFAULT '')`;
 async function moIronEnsure(env){
  await env.DB.prepare(MO_IRON_EVENTS).run();
  await env.DB.prepare(MO_IRON_WALLETS).run();
@@ -925,10 +925,10 @@ async function moIronMovement(env,body,origin){
  const existing=await env.DB.prepare('SELECT * FROM mo_iron_events WHERE id=?').bind(id).first();
  if(existing)return json({ok:true,alreadyProcessed:true,recorded:true,balance:await moIronBalance(env)},200,origin);
  const now=new Date().toISOString();
- const statement=env.DB.prepare(\`INSERT INTO mo_iron_events
+ const statement=env.DB.prepare(`INSERT INTO mo_iron_events
   (id,source_id,kind,delta,person,title,actor,notes,created_at)
   SELECT ?,?,?,?,?,?,?,?,? WHERE ? >= 0 OR
-   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events) >= ?\`)
+   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events) >= ?`)
   .bind(id,'manual:'+id,kind,delta,person,title,who,notes,now,delta,amount);
  let result;
  try{result=await statement.run();}
@@ -950,14 +950,14 @@ async function moIronPayClaim(env,body,origin){
   balance:await moIronBalance(env)},200,origin);
  const now=new Date().toISOString();
  const r=await env.DB.batch([
-  env.DB.prepare(\`UPDATE mo_iron_claims SET status='paid',paid_by=?,paid_at=?
+  env.DB.prepare(`UPDATE mo_iron_claims SET status='paid',paid_by=?,paid_at=?
    WHERE run_id=? AND status='pending' AND
-   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)>=?\`)
+   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)>=?`)
    .bind(who,now,runId,claim.amount),
-  env.DB.prepare(\`INSERT INTO mo_iron_events
+  env.DB.prepare(`INSERT INTO mo_iron_events
    (id,source_id,kind,delta,person,title,actor,notes,created_at)
    SELECT ?,?,'coke_payment',?,?,?,?,'Coke run payment confirmed',?
-   WHERE EXISTS (SELECT 1 FROM mo_iron_claims WHERE run_id=? AND status='paid' AND paid_by=? AND paid_at=?)\`)
+   WHERE EXISTS (SELECT 1 FROM mo_iron_claims WHERE run_id=? AND status='paid' AND paid_by=? AND paid_at=?)`)
    .bind(runId,'coke:'+runId,-Number(claim.amount),claim.person,
      '800 Delirium • Coke Run',who,now,runId,who,now)
  ]);
