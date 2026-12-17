@@ -201,7 +201,7 @@ const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
 const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
 const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS]);
 const MO_SHOP_PRICES=Object.freeze({
-  'product:molly':5000,
+  'product:molly':10000,
   ...Object.fromEntries([...MO2_MEDICAL_SKUS].map(sku=>[sku,5000])),
   'med:bandages':0, // Bandages are free to members at the Family Shop.
   ...Object.fromEntries([...MO2_GREENHOUSE_JOINT_SKUS].map(sku=>[sku,1000]))
@@ -1509,7 +1509,7 @@ async function mo2Supplies(env,body,origin){
 }
 
 /* Shared RP storefront: Molly, all six Medical Bay items and five joints.
- * Family Shop prices: bandages free, joints $10, all other items $50.
+ * Family Shop prices: Molly $100, bandages free, joints $10, other medical $50.
  * These are outgoing stock sales, NOT Medical Bay supplier purchases.
  */
 async function moShopBuy(env,body,origin){
@@ -2410,7 +2410,7 @@ export default {
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
-        ok:true,priceRulesVersion:'free-bandages-v1',prices:MO_SHOP_PRICES
+        ok:true,priceRulesVersion:'molly-100-v1',prices:MO_SHOP_PRICES
       },200,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
