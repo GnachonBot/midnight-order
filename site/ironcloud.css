@@ -74,3 +74,15 @@ body:has(#ironcloud-root) .footer{display:none!important}
 @media(max-width:1050px){.ic-overview{grid-template-columns:repeat(2,1fr)}.ic-workspace{grid-template-columns:1fr 1fr}}
 @media(max-width:750px){.ic-root{height:calc(100dvh - 61px)}.ic-workspace{grid-template-columns:1fr;grid-template-rows:minmax(0,.54fr) minmax(0,.46fr);padding:5px}.ic-head{padding:8px 12px}.ic-overview{padding:6px}.ic-balance>strong{font-size:22px}.ic-stat strong{font-size:14px}.ic-menu{padding:6px}.ic-menu button{font-size:9px;padding:7px}.ic-panel{padding:12px}.ic-dashboard-grid{gap:6px}}
 @media(max-width:520px){.ic-root{height:calc(100dvh - 60px)}.ic-head-status{display:none}.ic-head p{display:none}.ic-overview{grid-template-columns:1fr 1fr}.ic-stat small,.ic-balance>div small{display:none}.ic-menu .ic-refresh{margin-left:0}.ic-dashboard-grid{grid-template-columns:1fr}.ic-form-two{grid-template-columns:1fr}}
+
+
+/* Paid / unpaid Delirium request on the existing Coke Run form */
+.ic-coke-claim{display:flex;gap:13px;align-items:start;padding:16px 18px;margin-top:16px;
+ border:1px solid #8862b9aa;border-radius:9px;background:linear-gradient(110deg,#261b3f,#17293c);
+ color:#dfbff6;cursor:pointer}
+.ic-coke-claim input{width:21px;height:21px;flex-shrink:0;accent-color:#9f6dce;margin-top:2px}
+.ic-coke-claim span{display:grid;gap:6px}
+.ic-coke-claim b{font-size:12px;letter-spacing:.03em}
+.ic-coke-claim small{font-size:11px;line-height:1.5;color:#bdaaca}
+.ic-coke-claim:has(input:checked){border-color:#c08cf8;background:linear-gradient(110deg,#3e2464,#1f3446);
+ box-shadow:0 0 24px #964dd41a}
