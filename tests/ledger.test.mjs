@@ -3260,7 +3260,7 @@ test('Collect D menu is consolidated inside IronCloud; Family Shop uses the shor
  assert.doesNotMatch(html,/Family Shop • \$50 \/ \$10/);
  assert.match(app,/shop:"Family Shop"/);
  assert.match(app,/if\(view==='dcollect'\)view='ironcloud'/,'Old D navigation should redirect safely');
- assert.match(iron,/data-ic-tab="collect"/,'IronCloud still has the collection action');
+ assert.ok(iron.includes("['collect','◷ COLLECT D']"),'IronCloud still has its collection action');
  assert.match(shop,/FAMILY <em>SHOP<\/em>/);
  assert.doesNotThrow(()=>new Function(app));
  assert.doesNotThrow(()=>new Function(shop));
