@@ -77,3 +77,29 @@
 .medical-finance-kpi small{color:#b4cdbd;font-size:11px;line-height:1.5}
 @media(max-width:800px){.medical-bay-finance{grid-template-columns:1fr 1fr}}
 @media(max-width:500px){.medical-bay-finance{grid-template-columns:1fr}.medical-finance-kpi{padding:12px 15px}.medical-finance-kpi strong{font-size:21px}}
+
+
+/* Tink's second chest: the same Greenhouse joint: SKUs, not duplicate inventory. */
+.medical-joint-cabinet{position:relative;overflow:hidden;border:1px solid #a57fb986!important;
+ background:radial-gradient(ellipse at 85% 0%,#67478b59,transparent 45%),linear-gradient(130deg,#181e2c,#242038 64%,#192c29)}
+.medical-joint-cabinet:before{content:"✚";position:absolute;top:-55px;right:7%;font:190px Georgia,serif;color:#9bcbaf0c;pointer-events:none}
+.medical-joint-heading{display:flex;align-items:center;justify-content:space-between;gap:25px;flex-wrap:wrap;margin-bottom:17px;position:relative}
+.medical-joint-heading .medical-overline{font-size:10px;letter-spacing:.12em;color:#c8b0dc;font-weight:800}
+.medical-joint-heading h3{font:600 clamp(20px,2.4vw,29px) 'Cinzel',Georgia,serif;color:#f2dfeb;margin:7px 0}
+.medical-joint-heading p{color:#bbceca;font-size:12px;max-width:630px;line-height:1.55}
+.medical-joint-total{display:grid;gap:3px;min-width:155px;text-align:center;padding:12px 17px;border:1px solid #ac96d286;border-radius:10px;background:#372a4e80;box-shadow:inset 0 1px #ffffff16}
+.medical-joint-total small,.medical-joint-total span{font-size:9px;letter-spacing:.09em;color:#d5bce7}
+.medical-joint-total strong{font:600 36px 'Cinzel',serif;color:#e1f5d9}
+.medical-joint-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;position:relative}
+.medical-joint-card{display:grid;gap:7px;align-content:start;position:relative;min-height:160px;padding:16px;border:1px solid #ac86c376;border-radius:10px;background:linear-gradient(140deg,#362847,#1d2e32);box-shadow:inset 0 1px #f6ddff0c}
+.medical-joint-card:after{content:"❧";position:absolute;top:10px;right:10px;font-size:27px;color:#95d9b92b}
+.medical-joint-stamp{font-size:9px;letter-spacing:.11em;color:#d2a9eb}
+.medical-joint-name{font-size:12px;font-weight:800;letter-spacing:.03em;color:#e6d9e8;min-height:32px}
+.medical-joint-card strong{font:600 clamp(25px,2.8vw,38px) 'Cinzel',Georgia,serif;color:#c9eacf}
+.medical-joint-card small{font-size:10px;color:#adc3be;line-height:1.3}
+.medical-joint-foot{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px;padding-top:15px;border-top:1px solid #a98cb15c}
+.medical-joint-foot p{font-size:11px;color:#c4ccca;max-width:700px;line-height:1.5;margin:0}
+.medical-joint-foot strong{color:#dbbadf}
+@media(max-width:1170px){.medical-joint-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.medical-joint-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.medical-joint-card{min-height:130px;padding:12px}.medical-joint-total{min-width:125px}}
+@media(max-width:430px){.medical-joint-grid{grid-template-columns:1fr 1fr;gap:7px}.medical-joint-card strong{font-size:25px}.medical-joint-heading{gap:7px}}
