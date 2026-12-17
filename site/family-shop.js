@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const S={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,stock:null,refresh:null,config:null,
- filter:'all',items:[],saving:false};
+ filter:'all',items:[],cart:new Map(),pendingId:'',saving:false};
 const $=id=>document.getElementById(id),root=()=>$('family-shop-root'),safe=x=>S.esc(String(x??'')),
  money=x=>'$'+Number(x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
  fmt=x=>Number(x||0).toLocaleString('en-US');
@@ -12,10 +12,8 @@ function catalog(){
 }
 function count(sku){return Number((typeof S.stock==='function'?S.stock():{})?.[sku]||0);}
 function selected(){
- return [...root().querySelectorAll('[data-shop-qty]')].map(input=>{
-  const line=S.items.find(x=>x.sku===input.dataset.shopQty);
-  return {...line,quantity:Number(input.value||0)};
- }).filter(p=>p?.quantity>0);
+ return S.items.map(line=>({...line,quantity:Number(S.cart.get(line.sku)||0)}))
+   .filter(p=>p.quantity>0);
 }
 function total(){
  return selected().reduce((sum,p)=>sum+p.price*p.quantity,0);
@@ -62,14 +60,18 @@ function render(){
     '<p class="fs-hint" id="shop-help"></p>'+
     '<button type="button" id="shop-submit" class="fs-checkout" disabled>◈ CONFIRM & RECORD PURCHASE</button>'+
     '<p class="fs-footnote">Paid sales credit the dollar bank once. Unpaid and pending orders are visible in Payments. Stock is removed as soon as the sale is recorded.</p>'+
-    '<div class="fs-links"><button type="button" data-shop-go="payment">PAYMENTS ↗</button>'+
-     '<button type="button" data-shop-go="stock">STOCK ↗</button>'+
-     '<button type="button" data-shop-go="medical">MEDICAL BAY ↗</button></div>'+
+    '<div class="fs-links"><button type="button" data-go="payment">PAYMENTS ↗</button>'+
+     '<button type="button" data-go="stock">STOCK ↗</button>'+
+     '<button type="button" data-go="medical">MEDICAL BAY ↗</button></div>'+
    '</aside></div>'+
    '<p class="fs-disclaimer">Fictional GTA V roleplay shop only. No real goods, money transfers or medical advice.</p>'+
    '</div>';
  root().addEventListener('click',click);
- root().addEventListener('input',e=>{if(e.target.matches('[data-shop-qty]'))update();});
+ root().addEventListener('input',e=>{
+  if(e.target.matches('[data-shop-qty]')){
+   S.cart.set(e.target.dataset.shopQty,Number(e.target.value||0));update();
+  }
+ });
  $('shop-submit').addEventListener('click',()=>void submit());
  $('shop-seller').value=document.getElementById('rp-name')?.value||'';
  products();update();
@@ -83,21 +85,15 @@ function products(){
     '<span class="fs-item-group">'+safe(x.tag)+'</span></div>'+
     '<h3>'+safe(x.name)+'</h3><div class="fs-price">'+money(x.price)+' <small>/ EACH</small></div>'+
     '<div class="fs-product-bottom"><span>IN STOCK <b data-shop-in-stock="'+safe(x.sku)+'">'+fmt(qty)+'</b></span>'+
-    '<label>QTY <input type="number" inputmode="numeric" min="0" max="'+qty+'" step="1" data-shop-qty="'+safe(x.sku)+'" value="0"'+(qty===0?' disabled':'')+'></label></div></article>';
+    '<label>QTY <input type="number" inputmode="numeric" min="0" max="'+qty+'" step="1" data-shop-qty="'+safe(x.sku)+'" value="'+(S.cart.get(x.sku)||0)+'"'+(qty===0?' disabled':'')+'></label></div></article>';
  }).join('');
 }
 function click(e){
  const filter=e.target.closest('[data-shop-filter]')?.dataset.shopFilter;
  if(filter){
-  // Save cart values before switching categories.
-  const changes=selected().map(p=>({sku:p.sku,quantity:p.quantity}));
   S.filter=filter;root().querySelectorAll('[data-shop-filter]').forEach(b=>b.classList.toggle('active',b.dataset.shopFilter===filter));
-  products();
-  for(const item of changes){const input=root().querySelector('[data-shop-qty="'+item.sku+'"]');if(input)input.value=item.quantity;}
-  update();return;
+  products();update();return;
  }
- const go=e.target.closest('[data-shop-go]')?.dataset.shopGo;
- if(go){const btn=document.createElement('button');btn.dataset.go=go;root().appendChild(btn);btn.click();btn.remove();}
 }
 async function submit(){
  if(S.saving||!S.connected)return;
@@ -116,10 +112,11 @@ async function submit(){
  S.saving=true;update();
  try{
   const reply=await S.api('shop-buy',{method:'POST',body:JSON.stringify({
-   id:S.makeRef(),actor,buyer,seller,items:items.map(x=>({sku:x.sku,quantity:x.quantity})),
+   id:S.pendingId||(S.pendingId=S.makeRef()),actor,buyer,seller,items:items.map(x=>({sku:x.sku,quantity:x.quantity})),
    paymentStatus:status,notes:$('shop-notes').value.trim()
   })});
-  S.notify('Shop receipt saved • '+money(reply.totalCents/100)+
+  S.pendingId='';S.cart.clear();
+  S.notify('Shop receipt saved • '+money((reply.totalCents||0)/100)+
    (reply.discordPosted?' • Discord confirmed':' • Discord delivery needs checking'),'success');
   if(S.refresh)await S.refresh(true);else render();
  }catch(e){S.notify('Shop purchase was not confirmed: '+e.message+' Check the report log before retrying.','error');}
