@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const S={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,stock:null,refresh:null,config:null,
- filter:'all',items:[],cart:new Map(),pendingId:'',saving:false};
+ filter:'all',items:[],cart:new Map(),pendingId:'',saving:false,ready:false,error:''};
 const $=id=>document.getElementById(id),root=()=>$('family-shop-root'),safe=x=>S.esc(String(x??'')),
  money=x=>'$'+Number(x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
  fmt=x=>Number(x||0).toLocaleString('en-US');
@@ -25,7 +25,7 @@ function update(){
   '<p class="fs-empty">Add stock from the shop shelves to build a receipt.</p>';
  $('shop-total').textContent=money(amount);
  const validation=results.length&&results.every(x=>Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=count(x.sku));
- $('shop-submit').disabled=!validation||!S.connected||S.saving;
+ $('shop-submit').disabled=!validation||!S.connected||!S.ready||S.saving;
  $('shop-stock-count').textContent=fmt(S.items.reduce((sum,x)=>sum+Math.max(0,count(x.sku)),0));
  root().querySelectorAll('[data-shop-in-stock]').forEach(el=>el.textContent=fmt(count(el.dataset.shopInStock)));
  $('shop-help').textContent=validation?'Ready to record '+fmt(results.reduce((s,p)=>s+p.quantity,0))+
@@ -42,7 +42,9 @@ function render(){
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>✚ MOLLY & MEDICAL <b>$50 EACH</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
-   (!S.connected?'<div class="fs-warning">The Cloudflare Worker is disconnected; shopping receipts cannot be saved.</div>':'')+
+   '<div id="shop-backend-status" class="fs-warning">'+
+     (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
+       S.error||'Checking the updated shop backend before enabling checkout…')+'</div>'+
    '<div class="fs-layout"><section class="fs-shelves"><nav class="fs-filters" aria-label="Filter shop goods">'+
      CATEGORIES.map(([key,label])=>'<button type="button" data-shop-filter="'+key+'" class="'+(S.filter===key?'active':'')+'">'+label+'</button>').join('')+'</nav>'+
    '<div class="fs-grid" id="shop-products"></div></section>'+
@@ -88,6 +90,18 @@ function products(){
     '<label>QTY <input type="number" inputmode="numeric" min="0" max="'+qty+'" step="1" data-shop-qty="'+safe(x.sku)+'" value="'+(S.cart.get(x.sku)||0)+'"'+(qty===0?' disabled':'')+'></label></div></article>';
  }).join('');
 }
+async function verify(){
+ S.ready=false;update();
+ if(!S.connected){S.error='Cloudflare is disconnected; shop checkout cannot save.';}
+ else try{
+   const v=await S.api('ironcloud');
+   S.ready=typeof v.balance==='number';
+   S.error=S.ready?'':'This website needs the updated Cloudflare Worker before it can record mixed shop sales.';
+ }catch(e){S.error='Old Cloudflare Worker detected. Deploy the latest Worker before recording $50/$10 shop receipts: '+e.message;}
+ const banner=$('shop-backend-status');
+ if(banner){banner.textContent=S.error||(S.ready?'✓ Shared shop backend confirmed. Stock and bank receipts will save normally.':'');banner.classList.toggle('fs-backend-ok',S.ready);}
+ update();
+}
 function click(e){
  const filter=e.target.closest('[data-shop-filter]')?.dataset.shopFilter;
  if(filter){
@@ -96,7 +110,10 @@ function click(e){
  }
 }
 async function submit(){
- if(S.saving||!S.connected)return;
+ if(S.saving||!S.connected||!S.ready){
+   if(!S.ready)S.notify('Deploy the updated Cloudflare Worker before saving the new shop prices.','error');
+   return;
+ }
  const items=selected();
  if(!items.length||items.some(p=>!Number.isInteger(p.quantity)||p.quantity<1||p.quantity>count(p.sku))){
   S.notify('Choose available whole-number quantities before saving.','error');return;
@@ -122,5 +139,7 @@ async function submit(){
  }catch(e){S.notify('Shop purchase was not confirmed: '+e.message+' Check the report log before retrying.','error');}
  finally{S.saving=false;update();}
 }
-window.MIDNIGHT_FAMILY_SHOP=Object.freeze({mount:opts=>{Object.assign(S,opts);render();}});
+window.MIDNIGHT_FAMILY_SHOP=Object.freeze({mount:opts=>{
+  Object.assign(S,opts);S.ready=false;S.error='';render();void verify();
+}});
 })();
