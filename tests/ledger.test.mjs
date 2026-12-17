@@ -3012,7 +3012,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
  assert.match(html,/megan-heists\.js\?v=heist-garage-v2-20261217/);
- assert.match(html,/ana-garage\.js\?v=heist-garage-v2-20261217/);
+ assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
  assert.match(app,/OPEN THE HEIST PLANNING LEDGER/);
@@ -3041,6 +3041,8 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
  assert.ok(garage.includes("area('ag-expected'"));
  assert.ok(garage.includes("area('ag-caution'"));
  assert.ok(garage.includes('id="ag-back"'), 'Garage file needs a return-to-list button');
+ assert.ok(garage.includes('mount:opts=>{leave();Object.assign(G,opts);render();}'),
+   'Refreshing the garage must dispose of previous Leaflet map instances');
  assert.match(garageCSS,/\.ag-shell/);
  assert.match(heistCSS,/\.mh-shell/);
  assert.doesNotThrow(()=>new Function(heist));
