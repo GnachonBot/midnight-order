@@ -3152,7 +3152,7 @@ test('IronCloud custom checkout prevents negative balances and is idempotent',as
  assert.equal((await call('/api/v2/ironcloud')).body.balance,before-250);
  assert.deepEqual((await s()).bank,usd);
 });
-test('Family Shop makes bandages free, joints $10 and Molly or other medical supplies $50',async()=>{
+test('Family Shop charges Molly $100, joints $10, other medical $50 and bandages $0',async()=>{
  const before=await s(),bankBefore=before.bank.balanceCents;
  const items=[{sku:'product:molly',quantity:1},{sku:'med:bandages',quantity:1},{sku:'joint:og_kush',quantity:1}];
  // Set exact stock in current test database for the items being sold.
@@ -3169,9 +3169,9 @@ test('Family Shop makes bandages free, joints $10 and Molly or other medical sup
  const sale=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
   items,paymentStatus:'paid',notes:'Mixed test shop cart'});
  assert.equal(sale.status,200,JSON.stringify(sale.body));
- assert.equal(sale.body.totalCents,6000);
+ assert.equal(sale.body.totalCents,11000);
  const state=await s();
- assert.equal(state.bank.balanceCents,balance+6000);
+ assert.equal(state.bank.balanceCents,balance+11000);
  for(const item of items)assert.equal(state.stock[item.sku],stock[item.sku]-1);
  const dupe=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
   items,paymentStatus:'paid',notes:'Mixed test shop cart'});
@@ -3183,7 +3183,7 @@ test('Family Shop makes bandages free, joints $10 and Molly or other medical sup
  assert.equal(pending.body.totalCents,0,'Bandages are free, even when client requests unpaid');
  assert.equal(pending.body.bankDeltaCents,0,'Free bandages cannot move the bank');
  const afterFree=await s();
- assert.equal(afterFree.bank.balanceCents,balance+6000);
+ assert.equal(afterFree.bank.balanceCents,balance+11000);
  assert.equal(afterFree.bank.receivableCents,afterPaid.bank.receivableCents,
   'Free bandages must never create a debt');
  assert.equal(afterFree.stock['med:bandages'],afterPaid.stock['med:bandages']-1);
@@ -3195,7 +3195,7 @@ test('Family Shop makes bandages free, joints $10 and Molly or other medical sup
  const noStock=await call('/api/v2/shop-buy',{id:'MO-20261217-SHPBAD',actor:'Tiff',buyer:'Ana',seller:'Tink',
   items:[{sku:'joint:gelato',quantity:900000}],paymentStatus:'paid',notes:''});
  assert.equal(noStock.status,409,JSON.stringify(noStock.body));
- assert.equal((await s()).bank.balanceCents,balance+6000);
+ assert.equal((await s()).bank.balanceCents,balance+11000);
 });
 
 test('New storefront, IronCloud terminal and two-currency heists are wired into navigation',()=>{
@@ -3206,7 +3206,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
- assert.match(html,/family-shop\.js\?v=free-bandages-v2-20261217/);
+ assert.match(html,/family-shop\.js\?v=molly-100-v1-20261217/);
  assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
  assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
@@ -3219,7 +3219,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
    'mh-d-live-preview','deliriumPayouts','deliriumAmount'])assert.ok(heist.includes(field),field);
  assert.ok(heist.includes('H.makeRef()'));
  for(const field of ['shop-buyer','shop-seller','shop-status','shop-submit','product:molly'])assert.ok(shop.includes(field),field);
- assert.ok(shop.includes("price:50"),'Molly retail must be $50');
+ assert.ok(shop.includes("group:'molly',price:100"),'Molly retail must be $100');
  assert.ok(shop.includes("group:'joints',price:10"),'All joint retail must be $10');
  assert.ok(shop.includes('pendingId'), 'Shop must reuse a pending receipt ID after a timeout');
  for(const action of ['ironcloud-wallet','d-collect','ironcloud-checkout','ironcloud-pay'])assert.ok(iron.includes(action),action);
@@ -3294,15 +3294,30 @@ test('Free bandages stay zero cost in both client catalogue and authoritative Wo
 test('Free-bandage checkout uses a server-authoritative price handshake to prevent old Worker overcharges',async()=>{
  const response=await call('/api/v2/shop-catalog');
  assert.equal(response.status,200,JSON.stringify(response.body));
- assert.equal(response.body.priceRulesVersion,'free-bandages-v1');
+ assert.equal(response.body.priceRulesVersion,'molly-100-v1');
  assert.equal(response.body.prices['med:bandages'],0);
- assert.equal(response.body.prices['product:molly'],5000);
+ assert.equal(response.body.prices['product:molly'],10000);
  assert.equal(response.body.prices['med:morphine'],5000);
  assert.equal(response.body.prices['joint:og_kush'],1000);
  const client=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
  assert.ok(client.includes("S.api('shop-catalog')"));
- assert.ok(client.includes("v.priceRulesVersion==='free-bandages-v1'"));
+ assert.ok(client.includes("v.priceRulesVersion==='molly-100-v1'"));
  assert.ok(client.includes("S.items.every(item=>v.prices?.[item.sku]===item.price*100)"));
  assert.ok(client.includes("!S.ready"),'Do not permit checkout before Worker confirms all prices');
  assert.doesNotThrow(()=>new Function(client));
+});
+
+test('Molly $100 receipts preserve bank arithmetic and reject the old price handshake',async()=>{
+ const catalogue=(await call('/api/v2/shop-catalog')).body;
+ assert.equal(catalogue.priceRulesVersion,'molly-100-v1');
+ assert.equal(catalogue.prices['product:molly'],10000);
+ assert.equal(catalogue.prices['med:bandages'],0);
+ assert.equal(catalogue.prices['med:morphine'],5000);
+ assert.equal(catalogue.prices['joint:gelato'],1000);
+ const client=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ const page=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ assert.ok(client.includes("name:'Molly Pills',group:'molly',price:100"));
+ assert.ok(client.includes('MOLLY <b>$100 EACH</b>'));
+ assert.ok(client.includes("v.priceRulesVersion==='molly-100-v1'"));
+ assert.match(page,/family-shop\.js\?v=molly-100-v1-20261217/);
 });
