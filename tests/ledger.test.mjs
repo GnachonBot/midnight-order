@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(index,/app\.js\?v=delirium-shop-v2-20261217/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2220,7 +2220,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2344,7 +2344,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
 });
 
 test("Six uploaded full-resolution personnel portraits preserve their original image sizes",()=>{
@@ -2369,7 +2369,7 @@ test("Six uploaded full-resolution personnel portraits preserve their original i
 test("Tink, David and updated Ana get their own HD dossier portraits without erasing custom photos",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.ok(html.includes('app.js?v=delirium-shop-v1-20261217'));
+  assert.ok(html.includes('app.js?v=delirium-shop-v2-20261217'));
   const official={
     tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
     david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp',
@@ -2418,7 +2418,7 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=delirium-shop-v1-20261217/);
+  assert.match(html,/app\.js\?v=delirium-shop-v2-20261217/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
@@ -2720,7 +2720,7 @@ test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier 
   assert.ok(ana.description.includes('\n\n')&&ana.history.includes('\n\n'),'Keep paragraphs for dossier paging');
   assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
   assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
-  assert.ok(html.includes('app.js?v=delirium-shop-v1-20261217'));
+  assert.ok(html.includes('app.js?v=delirium-shop-v2-20261217'));
   assert.match(app,/function dossierPagedText/);
 });
 test("Ana's official story supersedes older D1 drafts, not newer edits or personal portrait uploads",()=>{
@@ -3011,7 +3011,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
    garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
- assert.match(html,/megan-heists\.js\?v=delirium-heist-v1-20261217/);
+ assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
  assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
@@ -3195,9 +3195,9 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
- assert.match(html,/family-shop\.js\?v=order-shop-v1-20261217/);
- assert.match(html,/ironcloud\.js\?v=ironcloud-v1-20261217/);
- assert.match(html,/megan-heists\.js\?v=delirium-heist-v1-20261217/);
+ assert.match(html,/family-shop\.js\?v=order-shop-v2-20261217/);
+ assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
+ assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
  assert.match(app,/data-go="ironcloud"/);
@@ -3229,4 +3229,22 @@ test('IronCloud collection credits and paid Coke claims cannot be silently remov
   reason:'Attempt to erase paid Coke Run',confirm:'DELETE'});
  assert.equal(paidClaim.status,409,JSON.stringify(paidClaim.body));
  assert.deepEqual((await s()).bank,bank);
+});
+
+test('Delirium pages explicitly reject old Cloudflare Workers that ignore new currency fields',()=>{
+ const heist=readFileSync(new URL('../site/megan-heists.js',import.meta.url),'utf8');
+ const shop=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ assert.match(heist,/H\.api\('ironcloud'\)/);
+ assert.match(heist,/!H\.ready/);
+ assert.match(shop,/S\.api\('ironcloud'\)/);
+ assert.match(shop,/!S\.ready/);
+ assert.match(iron,/C\.error\|\|!C\.data/);
+ assert.match(app,/The 800-D claim needs the updated Cloudflare Worker/);
+ assert.match(app,/Delirium cannot be recorded on the old Worker/);
+ assert.doesNotThrow(()=>new Function(heist));
+ assert.doesNotThrow(()=>new Function(shop));
+ assert.doesNotThrow(()=>new Function(iron));
+ assert.doesNotThrow(()=>new Function(app));
 });
