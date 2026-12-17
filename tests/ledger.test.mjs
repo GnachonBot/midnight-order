@@ -3152,16 +3152,16 @@ test('IronCloud custom checkout prevents negative balances and is idempotent',as
  assert.equal((await call('/api/v2/ironcloud')).body.balance,before-250);
  assert.deepEqual((await s()).bank,usd);
 });
-test('Unified shop charges $10 for joints and $50 for Molly or medical supplies, with stock and paid receipt',async()=>{
+test('Family Shop makes bandages free, joints $10 and Molly or other medical supplies $50',async()=>{
  const before=await s(),bankBefore=before.bank.balanceCents;
  const items=[{sku:'product:molly',quantity:1},{sku:'med:bandages',quantity:1},{sku:'joint:og_kush',quantity:1}];
  // Set exact stock in current test database for the items being sold.
  for(let i=0;i<items.length;i++){
   const item=items[i],now=(await s()).stock[item.sku]||0;
-  if(now<1) {
+  if(now<3) {
     const correction=await call('/api/v2/stock-set',{
      id:['MO-20261217-SHPAAB','MO-20261217-SHPAAC','MO-20261217-SHPAAD'][i],
-     actor:'Tink',sku:item.sku,quantity:2,reason:'Test shop stock',notes:''});
+     actor:'Tink',sku:item.sku,quantity:3,reason:'Test shop stock',notes:''});
     assert.equal(correction.status,200,JSON.stringify(correction.body));
   }
  }
@@ -3169,22 +3169,33 @@ test('Unified shop charges $10 for joints and $50 for Molly or medical supplies,
  const sale=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
   items,paymentStatus:'paid',notes:'Mixed test shop cart'});
  assert.equal(sale.status,200,JSON.stringify(sale.body));
- assert.equal(sale.body.totalCents,11000);
+ assert.equal(sale.body.totalCents,6000);
  const state=await s();
- assert.equal(state.bank.balanceCents,balance+11000);
+ assert.equal(state.bank.balanceCents,balance+6000);
  for(const item of items)assert.equal(state.stock[item.sku],stock[item.sku]-1);
  const dupe=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
   items,paymentStatus:'paid',notes:'Mixed test shop cart'});
  assert.equal(dupe.status,200);assert.equal(dupe.body.alreadyProcessed,true);
+ const afterPaid=await s();
  const pending=await call('/api/v2/shop-buy',{id:'MO-20261217-SHPAAZ',actor:'Tiff',buyer:'David',seller:'Tink',
   items:[{sku:'med:bandages',quantity:1}],paymentStatus:'unpaid',notes:''});
  assert.equal(pending.status,200,JSON.stringify(pending.body));
- assert.equal((await s()).bank.balanceCents,balance+11000);
- assert.ok((await s()).paymentLedger.some(e=>e.id==='MO-20261217-SHPAAZ'&&e.paymentStatus==='unpaid'));
+ assert.equal(pending.body.totalCents,0,'Bandages are free, even when client requests unpaid');
+ assert.equal(pending.body.bankDeltaCents,0,'Free bandages cannot move the bank');
+ const afterFree=await s();
+ assert.equal(afterFree.bank.balanceCents,balance+6000);
+ assert.equal(afterFree.bank.receivableCents,afterPaid.bank.receivableCents,
+  'Free bandages must never create a debt');
+ assert.equal(afterFree.stock['med:bandages'],afterPaid.stock['med:bandages']-1);
+ const freeEvent=afterFree.events.find(e=>e.id==='MO-20261217-SHPAAZ');
+ assert.equal(freeEvent?.paymentStatus,'na','Free stock issue must require no payment');
+ assert.ok(!afterFree.paymentLedger.some(e=>e.id==='MO-20261217-SHPAAZ'&&
+   (e.paymentStatus==='unpaid'||e.paymentStatus==='pending')),
+   'Free bandages are not unpaid receivables');
  const noStock=await call('/api/v2/shop-buy',{id:'MO-20261217-SHPBAD',actor:'Tiff',buyer:'Ana',seller:'Tink',
   items:[{sku:'joint:gelato',quantity:900000}],paymentStatus:'paid',notes:''});
  assert.equal(noStock.status,409,JSON.stringify(noStock.body));
- assert.equal((await s()).bank.balanceCents,balance+11000);
+ assert.equal((await s()).bank.balanceCents,balance+6000);
 });
 
 test('New storefront, IronCloud terminal and two-currency heists are wired into navigation',()=>{
@@ -3263,5 +3274,19 @@ test('Collect D menu is consolidated inside IronCloud; Family Shop uses the shor
  assert.ok(iron.includes("['collect','◷ COLLECT D']"),'IronCloud still has its collection action');
  assert.match(shop,/FAMILY <em>SHOP<\/em>/);
  assert.doesNotThrow(()=>new Function(app));
+ assert.doesNotThrow(()=>new Function(shop));
+});
+
+
+test('Free bandages stay zero cost in both client catalogue and authoritative Worker rules',async()=>{
+ const shop=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../site/family-shop.css',import.meta.url),'utf8');
+ assert.ok(shop.includes("price:x.sku==='med:bandages'?0:50"));
+ assert.ok(shop.includes("x.price===0?'FREE'"));
+ assert.ok(shop.includes("id=\"shop-stock-count\""),'Shop stock counter must be present');
+ assert.match(worker,/'med:bandages':0/);
+ assert.match(worker,/const status=total===0\?'na':mo2Status\(body.paymentStatus\)/);
+ assert.match(css,/\.fs-product\.fs-free/);
  assert.doesNotThrow(()=>new Function(shop));
 });
