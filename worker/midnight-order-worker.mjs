@@ -203,6 +203,7 @@ const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','p
 const MO_SHOP_PRICES=Object.freeze({
   'product:molly':5000,
   ...Object.fromEntries([...MO2_MEDICAL_SKUS].map(sku=>[sku,5000])),
+  'med:bandages':0, // Bandages are free to members at the Family Shop.
   ...Object.fromEntries([...MO2_GREENHOUSE_JOINT_SKUS].map(sku=>[sku,1000]))
 });
 const MO2_EVENT_INSERT = `INSERT INTO mo_events(id,kind,product,actor,action,quantity,amount_cents,bank_delta_cents,payment_status,related_id,details_json)
@@ -1508,8 +1509,8 @@ async function mo2Supplies(env,body,origin){
 }
 
 /* Shared RP storefront: Molly, all six Medical Bay items and five joints.
- * Fixed retail prices are $50 each except $10 for each joint. These are
- * outgoing stock sales, NOT Medical Bay supplier purchases.
+ * Family Shop prices: bandages free, joints $10, all other items $50.
+ * These are outgoing stock sales, NOT Medical Bay supplier purchases.
  */
 async function moShopBuy(env,body,origin){
  const rows=body.items;
@@ -1529,7 +1530,9 @@ async function moShopBuy(env,body,origin){
  });
  const total=items.reduce((sum,p)=>sum+p.lineCents,0);
  assert(total<=MO2_MAX_COST&&Number.isSafeInteger(total),'Shop receipt too large');
- const status=mo2Status(body.paymentStatus);
+ // A free-only order is a stock issue, never an unpaid debt or bank receipt.
+ // Mixed carts still follow the selected paid/pending/unpaid status.
+ const status=total===0?'na':mo2Status(body.paymentStatus);
  const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',
   actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'RP seller',true),
   source:mo2Text(body.buyer,80,'Buyer RP name',true),items,
@@ -1555,7 +1558,7 @@ async function moShopBuy(env,body,origin){
  assert(result[0]?.meta?.changes===1&&moves.every((_,i)=>result[i+1]?.meta?.changes===1),
   'Not enough stock for one of the selected items. Refresh shop stock before selling.',409);
  const embed=mo2Receipt('MIDNIGHT ORDER • FAMILY SHOP',d,
-   status==='paid'?'Paid to joint bank':'Not paid yet • receivable',
+   total===0?'FREE • No payment required':status==='paid'?'Paid to joint bank':'Not paid yet • receivable',
    mo2StockDescription(items.map(i=>({sku:i.sku,delta:-i.quantity}))),
    items.map(i=>`• ${md(i.name)} × ${i.quantity} • ${mo2Money(i.lineCents)}`).join('\n')+
    '\nBuyer: '+md(d.source)+' • Seller: '+md(d.seller));
