@@ -3038,8 +3038,8 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
  }
  assert.match(garage,/new L\.Transformation\(1\/32,0,1\/32,0\)/);
  assert.match(garage,/id="ag-place"/);
- assert.match(garage,/id="ag-expected"/);
- assert.match(garage,/id="ag-caution"/);
+ assert.ok(garage.includes("area('ag-expected'"));
+ assert.ok(garage.includes("area('ag-caution'"));
  assert.match(garageCSS,/\.ag-shell/);
  assert.match(heistCSS,/\.mh-shell/);
  assert.doesNotThrow(()=>new Function(heist));
