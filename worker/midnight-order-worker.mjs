@@ -829,6 +829,144 @@ async function moDavidDelete(env,body,origin){
 }
 
 
+
+/* IRONCLOUD / DELIRIUM — separate fictional RP currency, not USD.
+ * Shared treasury is SUM(events.delta). Member wallet numbers are directory
+ * entries, never bank API credentials. Coke requests become liabilities until
+ * Rick / a family character explicitly marks the payout as sent.
+ */
+const MO_IRON_EVENTS=\`CREATE TABLE IF NOT EXISTS mo_iron_events (
+ id TEXT PRIMARY KEY,source_id TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,
+ delta INTEGER NOT NULL,person TEXT NOT NULL DEFAULT '',
+ title TEXT NOT NULL,actor TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL)\`;
+const MO_IRON_WALLETS=\`CREATE TABLE IF NOT EXISTS mo_iron_wallets (
+ name_key TEXT PRIMARY KEY,member TEXT NOT NULL,wallet_number TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1,updated_by TEXT NOT NULL,
+ updated_at TEXT NOT NULL)\`;
+const MO_IRON_CLAIMS=\`CREATE TABLE IF NOT EXISTS mo_iron_claims (
+ run_id TEXT PRIMARY KEY,person TEXT NOT NULL,amount INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending',claimed_by TEXT NOT NULL,
+ claimed_at TEXT NOT NULL,paid_by TEXT NOT NULL DEFAULT '',
+ paid_at TEXT NOT NULL DEFAULT '')\`;
+async function moIronEnsure(env){
+ await env.DB.prepare(MO_IRON_EVENTS).run();
+ await env.DB.prepare(MO_IRON_WALLETS).run();
+ await env.DB.prepare(MO_IRON_CLAIMS).run();
+}
+function moIronUnits(raw,label='Delirium amount',allowZero=false){
+ assert(typeof raw==='number'&&Number.isSafeInteger(raw)&&raw>=(allowZero?0:1)&&raw<=100000000,
+   label+' must be whole Delirium between '+(allowZero?0:1)+' and 100,000,000');
+ return raw;
+}
+async function moIronBalance(env){
+ const row=await env.DB.prepare('SELECT COALESCE(SUM(delta),0) AS balance FROM mo_iron_events').first();
+ return Number(row?.balance)||0;
+}
+async function moIronList(env,origin){
+ await moIronEnsure(env);
+ const [events,wallets,claims,collection]=await Promise.all([
+  env.DB.prepare('SELECT * FROM mo_iron_events ORDER BY created_at DESC,id DESC LIMIT 200').all(),
+  env.DB.prepare('SELECT * FROM mo_iron_wallets ORDER BY member COLLATE NOCASE LIMIT 200').all(),
+  env.DB.prepare('SELECT * FROM mo_iron_claims ORDER BY claimed_at DESC,run_id DESC LIMIT 250').all(),
+  env.DB.prepare('SELECT * FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 1').all()
+ ]);
+ const history=(events.results||[]).map(e=>({
+  id:e.id,sourceId:e.source_id,kind:e.kind,delta:Number(e.delta),
+  title:e.title,person:e.person,actor:e.actor,notes:e.notes,createdAt:e.created_at
+ }));
+ const members=(wallets.results||[]).map(w=>({
+  member:w.member,walletNumber:w.wallet_number,revision:Number(w.revision),
+  updatedBy:w.updated_by,updatedAt:w.updated_at
+ }));
+ const payouts=(claims.results||[]).map(c=>({
+  runId:c.run_id,person:c.person,amount:Number(c.amount),status:c.status,
+  claimedBy:c.claimed_by,claimedAt:c.claimed_at,paidBy:c.paid_by,paidAt:c.paid_at
+ }));
+ return json({ok:true,balance:history.length?await moIronBalance(env):0,
+  wallets:members,events:history,claims:payouts,lastCollection:collection.results?.[0]||null,
+  noUsdChange:true,noStockChange:true},200,origin);
+}
+async function moIronWalletSave(env,body,origin){
+ const member=mo2Text(body.member,70,'RP member name',true),
+  walletNumber=mo2Text(body.walletNumber,110,'In-game wallet number',true),
+  who=name(body.actor),key=member.trim().toLowerCase(),revision=body.revision??0;
+ assert(Number.isInteger(revision)&&revision>=0,'Invalid wallet revision');
+ assert(/^[A-Za-z0-9._:/-]{3,110}$/.test(walletNumber),
+  'Wallet number must use 3–110 letters, numbers, dots, dashes, slashes or colons. Never share private keys.');
+ await moIronEnsure(env);
+ const now=new Date().toISOString();
+ if(revision===0){
+  try{await env.DB.prepare('INSERT INTO mo_iron_wallets(name_key,member,wallet_number,revision,updated_by,updated_at) VALUES(?,?,?,1,?,?)')
+   .bind(key,member,walletNumber,who,now).run();}
+  catch(e){
+   if(/UNIQUE constraint|PRIMARY KEY/i.test(String(e)))fail('Wallet entry exists. Refresh and edit the existing record.',409);
+   throw e;
+  }
+ }else{
+  const r=await env.DB.prepare('UPDATE mo_iron_wallets SET member=?,wallet_number=?,revision=revision+1,updated_by=?,updated_at=? WHERE name_key=? AND revision=?')
+    .bind(member,walletNumber,who,now,key,revision).run();
+  assert(r.meta?.changes===1,'Wallet entry changed. Refresh before saving.',409);
+ }
+ const record=await env.DB.prepare('SELECT * FROM mo_iron_wallets WHERE name_key=?').bind(key).first();
+ return json({ok:true,wallet:{member:record.member,walletNumber:record.wallet_number,
+  revision:record.revision,updatedBy:record.updated_by,updatedAt:record.updated_at},
+  noUsdChange:true},200,origin);
+}
+async function moIronMovement(env,body,origin){
+ const id=mo2NewId(body.id),who=name(body.actor),kind=body.kind,
+  title=mo2Text(body.title,100,'Checkout item / adjustment reason',true),
+  notes=mo2Text(body.notes??'',400,'Transaction notes'),
+  person=mo2Text(body.person??'',70,'Recipient or merchant');
+ assert(['checkout','deposit','adjustment'].includes(kind),'Choose checkout, deposit or adjustment');
+ const amount=moIronUnits(body.amount,'Delirium transaction amount');
+ const delta=kind==='deposit'?amount:-amount;
+ await moIronEnsure(env);
+ const existing=await env.DB.prepare('SELECT * FROM mo_iron_events WHERE id=?').bind(id).first();
+ if(existing)return json({ok:true,alreadyProcessed:true,recorded:true,balance:await moIronBalance(env)},200,origin);
+ const now=new Date().toISOString();
+ const statement=env.DB.prepare(\`INSERT INTO mo_iron_events
+  (id,source_id,kind,delta,person,title,actor,notes,created_at)
+  SELECT ?,?,?,?,?,?,?,?,? WHERE ? >= 0 OR
+   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events) >= ?\`)
+  .bind(id,'manual:'+id,kind,delta,person,title,who,notes,now,delta,amount);
+ let result;
+ try{result=await statement.run();}
+ catch(e){
+  if(/UNIQUE constraint/i.test(String(e)))return json({ok:true,alreadyProcessed:true,recorded:true,
+   balance:await moIronBalance(env)},200,origin);
+  throw e;
+ }
+ assert(result.meta?.changes===1,'Not enough Delirium in the shared treasury. Refresh the balance.',409);
+ return json({ok:true,recorded:true,balance:await moIronBalance(env),delta,
+  noUsdChange:true,noStockChange:true},200,origin);
+}
+async function moIronPayClaim(env,body,origin){
+ const runId=mo2NewId(body.runId),who=name(body.actor);
+ await moIronEnsure(env);
+ const claim=await env.DB.prepare('SELECT * FROM mo_iron_claims WHERE run_id=?').bind(runId).first();
+ assert(claim,'Coke Run payout request not found.',404);
+ if(claim.status==='paid')return json({ok:true,alreadyProcessed:true,paid:true,
+  balance:await moIronBalance(env)},200,origin);
+ const now=new Date().toISOString();
+ const r=await env.DB.batch([
+  env.DB.prepare(\`UPDATE mo_iron_claims SET status='paid',paid_by=?,paid_at=?
+   WHERE run_id=? AND status='pending' AND
+   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)>=?\`)
+   .bind(who,now,runId,claim.amount),
+  env.DB.prepare(\`INSERT INTO mo_iron_events
+   (id,source_id,kind,delta,person,title,actor,notes,created_at)
+   SELECT ?,?,'coke_payment',?,?,?,?,'Coke run payment confirmed',?
+   WHERE EXISTS (SELECT 1 FROM mo_iron_claims WHERE run_id=? AND status='paid' AND paid_by=? AND paid_at=?)\`)
+   .bind(runId,'coke:'+runId,-Number(claim.amount),claim.person,
+     '800 Delirium • Coke Run',who,now,runId,who,now)
+ ]);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Payout already processed or not enough Delirium in IronCloud. Refresh first.',409);
+ return json({ok:true,paid:true,balance:await moIronBalance(env),
+  noUsdChange:true,noStockChange:true},200,origin);
+}
+
 /* Megan's heist ledger: planned or completed GTA RP jobs, with exact cent
  * allocations. Informational payout statements ONLY: never mutates mo_events,
  * bank balances, payment receipts or stock without a separate bank action. */
@@ -842,9 +980,17 @@ const MO_HEIST_TABLE=`CREATE TABLE IF NOT EXISTS mo_megan_heists (
   participants_json TEXT NOT NULL,status TEXT NOT NULL,
   income_cents INTEGER NOT NULL DEFAULT 0,notes TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL,updated_at TEXT NOT NULL,completed_at TEXT NOT NULL DEFAULT ''
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL,completed_at TEXT NOT NULL DEFAULT '',
+ delirium_amount INTEGER NOT NULL DEFAULT 0
 )`;
-async function moHeistEnsure(env){await env.DB.prepare(MO_HEIST_TABLE).run();}
+async function moHeistEnsure(env){
+ await env.DB.prepare(MO_HEIST_TABLE).run();
+ const cols=(await env.DB.prepare('PRAGMA table_info(mo_megan_heists)').all()).results||[];
+ if(!cols.some(c=>c.name==='delirium_amount')){
+  try{await env.DB.prepare('ALTER TABLE mo_megan_heists ADD COLUMN delirium_amount INTEGER NOT NULL DEFAULT 0').run();}
+  catch(e){if(!/duplicate column/i.test(String(e)))throw e;}
+ }
+}
 function moHeistPayouts(totalCents,participants){
   const shares=participants.map((p,i)=>{
     const raw=totalCents*p.percent;
@@ -857,8 +1003,12 @@ function moHeistPayouts(totalCents,participants){
 }
 function moHeistParse(row){
   const participants=JSON.parse(row.participants_json),incomeCents=Number(row.income_cents);
+  const deliriumAmount=Number(row.delirium_amount||0);
   return {id:row.id,heistType:row.heist_type,title:row.title,
-    status:row.status,participants,notes:row.notes,incomeCents,
+    status:row.status,participants,notes:row.notes,incomeCents,deliriumAmount,
+    deliriumPayouts:row.status==='completed'?moHeistPayouts(deliriumAmount,participants.map(
+      p=>({name:p.name,percent:p.deliriumPercent??p.percent}))).map(
+      p=>({name:p.name,percent:p.percent,amount:p.amountCents})):[],
     payouts:row.status==='completed'?moHeistPayouts(incomeCents,participants):[],
     createdBy:row.created_by,updatedBy:row.updated_by,createdAt:row.created_at,
     updatedAt:row.updated_at,completedAt:row.completed_at,revision:Number(row.revision)};
@@ -887,40 +1037,56 @@ async function moHeistSave(env,body,origin){
     assert(!seen.has(key),'A crew member appears twice: '+person);seen.add(key);
     assert(Number.isInteger(p.percent)&&p.percent>=1&&p.percent<=100,
       'Each cut must be a whole percentage between 1% and 100%');
-    return {name:person,percent:p.percent};
+    const deliriumPercent=p.deliriumPercent??p.percent;
+    assert(Number.isInteger(deliriumPercent)&&deliriumPercent>=0&&deliriumPercent<=100,
+      'Each Delirium percentage must be a whole number from 0% to 100%');
+    return {name:person,percent:p.percent,deliriumPercent};
   });
   assert(participants.reduce((sum,p)=>sum+p.percent,0)===100,
     'Crew payout percentages must total exactly 100%');
+  assert(participants.reduce((sum,p)=>sum+p.deliriumPercent,0)===100,
+    'Crew Delirium percentages must total exactly 100%');
   const incomeCents=status==='completed'?mo2Cents(body.income,'Heist income'):0;
-  if(status==='completed')assert(incomeCents>0,'Enter a positive completed heist income');
+  const deliriumAmount=status==='completed'?
+    moIronUnits(body.deliriumAmount??0,'Heist Delirium income',true):0;
+  if(status==='completed')assert(incomeCents>0||deliriumAmount>0,
+    'Enter a positive cash or Delirium take before completing a heist');
   await moHeistEnsure(env);
   const now=new Date().toISOString();
+  if(deliriumAmount>0)await moIronEnsure(env);
+  let statements=[];
   if(revision===0){
-    try{
-      await env.DB.prepare(`INSERT INTO mo_megan_heists
-        (id,heist_type,title,participants_json,status,income_cents,notes,
-        created_by,updated_by,revision,created_at,updated_at,completed_at)
-        VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?)`)
-        .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
-          author,author,now,now,status==='completed'?now:'').run();
-    }catch(error){
-      if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))
-        fail('That heist reference already exists; reload the heist board.',409);
-      throw error;
-    }
+    statements.push(env.DB.prepare(`INSERT INTO mo_megan_heists
+      (id,heist_type,title,participants_json,status,income_cents,notes,
+      created_by,updated_by,revision,created_at,updated_at,completed_at,delirium_amount)
+      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)`)
+      .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
+        author,author,now,now,status==='completed'?now:'',deliriumAmount));
   }else{
-    const prior=await env.DB.prepare('SELECT status,revision FROM mo_megan_heists WHERE id=?').bind(id).first();
-    assert(prior&&Number(prior.revision)===revision,
-      'This heist was changed by someone else. Reload the board.',409);
-    assert(prior.status!=='completed','Completed heist payouts are sealed and cannot be changed',409);
-    const result=await env.DB.prepare(`UPDATE mo_megan_heists SET
+    statements.push(env.DB.prepare(`UPDATE mo_megan_heists SET
       heist_type=?,title=?,participants_json=?,status=?,income_cents=?,notes=?,
-      updated_by=?,revision=revision+1,updated_at=?,completed_at=?
+      updated_by=?,revision=revision+1,updated_at=?,completed_at=?,delirium_amount=?
       WHERE id=? AND revision=? AND status='planning'`)
       .bind(type,title,JSON.stringify(participants),status,incomeCents,notes,author,
-        now,status==='completed'?now:'',id,revision).run();
-    assert(result.meta?.changes===1,'This heist changed before your save. Reload.',409);
+        now,status==='completed'?now:'',deliriumAmount,id,revision));
   }
+  if(deliriumAmount>0){
+    statements.push(env.DB.prepare(`INSERT INTO mo_iron_events
+      (id,source_id,kind,delta,person,title,actor,notes,created_at)
+      SELECT ? ,?,'heist',?,'','Heist Delirium • ' || ?,?,? ,?
+      WHERE EXISTS (SELECT 1 FROM mo_megan_heists
+      WHERE id=? AND status='completed' AND revision=?)`)
+      .bind(id,'heist:'+id,deliriumAmount,title,author,'Heist income',now,id,revision+1));
+  }
+  let results;
+  try{results=await env.DB.batch(statements);}
+  catch(error){
+    if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))
+      fail('This heist has already been recorded or completed. Reload the heist board.',409);
+    throw error;
+  }
+  assert(results[0]?.meta?.changes===1&&(!deliriumAmount||results[1]?.meta?.changes===1),
+    'Heist revision changed, or this heist is already completed. Refresh.',409);
   const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
   return json({ok:true,record:moHeistParse(row),noBankChange:true,noStockChange:true},200,origin);
 }
