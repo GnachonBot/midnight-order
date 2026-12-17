@@ -3206,7 +3206,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
- assert.match(html,/family-shop\.js\?v=free-bandages-v1-20261217/);
+ assert.match(html,/family-shop\.js\?v=free-bandages-v2-20261217/);
  assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
  assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
@@ -3249,7 +3249,7 @@ test('Delirium pages explicitly reject old Cloudflare Workers that ignore new cu
  const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
  assert.match(heist,/H\.api\('ironcloud'\)/);
  assert.match(heist,/!H\.ready/);
- assert.match(shop,/S\.api\('ironcloud'\)/);
+ assert.match(shop,/S\.api\('shop-catalog'\)/);
  assert.match(shop,/!S\.ready/);
  assert.match(iron,/C\.error\|\|!C\.data/);
  assert.match(app,/The 800-D claim needs the updated Cloudflare Worker/);
@@ -3289,4 +3289,20 @@ test('Free bandages stay zero cost in both client catalogue and authoritative Wo
  assert.match(worker,/const status=total===0\?'na':mo2Status\(body.paymentStatus\)/);
  assert.match(css,/\.fs-product\.fs-free/);
  assert.doesNotThrow(()=>new Function(shop));
+});
+
+test('Free-bandage checkout uses a server-authoritative price handshake to prevent old Worker overcharges',async()=>{
+ const response=await call('/api/v2/shop-catalog');
+ assert.equal(response.status,200,JSON.stringify(response.body));
+ assert.equal(response.body.priceRulesVersion,'free-bandages-v1');
+ assert.equal(response.body.prices['med:bandages'],0);
+ assert.equal(response.body.prices['product:molly'],5000);
+ assert.equal(response.body.prices['med:morphine'],5000);
+ assert.equal(response.body.prices['joint:og_kush'],1000);
+ const client=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ assert.ok(client.includes("S.api('shop-catalog')"));
+ assert.ok(client.includes("v.priceRulesVersion==='free-bandages-v1'"));
+ assert.ok(client.includes("S.items.every(item=>v.prices?.[item.sku]===item.price*100)"));
+ assert.ok(client.includes("!S.ready"),'Do not permit checkout before Worker confirms all prices');
+ assert.doesNotThrow(()=>new Function(client));
 });
