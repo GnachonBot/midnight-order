@@ -187,7 +187,8 @@ CREATE TABLE IF NOT EXISTS mo_megan_heists (
   revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  completed_at TEXT NOT NULL DEFAULT ''
+  completed_at TEXT NOT NULL DEFAULT '',
+  delirium_amount INTEGER NOT NULL DEFAULT 0
 );
 
 -- Ana's Garage: fictional GTA V locations; no relation to money/stock.
@@ -215,4 +216,38 @@ CREATE TABLE IF NOT EXISTS mo_ana_garage_categories (
   name TEXT NOT NULL,
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+
+-- IronCloud: independent integer Delirium treasury, wallet directory and
+-- unpaid Coke Run payout claims. No connection to the USD bank ledger.
+CREATE TABLE IF NOT EXISTS mo_iron_events (
+ id TEXT PRIMARY KEY,
+ source_id TEXT NOT NULL UNIQUE,
+ kind TEXT NOT NULL,
+ delta INTEGER NOT NULL,
+ person TEXT NOT NULL DEFAULT '',
+ title TEXT NOT NULL,
+ actor TEXT NOT NULL,
+ notes TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mo_iron_events_date ON mo_iron_events(created_at DESC);
+CREATE TABLE IF NOT EXISTS mo_iron_wallets (
+ name_key TEXT PRIMARY KEY,
+ member TEXT NOT NULL,
+ wallet_number TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1,
+ updated_by TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mo_iron_claims (
+ run_id TEXT PRIMARY KEY,
+ person TEXT NOT NULL,
+ amount INTEGER NOT NULL,
+ status TEXT NOT NULL DEFAULT 'pending',
+ claimed_by TEXT NOT NULL,
+ claimed_at TEXT NOT NULL,
+ paid_by TEXT NOT NULL DEFAULT '',
+ paid_at TEXT NOT NULL DEFAULT ''
 );
