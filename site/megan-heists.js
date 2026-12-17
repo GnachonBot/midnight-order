@@ -153,7 +153,7 @@ async function save(status){
  H.busy=true;
  try{
    const response=await H.api('megan-heist-save',{method:'POST',
-     body:JSON.stringify({id:d.id||H.makeRef('HEIST'),revision:d.revision||0,
+     body:JSON.stringify({id:d.id||H.makeRef(),revision:d.revision||0,
        heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
        income:status==='completed'?d.incomeCents/100:0,actor:author})});
    const r=response.record,i=H.rows.findIndex(x=>x.id===r.id);
