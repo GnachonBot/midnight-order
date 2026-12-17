@@ -1923,6 +1923,21 @@ async function mo4DeleteReport(env,body,origin){
     }
   }
   assert(row,'Report was not found. Refresh report history.',404);
+  // Currency balance is an independent audit ledger. Do not delete a
+  // Delirium-crediting collection or a Coke Run after its 800-D claim was paid,
+  // as that would leave an unexplained balance change in IronCloud.
+  await moIronEnsure(env);
+  if(scope==='d_collection'){
+    const deposit=await env.DB.prepare('SELECT id FROM mo_iron_events WHERE source_id=?')
+      .bind('collect:'+row.id).first();
+    assert(!deposit,'This D collection credited IronCloud. Keep its original receipt; use a documented Delirium adjustment rather than deleting it.',409);
+  }
+  if(scope==='event'&&row.kind==='production'&&row.product==='coke'){
+    const claim=await env.DB.prepare('SELECT status FROM mo_iron_claims WHERE run_id=?')
+      .bind(row.id).first();
+    assert(claim?.status!=='paid',
+      'This Coke Run has a PAID 800-D IronCloud claim and cannot be deleted without separate reconciliation.',409);
+  }
   const relatedId=row.id;
   const related=scope==='event'
     ?(await env.DB.prepare("SELECT * FROM mo_events WHERE kind='payment' AND related_id=?").bind(relatedId).all()).results||[]
@@ -1938,6 +1953,8 @@ async function mo4DeleteReport(env,body,origin){
     `SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM ${sourceTable} WHERE id=?)`);
   const statements=[env.DB.prepare(insertAudit).bind(deletionId,'stock','',actor,'deleted',0,0,0,'na',relatedId,JSON.stringify(details),relatedId)];
   if(scope==='event'){
+    if(row.kind==='production'&&row.product==='coke')
+      statements.push(env.DB.prepare("DELETE FROM mo_iron_claims WHERE run_id=? AND status='pending'").bind(relatedId));
     statements.push(env.DB.prepare('DELETE FROM mo_stock_moves WHERE event_id=? OR event_id IN (SELECT id FROM mo_events WHERE kind=\'payment\' AND related_id=?)').bind(relatedId,relatedId));
     statements.push(env.DB.prepare("DELETE FROM mo_events WHERE kind='payment' AND related_id=?").bind(relatedId));
     statements.push(env.DB.prepare('DELETE FROM mo_events WHERE id=?').bind(relatedId));
