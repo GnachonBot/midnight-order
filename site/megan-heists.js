@@ -1,0 +1,193 @@
+(()=>{"use strict";
+const TYPES=[
+ ["fleeca","The Fleeca Job"],["prison_break","The Prison Break"],
+ ["humane_labs","The Humane Labs Raid"],["series_a","Series A Funding"],
+ ["pacific_standard","The Pacific Standard Job"],["doomsday","The Doomsday Heist"],
+ ["diamond_casino","The Diamond Casino Heist"],["cayo_perico","The Cayo Perico Heist"],
+ ["union_depository","The Union Depository"],["auto_shop","Auto Shop Contract"],
+ ["salvage_yard","Salvage Yard Robbery"],["custom","Custom RP Heist"]
+];
+const H={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,
+  rows:[],selected:"",draft:null,busy:false,error:"",loaded:false};
+const $=id=>document.getElementById(id),root=()=>document.getElementById('megan-heists-root');
+const safe=x=>H.esc(String(x??""));
+const money=c=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const formatDate=s=>s?new Date(s).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'–';
+const defaultTitle=k=>TYPES.find(x=>x[0]===k)?.[1]||'';
+const value=sel=>root()?.querySelector(sel)?.value?.trim()||'';
+function payouts(cents,crew){
+  const list=crew.map((p,index)=>({name:p.name,percent:p.percent,
+    amountCents:Math.floor(cents*p.percent/100),fraction:cents*p.percent%100,index}));
+  let leftover=cents-list.reduce((a,p)=>a+p.amountCents,0);
+  const order=[...list].sort((a,b)=>b.fraction-a.fraction||a.index-b.index);
+  for(let i=0;i<leftover;i++)order[i].amountCents++;
+  return list;
+}
+function blank(){return {id:"",revision:0,heistType:"cayo_perico",title:"The Cayo Perico Heist",
+   notes:"",status:"planning",incomeCents:0,participants:[]};}
+async function load(){
+  if(!H.connected){H.error='Connect the updated Cloudflare Worker to save or view shared heists.';render();return;}
+  try{
+    const r=await H.api('megan-heists');
+    H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
+  }catch(e){H.error='The heist archive needs the updated Cloudflare Worker. '+e.message;}
+  render();
+}
+function mount(opts){Object.assign(H,opts);if(!H.draft)H.draft=blank();render();void load();}
+function render(){
+  const app=$('app');if(!app)return;
+  app.innerHTML='<div id="megan-heists-root" class="mh-shell">'+
+    '<header class="mh-hero"><div class="mh-hero-copy"><span class="mh-overline">MIDNIGHT ORDER • MEGAN DEXTER / THE GLITCH</span>'+
+    '<h1>THE <em>HEIST</em> LEDGER</h1>'+
+    '<p>Plan your crew. Assign each member a cut. Seal the final take and reveal the payout for every name.</p>'+
+    '<div class="mh-rules"><span>✦ MULTIPLE CREW MEMBERS</span><span>✦ EXACT 100% SPLIT</span><span>✦ CENT-PERFECT PAYOUTS</span></div></div>'+
+    '<div class="mh-seal" aria-hidden="true"><span>MO</span><small>THE GLITCH</small></div></header>'+
+    (H.error?'<div class="mh-warning">'+safe(H.error)+'</div>':'')+
+    '<div class="mh-toolbar"><div><b>THE QUARTERMASTER’S FILES</b><small>Saved plans and completed payouts stay in the family archive.</small></div>'+
+    '<div class="mh-toolbar-actions"><button type="button" class="mh-btn secondary" id="mh-sync">↻ Refresh</button>'+
+    '<button type="button" class="mh-btn" id="mh-new">＋ Start a heist</button></div></div>'+
+    '<div class="mh-layout"><aside class="mh-index"><div class="mh-index-head">HEIST FILES <span>'+H.rows.length+'</span></div>'+
+      (H.rows.length?H.rows.map(r=>'<button type="button" class="mh-file-choice'+(H.selected===r.id?' active':'')+
+        '" data-mh-select="'+safe(r.id)+'"><span class="mh-file-symbol">◆</span><span><b>'+safe(r.title)+
+        '</b><small>'+safe(r.status==='completed'?'COMPLETED • '+money(r.incomeCents):'CREW ASSEMBLING • PLANNING')+
+        '</small></span></button>').join(''):
+        '<p class="mh-blank">No heists recorded yet. Create the first plan.</p>')+'</aside>'+
+    '<main id="mh-editor" class="mh-editor"></main></div>'+
+    '<p class="mh-disclaimer">Fictional GTA V roleplay planning. Completing a heist records an exact payout statement; it does not transfer money, alter the joint bank, create payable receipts, or verify who was paid.</p>'+
+    '</div>';
+  root().addEventListener('click',onClick);
+  renderEditor();
+}
+function renderEditor(){
+ const pane=$('mh-editor');if(!pane)return;
+ const d=H.draft||blank(),sealed=d.status==='completed',
+   names=d.participants||[],cutTotal=names.reduce((n,p)=>n+Number(p.percent||0),0);
+ const opt=TYPES.map(([key,title])=>'<option value="'+key+'"'+(d.heistType===key?' selected':'')+'>'+title+'</option>').join('');
+ const readOnly=sealed?' disabled':'';
+ pane.innerHTML='<section class="mh-paper"><header class="mh-file-title"><span>CLASSIFIED / '+
+   (sealed?'FINAL PAYOUT':'THE PLAN')+'</span><h2>'+safe(d.title||'New Heist')+'</h2>'+
+   (sealed?'<span class="mh-sealed">✓ SEALED</span>':'<span class="mh-planning">IN PREPARATION</span>')+'</header>'+
+   '<div class="mh-fields"><label>SELECT A HEIST<select class="mh-input" id="mh-type"'+readOnly+'>'+opt+'</select></label>'+
+   '<label>OPERATION NAME<input class="mh-input" id="mh-title" maxlength="100" value="'+safe(d.title)+'"'+readOnly+'></label></div>'+
+   '<label class="mh-field">PLANNING / FINAL NOTES<textarea id="mh-notes" maxlength="1500" rows="2"'+readOnly+
+   ' placeholder="Approach, timing, roles, or outcome...">'+safe(d.notes||'')+'</textarea></label>'+
+   '<div class="mh-crew-heading"><div><h3>THE CREW</h3><p>Every member gets a share of the take. All bars must add up to 100%.</p></div>'+
+   (!sealed?'<button type="button" class="mh-btn secondary" id="mh-add-person">＋ Add name</button>':'')+'</div>'+
+   '<div class="mh-crew-table" id="mh-crew">'+
+   (names.length?names.map((p,i)=>'<div class="mh-crew-row" data-mh-row="'+i+'">'+
+     '<div class="mh-crew-identity"><span class="mh-number">'+String(i+1).padStart(2,'0')+'</span>'+
+       '<input class="mh-input mh-crew-name" aria-label="Crew member name" maxlength="70" placeholder="RP character name" value="'+safe(p.name||'')+'"'+readOnly+'></div>'+
+     '<div class="mh-cut-control"><input type="range" class="mh-cut-slider" min="0" max="100" step="1" value="'+p.percent+'"'+readOnly+' aria-label="Crew cut percent">'+
+       '<div class="mh-percent-field"><input class="mh-cut-input" type="number" min="0" max="100" step="1" value="'+p.percent+'"'+readOnly+' aria-label="Cut percentage"><span>%</span></div></div>'+
+     (sealed?'<strong class="mh-payout">'+money(d.payouts?.[i]?.amountCents||0)+'</strong>':
+       '<button type="button" class="mh-remove" data-mh-remove="'+i+'" aria-label="Remove crew member">✕</button>')+
+     '</div>').join(''):'<div class="mh-blank">Start by adding a crew member and assigning their share.</div>')+'</div>'+
+   '<div class="mh-cut-footer"><span id="mh-cut-caption">TOTAL CREW ALLOCATION</span>'+
+     '<strong id="mh-cut-total" class="'+(cutTotal===100?'mh-exact':'mh-warning-text')+'">'+cutTotal+'% / 100%</strong></div>'+
+   (sealed?'<div class="mh-result"><span>FINAL OPERATION TAKE</span><strong>'+money(d.incomeCents)+'</strong>'+
+      '<p>Payouts are calculated to the cent; completed statements cannot be edited.</p></div>':
+      '<section class="mh-finalize"><div><strong>MARK HEIST COMPLETE</strong><p>Enter the actual total brought in, then record every crew member’s exact payout.</p></div>'+
+      '<label>FINAL INCOME ($)<input id="mh-income" class="mh-input" type="number" min="0" max="1000000000" step="0.01" placeholder="0.00" value="'+(d.incomeCents?d.incomeCents/100:'')+'"></label>'+
+      '<div id="mh-live-preview" class="mh-live-preview">Allocate 100% to see the projected final split.</div></section>')+
+   '<div class="mh-bottom-actions">'+(sealed?'<button type="button" class="mh-btn secondary" id="mh-new-footer">＋ Next heist</button>':
+     '<button type="button" class="mh-btn secondary" id="mh-save-plan">◈ Save plan</button>'+
+     '<button type="button" class="mh-btn" id="mh-complete">✓ Complete & split</button>'+
+     (d.id?'<button type="button" class="mh-btn danger" id="mh-delete">Delete plan</button>':''))+
+   '</div><p class="mh-footnote">'+(sealed?'Completed '+formatDate(d.completedAt)+' • Recorded by '+safe(d.updatedBy):
+     'Every heist entry is shared between family characters. Your RP name appears on every edit.')+'</p></section>';
+ pane.addEventListener('input',onInput);
+ pane.addEventListener('change',onInput);
+ refreshCuts();
+}
+function readForm(){
+ const d=H.draft;if(!d||d.status==='completed')return;
+ d.heistType=value('#mh-type')||'custom';d.title=value('#mh-title');
+ d.notes=value('#mh-notes');
+ d.participants=[...root().querySelectorAll('[data-mh-row]')].map(el=>({
+   name:el.querySelector('.mh-crew-name').value.trim(),
+   percent:Number(el.querySelector('.mh-cut-input').value)
+ }));
+ const raw=value('#mh-income');
+ d.incomeCents=raw&&Number.isFinite(Number(raw))?Math.round(Number(raw)*100):0;
+}
+function refreshCuts(){
+ const d=H.draft;if(!d||!root())return;
+ const crew=d.participants||[],sum=crew.reduce((a,p)=>a+(p.percent||0),0);
+ const el=$('mh-cut-total');if(el){el.textContent=sum+'% / 100%';el.classList.toggle('mh-exact',sum===100);el.classList.toggle('mh-warning-text',sum!==100);}
+ const preview=$('mh-live-preview');
+ if(preview){
+   preview.innerHTML=sum!==100?'<b class="mh-warning-text">Your cuts must total exactly 100%.</b>':
+     d.incomeCents<=0?'Enter the final income to preview the split.':
+     '<div class="mh-preview-list">'+payouts(d.incomeCents,crew).map(p=>
+       '<div><span>'+safe(p.name||'Unnamed')+' · '+p.percent+'%</span><strong>'+money(p.amountCents)+'</strong></div>').join('')+'</div>';
+ }
+}
+function onInput(e){
+ if(!H.draft||H.draft.status==='completed')return;
+ const row=e.target.closest('[data-mh-row]');
+ if(row&&(e.target.matches('.mh-cut-slider')||e.target.matches('.mh-cut-input'))){
+   const n=Math.max(0,Math.min(100,Math.round(Number(e.target.value)||0)));
+   row.querySelector('.mh-cut-slider').value=n;row.querySelector('.mh-cut-input').value=n;
+ }
+ if(e.target.id==='mh-type'&&value('#mh-title')===defaultTitle(H.draft.heistType))
+   $('mh-title').value=defaultTitle(value('#mh-type'));
+ readForm();refreshCuts();
+}
+async function save(status){
+ if(H.busy||!H.draft||H.draft.status==='completed')return;
+ readForm();const d=H.draft,crew=d.participants||[];
+ if(!H.connected){H.notify('Cloudflare Worker is not connected.','error');return;}
+ const author=H.actor();if(!author)return;
+ if(!d.title){H.notify('Enter a heist name.','error');return;}
+ if(!crew.length||crew.length>80||crew.some(p=>!p.name||!Number.isInteger(p.percent)||p.percent<1||p.percent>100)||
+    new Set(crew.map(p=>p.name.toLowerCase())).size!==crew.length||
+    crew.reduce((n,p)=>n+p.percent,0)!==100){
+   H.notify('Add unique RP names with a cut of at least 1% each, totalling exactly 100%.','error');return;
+ }
+ if(status==='completed'&&(!Number.isSafeInteger(d.incomeCents)||d.incomeCents<=0)){
+   H.notify('Enter the actual final income to complete the heist.','error');return;
+ }
+ if(status==='completed'&&!confirm('SEAL THIS HEIST?\n\n'+d.title+'\nIncome: '+money(d.incomeCents)+
+   '\n\n'+payouts(d.incomeCents,crew).map(p=>p.name+' • '+p.percent+'% • '+money(p.amountCents)).join('\n')+
+   '\n\nThe completed statement cannot be edited. This does not transfer money or change the joint bank.'))return;
+ H.busy=true;
+ try{
+   const response=await H.api('megan-heist-save',{method:'POST',
+     body:JSON.stringify({id:d.id||H.makeRef('HEIST'),revision:d.revision||0,
+       heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
+       income:status==='completed'?d.incomeCents/100:0,actor:author})});
+   const r=response.record,i=H.rows.findIndex(x=>x.id===r.id);
+   if(i<0)H.rows.unshift(r);else H.rows[i]=r;
+   H.draft=structuredClone(r);H.selected=r.id;H.error='';
+   H.notify(status==='completed'?'Heist completed. Payouts sealed.':'Heist plan saved to shared records.','success');
+ }catch(e){H.notify('Could not save heist: '+e.message,'error');}
+ finally{H.busy=false;render();}
+}
+async function deletePlan(){
+ const d=H.draft;if(!d?.id||d.status==='completed'||!confirm('Delete this unfinished heist plan?'))return;
+ const author=H.actor();if(!author)return;
+ try{
+   await H.api('megan-heist-delete',{method:'POST',body:JSON.stringify({id:d.id,revision:d.revision,actor:author})});
+   H.rows=H.rows.filter(r=>r.id!==d.id);H.selected='';H.draft=blank();render();
+   H.notify('Planning record deleted.','success');
+ }catch(e){H.notify('Could not delete plan: '+e.message,'error');}
+}
+function onClick(e){
+ const selected=e.target.closest('[data-mh-select]')?.dataset.mhSelect;
+ if(selected){const hit=H.rows.find(x=>x.id===selected);if(hit){H.selected=selected;H.draft=structuredClone(hit);render();}return;}
+ if(e.target.closest('#mh-sync')){void load();return;}
+ if(e.target.closest('#mh-new,#mh-new-footer')){H.selected='';H.draft=blank();render();return;}
+ if(e.target.closest('#mh-add-person')){
+   readForm();if(H.draft.participants.length>=80){H.notify('The limit is 80 people per heist.','error');return;}
+   H.draft.participants.push({name:'',percent:H.draft.participants.length?0:100});renderEditor();
+   root().querySelector('.mh-crew-row:last-of-type .mh-crew-name')?.focus();return;
+ }
+ const remove=e.target.closest('[data-mh-remove]');if(remove){
+   readForm();H.draft.participants.splice(Number(remove.dataset.mhRemove),1);renderEditor();return;
+ }
+ if(e.target.closest('#mh-save-plan')){void save('planning');return;}
+ if(e.target.closest('#mh-complete')){void save('completed');return;}
+ if(e.target.closest('#mh-delete')){void deletePlan();}
+}
+window.MIDNIGHT_MEGAN_HEISTS=Object.freeze({mount});
+})();
