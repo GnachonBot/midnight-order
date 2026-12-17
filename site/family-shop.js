@@ -101,10 +101,11 @@ async function verify(){
  S.ready=false;update();
  if(!S.connected){S.error='Cloudflare is disconnected; shop checkout cannot save.';}
  else try{
-   const v=await S.api('ironcloud');
-   S.ready=typeof v.balance==='number';
-   S.error=S.ready?'':'This website needs the updated Cloudflare Worker before it can record mixed shop sales.';
- }catch(e){S.error='Old Cloudflare Worker detected. Deploy the latest Worker before recording $50/$10 shop receipts: '+e.message;}
+   const v=await S.api('shop-catalog');
+   S.ready=v.priceRulesVersion==='free-bandages-v1'&&
+     S.items.every(item=>v.prices?.[item.sku]===item.price*100);
+   S.error=S.ready?'':'The Cloudflare Worker has outdated shop prices. Checkout is disabled until bandages are FREE on the server too.';
+ }catch(e){S.error='The updated free-bandages Worker has not been deployed. Checkout is disabled to prevent an incorrect charge: '+e.message;}
  const banner=$('shop-backend-status');
  if(banner){banner.textContent=S.error||(S.ready?'✓ Shared shop backend confirmed. Stock and bank receipts will save normally.':'');banner.classList.toggle('fs-backend-ok',S.ready);}
  update();
@@ -118,7 +119,7 @@ function click(e){
 }
 async function submit(){
  if(S.saving||!S.connected||!S.ready){
-   if(!S.ready)S.notify('Deploy the updated Cloudflare Worker before saving the new shop prices.','error');
+   if(!S.ready)S.notify('Checkout is locked until Cloudflare confirms Bandages cost $0.','error');
    return;
  }
  const items=selected();
