@@ -144,7 +144,9 @@ function handleClick(e){
 }
 async function call(path,body,success){
  if(C.busy)return;
- if(!C.connected){C.notify('Cloudflare is disconnected; cannot save Delirium.','error');return;}
+ if(!C.connected||C.error||!C.data){
+   C.notify('IronCloud is read-only until the new Cloudflare Worker responds successfully.','error');return;
+ }
  C.busy=true;
  try{
   await C.api(path,{method:'POST',body:JSON.stringify(body)});
