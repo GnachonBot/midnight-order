@@ -8,7 +8,7 @@ const TYPES=[
  ["salvage_yard","Salvage Yard Robbery"],["custom","Custom RP Heist"]
 ];
 const H={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,
-  rows:[],selected:"",draft:null,busy:false,error:"",loaded:false};
+  rows:[],selected:"",draft:null,busy:false,error:"",loaded:false,ready:false};
 const $=id=>document.getElementById(id),root=()=>document.getElementById('megan-heists-root');
 const safe=x=>H.esc(String(x??""));
 const money=c=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -30,10 +30,20 @@ async function load(){
   try{
     const r=await H.api('megan-heists');
     H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
+    // Old heist Workers silently discard unknown Delirium cuts and income.
+    // Validate IronCloud support before making the form writable.
+    try{
+      const iron=await H.api('ironcloud');
+      H.ready=typeof iron.balance==='number';
+      if(!H.ready)H.error='Delirium backend missing. Deploy the updated Cloudflare Worker before editing heists.';
+    }catch(error){
+      H.ready=false;
+      H.error='Heist files are read-only until the new IronCloud Worker is deployed: '+error.message;
+    }
   }catch(e){H.error='The heist archive needs the updated Cloudflare Worker. '+e.message;}
   render();
 }
-function mount(opts){Object.assign(H,opts);if(!H.draft)H.draft=blank();render();void load();}
+function mount(opts){Object.assign(H,opts);H.ready=false;if(!H.draft)H.draft=blank();render();void load();}
 function render(){
   const app=$('app');if(!app)return;
   app.innerHTML='<div id="megan-heists-root" class="mh-shell">'+
@@ -166,7 +176,9 @@ function onInput(e){
 async function save(status){
  if(H.busy||!H.draft||H.draft.status==='completed')return;
  readForm();const d=H.draft,crew=d.participants||[];
- if(!H.connected){H.notify('Cloudflare Worker is not connected.','error');return;}
+ if(!H.connected||!H.ready){
+   H.notify('Deploy the new IronCloud Worker before saving Delirium heist splits; the old Worker would discard them.','error');return;
+ }
  const author=H.actor();if(!author)return;
  if(!d.title){H.notify('Enter a heist name.','error');return;}
  if(!crew.length||crew.length>80||crew.some(p=>!p.name||!Number.isInteger(p.percent)||p.percent<1||p.percent>100)||
