@@ -216,7 +216,7 @@ async function save(){
     !val('ag-x')||!val('ag-y')||tags.length>12){
    G.notify('Enter a name, a valid map position and up to 12 tags.','error');return;
  }
- const body={id:d.id||G.makeRef('GARAGE'),revision:d.revision||0,
+ const body={id:d.id||G.makeRef(),revision:d.revision||0,
    title:val('ag-title'),category:val('ag-category'),x,y,expected:val('ag-expected'),
    instructions:val('ag-instructions'),approach:val('ag-approach'),caution:val('ag-caution'),
    contact:val('ag-contact'),tags,status:val('ag-status-choice'),actor};
