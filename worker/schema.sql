@@ -170,3 +170,49 @@ CREATE TABLE IF NOT EXISTS mo_david_categories (
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+
+-- Megan's RP heist planning and exact-split payout statements.
+-- Does not alter cash until someone separately records a joint-bank transaction.
+CREATE TABLE IF NOT EXISTS mo_megan_heists (
+  id TEXT PRIMARY KEY,
+  heist_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  participants_json TEXT NOT NULL,
+  status TEXT NOT NULL,
+  income_cents INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT NOT NULL DEFAULT ''
+);
+
+-- Ana's Garage: fictional GTA V locations; no relation to money/stock.
+CREATE TABLE IF NOT EXISTS mo_ana_garage (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  pos_x REAL NOT NULL,
+  pos_y REAL NOT NULL,
+  expected TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  approach TEXT NOT NULL DEFAULT '',
+  caution TEXT NOT NULL DEFAULT '',
+  contact TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mo_ana_garage_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
