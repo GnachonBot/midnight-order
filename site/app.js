@@ -1316,6 +1316,14 @@ async function submitCokeRun(){
   if(!Number.isInteger(bricks)||bricks<1||bricks>83333){notify('Enter a whole number of bricks, between 1 and 83,333.','error');return;}
   if(actualRaw&&(!Number.isInteger(actual)||actual<1||actual>1000000)){notify('Actual Coke bags must be a whole number, or leave the field blank.','error');return;}
   if(!actor())return;
+  if($('coke-run-delirium-request')?.checked){
+    try{
+      const iron=await api('ironcloud');
+      if(typeof iron.balance!=='number')throw Error('Delirium support not confirmed.');
+    }catch(error){
+      notify('The 800-D claim needs the updated Cloudflare Worker. Coke Run was NOT submitted: '+error.message,'error');return;
+    }
+  }
   const estimate=(bricks*9)+'–'+(bricks*12);
   const msg='Hand in '+bricks+' Coke brick(s)?\n\nEstimated output: '+estimate+' bags (9–12 per brick).\n'+
     (actualRaw?'ACTUAL bags counted: '+actual+' (added to confirmed stock).':'Brick goes into chest stock now. Estimated bag stock increases by 9–12 per brick; counted bags stay unchanged.')+
@@ -2354,6 +2362,14 @@ $('d-collect-submit').addEventListener('click',async()=>{
   const deliriumAmount=Number($('d-delirium-amount')?.value);
   if(!Number.isSafeInteger(deliriumAmount)||deliriumAmount<0||deliriumAmount>100000000){
    notify('Enter a whole Delirium amount, 0–100,000,000.','error');return;
+  }
+  if(deliriumAmount>0){
+    try{
+      const iron=await api('ironcloud');
+      if(typeof iron.balance!=='number')throw Error('Delirium support not confirmed.');
+    }catch(error){
+      notify('Delirium cannot be recorded on the old Worker. D collection was NOT submitted: '+error.message,'error');return;
+    }
   }
   if(!confirm('Have you collected D from the RP server?\n\nCredit '+fmt(deliriumAmount)+' Delirium to IronCloud and restart the five-hour reminder?'))return;
   await send('d-collect',{notes:$('d-notes').value,deliriumAmount},'d-collect');
