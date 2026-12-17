@@ -1,5 +1,58 @@
 # Midnight Order RP — Molly Sales, Coke Pay & D Collection Reminders
 
+
+## Megan Heist Ledger, Ana's Garage Atlas, and Tink's joint cabinet — 17 December 2026
+
+The **Megan's Heist Ledger** navigation and her family dossier now open a
+purple-and-gold planning space. Choose a GTA / RP operation, enter as many crew
+names as needed (up to 80 per shared record), and set a **whole-number percentage
+cut for each member** with a slider. The total must be exactly 100%. Save the
+heist as **Planning**, then enter the exact gross income and select
+**Complete & split**. The Worker computes cent-perfect allocations using the
+largest fractional remainder and seals the completed record to protect payouts
+from accidental changes. A plan may be revised or deleted while planning.
+
+**Bank accounting rule:** Completing a heist records payout *allocations*
+only. It does **not** deposit the heist take, create a payable balance, mark
+any member as paid, deduct joint-bank money, or send a Discord receipt. Actual
+cash transfers must be recorded separately in the site's existing bank/payment
+workflows so no money is counted twice.
+
+**Ana's Garage Atlas** is a separate purple GTA V map, accessible through the
+menu and Ana's dossier. Click **Place a pin**, choose the in-game location,
+then add a clear pin name, the expected car/items, drop-off instructions,
+approach/jump notes, rat/lookout warnings, a contact name and tags. Filter the
+map by drop-off, pickup, jump, rat/lookout, workshop, storage, route or
+crew-created categories. Records are shared, credited to the RP name entered
+at the top, and guarded by revision numbers. This map does **not** modify
+David's City Intelligence, finances or stock.
+
+**Tink's Medical Bay** now displays the same five joint varieties used by
+Ice and Frost's Greenhouse in a colour-matched Medicinal Joint Cabinet. These
+are **read-only live joint stock counts** from the existing D1 ledger, not
+duplicate inventory. Use the Greenhouse to roll/use joints or Stock Inventory
+to correct exact counts. Tink's family dossier also shows her joint cabinet.
+
+### Cloudflare deployment required for shared heists and garage pins
+
+GitHub Pages automatically publishes the new website pages. To **enable saving**
+heists and garage locations, copy the updated
+[`worker/midnight-order-worker.mjs`](worker/midnight-order-worker.mjs) to the
+existing Cloudflare Worker named **icy-rose-receipts** and deploy it, preserving
+the existing D1 binding `DB`, webhook secret, allowed origin and cron.
+The Worker adds `mo_megan_heists`, `mo_ana_garage` and
+`mo_ana_garage_categories` automatically with `CREATE TABLE IF NOT EXISTS`.
+Do **not** reset the existing D1 database or run `DROP TABLE`.
+`worker/schema.sql` contains the full schema for fresh installations.
+
+After deployment, the unauthenticated
+`/api/health` endpoint advertises `meganHeists: true` and
+`anaGarage: true`; the website can then read and save the new shared records.
+Until then, the new pages are visible but display a Worker-update warning
+and cannot save new shared records. All existing stock, bank and dossier
+information is preserved.
+
+
 ## David's City Intelligence — map categories and full dossier directory (16 December 2026)
 
 The **David’s City Intelligence** navigation now opens a viewport-sized scouting terminal.
