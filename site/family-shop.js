@@ -47,7 +47,7 @@ function render(){
    '<p>One shared checkout for Tiff’s Molly, Tink’s Medical Bay supplies and the Greenhouse’s finished joints.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>✚ MOLLY & OTHER MEDICAL <b>$50 EACH</b></span>'+    '<span>✚ BANDAGES <b>FREE</b></span>'+
-    '<span>✓ SHARED STOCK & BANK</span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
+    '<span>✓ SHARED STOCK & BANK</span><span>◫ STOCK ON HAND <b id="shop-stock-count">0</b></span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
        S.error||'Checking the updated shop backend before enabling checkout…')+'</div>'+
@@ -89,7 +89,7 @@ function products(){
  target.innerHTML=S.items.filter(x=>S.filter==='all'||x.group===S.filter).map(x=>{
   const qty=Math.max(0,Math.floor(count(x.sku)));
   const icon=x.group==='joints'?'❧':x.group==='medical'?'✚':'⚗';
-  return '<article class="fs-product '+safe(x.group)+'"><div class="fs-product-top"><span class="fs-item-icon">'+icon+'</span>'+
+  return '<article class="fs-product '+safe(x.group)+(x.price===0?' fs-free':'')+'"><div class="fs-product-top"><span class="fs-item-icon">'+icon+'</span>'+
     '<span class="fs-item-group">'+safe(x.tag)+'</span></div>'+
     '<h3>'+safe(x.name)+'</h3><div class="fs-price">'+(x.price===0?'FREE':money(x.price))+
     (x.price===0?' <small>/ BANDAGE</small>':' <small>/ EACH</small>')+'</div>'+
