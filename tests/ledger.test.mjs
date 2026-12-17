@@ -3049,3 +3049,140 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
  assert.doesNotThrow(()=>new Function(garage));
  assert.doesNotThrow(()=>new Function(app));
 });
+
+test('IronCloud wallet numbers are shared but revision-checked and never alter USD balances',async()=>{
+ const before=await call('/api/v2/state');
+ const a=await call('/api/v2/ironcloud-wallet',{member:'Rick',walletNumber:'RP-D3L-IR0N-001',actor:'Rick',revision:0});
+ assert.equal(a.status,200,JSON.stringify(a.body));
+ const first=a.body.wallet;assert.equal(first.walletNumber,'RP-D3L-IR0N-001');
+ const duplicate=await call('/api/v2/ironcloud-wallet',{member:'Rick',walletNumber:'RP-D3L-IR0N-002',actor:'Rick',revision:0});
+ assert.equal(duplicate.status,409);
+ const updated=await call('/api/v2/ironcloud-wallet',{member:'Rick',walletNumber:'RP-D3L-IR0N-002',actor:'Ana',revision:1});
+ assert.equal(updated.status,200);
+ assert.equal(updated.body.wallet.revision,2);
+ const stale=await call('/api/v2/ironcloud-wallet',{member:'Rick',walletNumber:'RP-D3L-IR0N-003',actor:'David',revision:1});
+ assert.equal(stale.status,409);
+ assert.equal((await call('/api/v2/ironcloud-wallet',{member:'Rick',walletNumber:'***PRIVATE KEY***',actor:'Rick',revision:2})).status,422);
+ const list=await call('/api/v2/ironcloud');
+ assert.equal(list.status,200,JSON.stringify(list.body));
+ assert.ok(list.body.wallets.some(w=>w.member==='Rick'&&w.walletNumber==='RP-D3L-IR0N-002'));
+ assert.deepEqual((await s()).bank,before.body.bank);
+});
+test('Delirium collection credits the treasury exactly once while keeping 5-hour reminders',async()=>{
+ const bank=(await s()).bank,stock=(await s()).stock,prior=(await call('/api/v2/ironcloud')).body.balance;
+ const id='MO-20261217-DIRAAA';
+ const payload={id,actor:'Rick',notes:'Collected 2400 D in RP',deliriumAmount:2400};
+ const first=await call('/api/v2/d-collect',payload);
+ assert.equal(first.status,200,JSON.stringify(first.body));
+ assert.equal(first.body.deliriumAdded,2400);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,prior+2400);
+ const again=await call('/api/v2/d-collect',payload);
+ assert.equal(again.status,200);assert.equal(again.body.alreadyProcessed,true);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,prior+2400);
+ assert.equal((await call('/api/v2/ironcloud')).body.lastCollection.id,id);
+ const last= (await s()).dCollection;
+ assert.equal(last.id,id);
+ assert.ok(new Date(last.dueAt)-new Date(last.collectedAt)>=5*3600000-3000);
+ assert.deepEqual((await s()).bank,bank);
+ assert.deepEqual((await s()).stock,stock);
+ assert.equal((await call('/api/v2/d-collect',{id:'MO-20261217-DIRBAD',actor:'Rick',notes:'',deliriumAmount:1.5})).status,422);
+});
+test('Megan heists split Delirium independently from cash and credit IronCloud once on completion',async()=>{
+ const starting=(await call('/api/v2/ironcloud')).body.balance;
+ const before=await s(),id='MO-20261217-HIRAAA';
+ const basic={id,revision:0,actor:'Megan',heistType:'diamond_casino',title:'Diamond Casino test',
+  notes:'Two separate currency cuts',status:'planning',income:0,deliriumAmount:0,
+  participants:[{name:'Megan',percent:50,deliriumPercent:25},
+   {name:'Ana',percent:50,deliriumPercent:75}]};
+ const plan=await call('/api/v2/megan-heist-save',basic);
+ assert.equal(plan.status,200,JSON.stringify(plan.body));
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,starting);
+ const done=await call('/api/v2/megan-heist-save',{...basic,revision:1,status:'completed',income:101,deliriumAmount:1201});
+ assert.equal(done.status,200,JSON.stringify(done.body));
+ assert.deepEqual(done.body.record.payouts.map(p=>p.amountCents),[5050,5050]);
+ assert.deepEqual(done.body.record.deliriumPayouts.map(p=>p.amount),[300,901]);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+1201);
+ assert.equal((await call('/api/v2/ironcloud')).body.events.filter(e=>e.sourceId==='heist:'+id).length,1);
+ const repeat=await call('/api/v2/megan-heist-save',{...basic,revision:2,status:'completed',income:101,deliriumAmount:1201});
+ assert.equal(repeat.status,409);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+1201);
+ assert.deepEqual((await s()).bank,before.bank);
+ assert.deepEqual((await s()).stock,before.stock);
+ const invalid=await call('/api/v2/megan-heist-save',{...basic,id:'MO-20261217-HIRBAD',
+  participants:[{name:'Megan',percent:50,deliriumPercent:10},{name:'Ana',percent:50,deliriumPercent:75}]});
+ assert.equal(invalid.status,422);
+});
+test('Coke Run can request 800 D while USD crew pay is still owed; IronCloud pays once',async()=>{
+ const initial=(await call('/api/v2/ironcloud')).body.balance,previous=await s();
+ const id='MO-20261217-CIRAAA';
+ const payload={id,actor:'Ana RP',product:'coke',batches:1,bricksHandedIn:1,
+   made:0,ingredients:[],payee:'Ana RP',batchLabel:'Delirium test run',
+   notes:'Request 800 Delirium',deliriumRequested:true};
+ const first=await call('/api/v2/production',payload);
+ assert.equal(first.status,200,JSON.stringify(first.body));
+ const intel=(await call('/api/v2/ironcloud')).body;
+ const claim=intel.claims.find(x=>x.runId===id);
+ assert.ok(claim);assert.equal(claim.amount,800);assert.equal(claim.status,'pending');
+ assert.equal(intel.balance,initial,'Request alone cannot spend the currency');
+ const repeat=await call('/api/v2/production',payload);
+ assert.equal(repeat.status,200);assert.equal(repeat.body.alreadyProcessed,true);
+ assert.equal((await call('/api/v2/ironcloud')).body.claims.filter(x=>x.runId===id).length,1);
+ const settle=await call('/api/v2/ironcloud-pay',{runId:id,actor:'Rick'});
+ assert.equal(settle.status,200,JSON.stringify(settle.body));
+ assert.equal(settle.body.balance,initial-800);
+ assert.equal((await call('/api/v2/ironcloud-pay',{runId:id,actor:'Rick'})).body.alreadyProcessed,true);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,initial-800);
+ assert.equal((await s()).bank.owedCents,previous.bank.owedCents+50000,
+  'Old $500 Coke wage must remain pending in the USD ledger');
+ assert.equal((await s()).stock['ing:brick'],(previous.stock['ing:brick']||0)+1);
+});
+test('IronCloud custom checkout prevents negative balances and is idempotent',async()=>{
+ const before=(await call('/api/v2/ironcloud')).body.balance,usd=(await s()).bank;
+ const id='MO-20261217-IKRAAA';
+ const tx=await call('/api/v2/ironcloud-checkout',{id,kind:'checkout',title:'Rick RP laptop kit',
+   amount:250,actor:'Rick',person:'Market',notes:'Custom checkout'});
+ assert.equal(tx.status,200,JSON.stringify(tx.body));
+ assert.equal(tx.body.balance,before-250);
+ assert.equal((await call('/api/v2/ironcloud-checkout',{id,kind:'checkout',title:'Rick RP laptop kit',
+   amount:250,actor:'Rick',person:'Market',notes:'Custom checkout'})).body.alreadyProcessed,true);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,before-250);
+ const insufficient=await call('/api/v2/ironcloud-checkout',{id:'MO-20261217-IKRBAD',
+   kind:'checkout',title:'Overspend',amount:1000000,actor:'Rick',person:'RP Market',notes:''});
+ assert.equal(insufficient.status,409);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,before-250);
+ assert.deepEqual((await s()).bank,usd);
+});
+test('Unified shop charges $10 for joints and $50 for Molly or medical supplies, with stock and paid receipt',async()=>{
+ const before=await s(),bankBefore=before.bank.balanceCents;
+ const items=[{sku:'product:molly',quantity:1},{sku:'med:bandages',quantity:1},{sku:'joint:og_kush',quantity:1}];
+ // Set exact stock in current test database for the items being sold.
+ for(let i=0;i<items.length;i++){
+  const item=items[i],now=(await s()).stock[item.sku]||0;
+  if(now<1) {
+    const correction=await call('/api/v2/stock-set',{
+     id:['MO-20261217-SHPAAB','MO-20261217-SHPAAC','MO-20261217-SHPAAD'][i],
+     actor:'Tink',sku:item.sku,quantity:2,reason:'Test shop stock',notes:''});
+    assert.equal(correction.status,200,JSON.stringify(correction.body));
+  }
+ }
+ const id='MO-20261217-SHPAAX',balance=(await s()).bank.balanceCents,stock=(await s()).stock;
+ const sale=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
+  items,paymentStatus:'paid',notes:'Mixed test shop cart'});
+ assert.equal(sale.status,200,JSON.stringify(sale.body));
+ assert.equal(sale.body.totalCents,11000);
+ const state=await s();
+ assert.equal(state.bank.balanceCents,balance+11000);
+ for(const item of items)assert.equal(state.stock[item.sku],stock[item.sku]-1);
+ const dupe=await call('/api/v2/shop-buy',{id,actor:'Tiff',buyer:'Ana',seller:'Tink',
+  items,paymentStatus:'paid',notes:'Mixed test shop cart'});
+ assert.equal(dupe.status,200);assert.equal(dupe.body.alreadyProcessed,true);
+ const pending=await call('/api/v2/shop-buy',{id:'MO-20261217-SHPAAZ',actor:'Tiff',buyer:'David',seller:'Tink',
+  items:[{sku:'med:bandages',quantity:1}],paymentStatus:'unpaid',notes:''});
+ assert.equal(pending.status,200,JSON.stringify(pending.body));
+ assert.equal((await s()).bank.balanceCents,balance+11000);
+ assert.ok((await s()).paymentLedger.some(e=>e.id==='MO-20261217-SHPAAZ'&&e.paymentStatus==='unpaid'));
+ const noStock=await call('/api/v2/shop-buy',{id:'MO-20261217-SHPBAD',actor:'Tiff',buyer:'Ana',seller:'Tink',
+  items:[{sku:'joint:gelato',quantity:900000}],paymentStatus:'paid',notes:''});
+ assert.equal(noStock.status,409,JSON.stringify(noStock.body));
+ assert.equal((await s()).bank.balanceCents,balance+11000);
+});
