@@ -8,7 +8,7 @@ const CATEGORIES=[['all','ALL GOODS'],['molly','MOLLY'],['medical','MEDICAL BAY'
 function catalog(){
  const med=(S.config?.medicalSupplies||[]).map(x=>({sku:x.sku,name:x.name,group:'medical',price:x.sku==='med:bandages'?0:50,tag:'TINK / APOTHECARY'}));
  const joints=(S.config?.greenhouseJoints||[]).map(x=>({sku:x.sku,name:x.name,group:'joints',price:10,tag:'GREENHOUSE / FAMILY'}));
- return [{sku:'product:molly',name:'Molly Pills',group:'molly',price:50,tag:'TIFF / ALCHEMIST'},...med,...joints];
+ return [{sku:'product:molly',name:'Molly Pills',group:'molly',price:100,tag:'TIFF / ALCHEMIST'},...med,...joints];
 }
 function count(sku){return Number((typeof S.stock==='function'?S.stock():{})?.[sku]||0);}
 function selected(){
@@ -46,7 +46,9 @@ function render(){
    '<h1>FAMILY <em>SHOP</em></h1>'+
    '<p>One shared checkout for Tiff’s Molly, Tink’s Medical Bay supplies and the Greenhouse’s finished joints.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
-    '<span>✚ MOLLY & OTHER MEDICAL <b>$50 EACH</b></span>'+    '<span>✚ BANDAGES <b>FREE</b></span>'+
+    '<span>⚗ MOLLY <b>$100 EACH</b></span>'+ 
+    '<span>✚ OTHER MEDICAL <b>$50 EACH</b></span>'+ 
+    '<span>✚ BANDAGES <b>FREE</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span><span>◫ STOCK ON HAND <b id="shop-stock-count">0</b></span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
@@ -102,10 +104,10 @@ async function verify(){
  if(!S.connected){S.error='Cloudflare is disconnected; shop checkout cannot save.';}
  else try{
    const v=await S.api('shop-catalog');
-   S.ready=v.priceRulesVersion==='free-bandages-v1'&&
+   S.ready=v.priceRulesVersion==='molly-100-v1'&&
      S.items.every(item=>v.prices?.[item.sku]===item.price*100);
-   S.error=S.ready?'':'The Cloudflare Worker has outdated shop prices. Checkout is disabled until bandages are FREE on the server too.';
- }catch(e){S.error='The updated free-bandages Worker has not been deployed. Checkout is disabled to prevent an incorrect charge: '+e.message;}
+   S.error=S.ready?'':'The Cloudflare Worker has outdated shop prices. Checkout is disabled until Molly is $100 and bandages are free on the server.';
+ }catch(e){S.error='The updated Family Shop Worker has not been deployed. Checkout is disabled to prevent an incorrect charge: '+e.message;}
  const banner=$('shop-backend-status');
  if(banner){banner.textContent=S.error||(S.ready?'✓ Shared shop backend confirmed. Stock and bank receipts will save normally.':'');banner.classList.toggle('fs-backend-ok',S.ready);}
  update();
