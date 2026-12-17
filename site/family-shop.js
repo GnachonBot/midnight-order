@@ -37,7 +37,7 @@ function render(){
  S.items=catalog();
  app.innerHTML='<div class="fs-root" id="family-shop-root">'+
    '<header class="fs-hero"><div><span class="fs-overline">THE MIDNIGHT ORDER / FAMILY STOREFRONT</span>'+
-   '<h1>THE <em>ORDER</em> SHOP</h1>'+
+   '<h1>FAMILY <em>SHOP</em></h1>'+
    '<p>One shared checkout for Tiff’s Molly, Tink’s Medical Bay supplies and the Greenhouse’s finished joints.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>✚ MOLLY & MEDICAL <b>$50 EACH</b></span>'+
