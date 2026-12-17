@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",shop:"Midnight Order Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -592,7 +592,7 @@ function alchemistBindScene(){
   $('alch-sfx-toggle')?.addEventListener('click',alchemistToggleSound);
 }
 
-function open(view,scroll=true){if(view==='weed')view='greenhouse';
+function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mollybuy')view='shop';
   if(S.view==='david'&&view!=='david')window.MIDNIGHT_DAVID_INTEL?.leave?.();
   if(S.view==='garage'&&view!=='garage')window.MIDNIGHT_ANA_GARAGE?.leave?.();
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
@@ -604,6 +604,9 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';
   else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});
   else if(view==='heists')window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='shop')window.MIDNIGHT_FAMILY_SHOP?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,
+    stock:()=>S.remote.stock,config:CFG,refresh});
   else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
@@ -933,6 +936,9 @@ function dossierPanelMarkup(p){
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
+      (p.id==='rick'?'<div class="medical-dossier-link"><h4>⌘ RICK’S IRONCLOUD • DELIRIUM VAULT</h4>'+
+      '<p>Encrypted RP wallet directory, Delirium collection ledger, Coke Run payouts and custom Ironkeeper checkouts. Shared D credits and debits are kept separately from the dollar bank.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="ironcloud">ENTER IRONCLOUD ↗</button></div>':'')+
       (p.id==='megan'?'<div class="medical-dossier-link"><h4>♛ MEGAN’S HEIST LEDGER • THE GLITCH</h4>'+
       '<p>Choose an operation, build the crew with a cut bar for every RP name, and record exact payout amounts after the heist finishes. Completed splits are sealed and remain visible to the family.</p>'+
       '<button type="button" class="dossier-game-btn" data-go="heists">OPEN THE HEIST PLANNING LEDGER ↗</button></div>':'')+
@@ -1212,7 +1218,7 @@ APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-ove
 ${inventoryReadinessMarkup()}
 ${earningsMarkup()}
 <div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
-${[['meth','◧','Meth production','12 bags / batch • $388 materials • $300 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['mollybuy','◉','Buy Molly','Members buy at $100 per pill; stock decreases'],['dcollect','◷','Collect D','Notify Discord now and after five hours'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections'],['dossiers','▣','Family dossiers','Classified family files • The Donna, member stories and costs']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
+${[['meth','◧','Meth production','12 bags / batch • $388 materials • $300 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['shop','◈','Family Shop','Molly and medical $50; joints $10 • one checkout'],['ironcloud','⌘','IronCloud • Delirium','Wallets, 5h collections, heists and Coke payout claims'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections'],['dossiers','▣','Family dossiers','Classified family files • The Donna, member stories and costs']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
 </div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;activateEarningsRotator();}
 function cokeEstimateInfo(){
   const x=S.remote.cokeEstimate||{},net=stockQty('product:coke');
@@ -1242,7 +1248,7 @@ function cokeEstimateInfo(){
 }
 function cokeRunPage(){
   const c=cokeEstimateInfo();
-  APP.innerHTML=page('Coke Run','Log a brick brought back to the chest. Every brick counts as 9–12 estimated Coke bags in stock. $500 pay per run.','OPERATIONS / COKE RUN')+offline()+`
+  APP.innerHTML=page('Coke Run','Log a brick brought back to the chest. Every brick counts as 9–12 estimated Coke bags in stock. $500 pay per run; optional 800 Delirium request.','OPERATIONS / COKE RUN')+offline()+`
 <div class="kpis coke-kpis">
 <div class="kpi"><div class="kpi-top"><span>COKE BRICKS IN CHEST</span></div><strong>${fmt(c.bricksInInventory)}</strong><small>Physically stored bricks in the stock ledger</small></div>
 <div class="kpi"><div class="kpi-top"><span>ESTIMATED COKE BAGS IN STOCK</span></div><strong>${fmt(c.minBags)}–${fmt(c.maxBags)}</strong><small>9–12 bags per uncounted brick; includes chest stock</small></div>
@@ -1258,6 +1264,9 @@ function cokeRunPage(){
 ${field('coke-run-actual','Already opened and counted bags? (OPTIONAL)','','number','min="1" max="1000000" step="1" placeholder="Leave blank for estimate"')}</div>
 <div class="form-grid" style="margin-top:14px">${field('coke-run-payee','Who gets $500? (RP name)',NAME.value.trim(),'text','maxlength="80"')}
 ${field('coke-run-label','Run label (optional)','','text','maxlength="65"')}</div>
+<label class="ic-coke-claim"><input type="checkbox" id="coke-run-delirium-request">
+  <span><b>⌘ REQUEST 800 DELIRIUM FOR THIS COKE RUN</b>
+  <small>This creates an UNPAID claim in Rick’s IronCloud. It only spends Delirium when Rick or another family member confirms payment there. The normal $500 owed remains separate.</small></span></label>
 <div class="form-group" style="margin-top:18px">${field('coke-run-notes','Notes (optional)','','text','maxlength="400"')}</div>
 ${note('Brick stock is estimated automatically.','The chest keeps the brick itself. Every recorded brick immediately appears as 9–12 estimated bags in the Coke Stock display. Molly use reduces the estimated amount; Powdered Milk remains separate.')}
 </section><aside class="card summary-card"><div class="summary-header"><span>COKE BRICK HAND-IN</span><strong>9–12 bags per brick</strong></div>
@@ -1266,7 +1275,8 @@ ${note('Brick stock is estimated automatically.','The chest keeps the brick itse
 <div class="summary-line"><span>Actually counted this run</span><strong id="coke-actual-preview">Not counted yet</strong></div>
 <div class="summary-line"><span>Possible total after hand-in</span><strong id="coke-possible-total">—</strong></div>
 <div class="summary-total"><span>CREW PAY OWED</span><strong>$500.00</strong></div>
-<p class="summary-note">The $500 is owed, NOT deducted from the bank until confirmed as paid.</p>
+<div class="summary-line"><span>DELIRIUM REQUEST</span><strong id="coke-delirium-preview">NO CLAIM</strong></div>
+<p class="summary-note">The $500 is owed, NOT deducted from the bank until confirmed as paid. Any requested Delirium claim remains unpaid until settled in IronCloud.</p>
 <div class="submit-area"><button type="button" class="button full" id="coke-run-submit">◆ Record bricks handed in</button>${identity()}</div></div></aside></div>
 <section class="card card-pad" style="margin-top:20px"><h2 class="panel-title">Optional: confirm converted bag counts</h2>
 <p class="panel-desc">If bricks have been converted into bags and you know the exact number, confirm it here. The brick is then removed from chest stock and replaced with the actual bag count, without an extra wage.</p>
@@ -1278,6 +1288,7 @@ ${note('Brick stock is estimated automatically.','The chest keeps the brick itse
 </section>`;
   $('coke-run-bricks').addEventListener('input',updateCokeRunPreview);
   $('coke-run-actual').addEventListener('input',updateCokeRunPreview);
+  $('coke-run-delirium-request').addEventListener('change',updateCokeRunPreview);
   $('coke-run-submit').addEventListener('click',submitCokeRun);
   APP.querySelectorAll('[data-coke-confirm]').forEach(button=>button.addEventListener('click',()=>confirmCokeBags(button.dataset.cokeConfirm)));
   updateCokeRunPreview();
@@ -1290,6 +1301,7 @@ function updateCokeRunPreview(){
   $('coke-preview-bricks').textContent=fmt(bricks);
   $('coke-run-estimate').textContent=fmt(low)+'–'+fmt(high);
   $('coke-actual-preview').textContent=actualRaw?fmt(actual)+' bags':'Not counted yet';
+  $('coke-delirium-preview').textContent=$('coke-run-delirium-request')?.checked?'800 D • REQUESTED':'NO CLAIM';
   // Work from the raw Coke balance. A previously-clamped 0 would hide old consumption
   // and incorrectly suggest every new brick yields bags that are still available.
   const net=stockQty('product:coke'),rawMin=net+c.minBags+(actualRaw?actual:low),rawMax=net+c.maxBags+(actualRaw?actual:high);
@@ -1306,9 +1318,12 @@ async function submitCokeRun(){
   const estimate=(bricks*9)+'–'+(bricks*12);
   const msg='Hand in '+bricks+' Coke brick(s)?\n\nEstimated output: '+estimate+' bags (9–12 per brick).\n'+
     (actualRaw?'ACTUAL bags counted: '+actual+' (added to confirmed stock).':'Brick goes into chest stock now. Estimated bag stock increases by 9–12 per brick; counted bags stay unchanged.')+
-    '\n\n$500 crew pay will be recorded as OWED (not paid yet).\nBricks are automatically added to chest stock. Powdered Milk is tracked separately.';
+    '\n\n$500 crew pay will be recorded as OWED (not paid yet).'+
+    ($('coke-run-delirium-request')?.checked?'\n800 DELIRIUM will be requested from IronCloud (NOT immediately paid).':'')+
+    '\nBricks are automatically added to chest stock. Powdered Milk is tracked separately.';
   if(!confirm(msg))return;
-  await send('production',{product:'coke',batches:1,bricksHandedIn:bricks,made:actual,ingredients:[],payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
+  await send('production',{product:'coke',batches:1,bricksHandedIn:bricks,made:actual,ingredients:[],deliriumRequested:!!$('coke-run-delirium-request')?.checked,
+    payee:$('coke-run-payee').value.trim()||NAME.value.trim(),batchLabel:$('coke-run-label').value.trim(),notes:$('coke-run-notes').value.trim()},'production-coke');
 }
 
 async function confirmCokeBags(runId){
@@ -2329,9 +2344,19 @@ function bankRows(){return (S.remote.events||[]).filter(e=>e.bankDeltaCents!==0|
 function dCollectPage(){const last=S.remote.dCollection;const due=last?new Date(last.dueAt):null;const overdue=!!last&&!last.remindedAt&&due.getTime()<=Date.now();const reminder=last?.remindedAt?'Five-hour reminder sent':overdue?'D is due NOW':last?'Waiting for five-hour reminder':'No collection recorded yet';
 APP.innerHTML=page('Collect D','Log RP server D collections. Discord is alerted now and again when five hours pass.','SERVER / D COLLECTIONS')+offline()+`
 <div class="kpis"><div class="kpi"><div class="kpi-top"><span>LAST COLLECTION</span></div><strong>${last?date(last.collectedAt):'Not logged'}</strong><small>${last?rpName(last.actor):'No record'}</small></div><div class="kpi"><div class="kpi-top"><span>NEXT COLLECTION DUE</span></div><strong>${due?date(last.dueAt):'—'}</strong><small>${last?'Five hours after the last collection':'Collect D and log it below'}</small></div><div class="kpi"><div class="kpi-top"><span>DISCORD REMINDER</span></div><strong class="d-reminder-state">${esc(reminder)}</strong><small>Cloudflare Cron Trigger required</small></div></div>
-<div class="form-layout" style="margin-top:18px"><section class="card card-pad"><h2 class="panel-title">Mark D collected</h2><p class="panel-desc">After collecting D in RP, press this button. It logs your RP name, posts to Discord immediately and starts a new five-hour collection reminder.</p><div class="form-group">${field('d-notes','Collection notes (optional)','','text','maxlength="300"')}</div><div class="submit-area" style="margin-top:20px"><button type="button" class="button full" id="d-collect-submit">✓ D Collected — notify Discord</button>${identity()}</div>${note('Automated Discord alert.','Once a Cron Trigger runs every minute on Cloudflare, a second message is sent when five hours have passed. The website does not need to stay open.')}</section>
+<div class="form-layout" style="margin-top:18px"><section class="card card-pad"><h2 class="panel-title">Mark D collected</h2><p class="panel-desc">After collecting D in RP, press this button. It logs your RP name, posts to Discord immediately and starts a new five-hour collection reminder.</p><div class="form-grid">${field('d-delirium-amount','Delirium received (D) • optional','0','number','min="0" max="100000000" step="1"')}
+${field('d-notes','Collection notes (optional)','','text','maxlength="300"')}</div>
+<p class="panel-desc">The Delirium amount also appears in Rick’s <button type="button" class="small-link" data-go="ironcloud">IronCloud treasury ↗</button>. D reminders still run every five hours.</p><div class="submit-area" style="margin-top:20px"><button type="button" class="button full" id="d-collect-submit">✓ D Collected — notify Discord</button>${identity()}</div>${note('Automated Discord alert.','Once a Cron Trigger runs every minute on Cloudflare, a second message is sent when five hours have passed. The website does not need to stay open.')}</section>
 <aside class="card card-pad"><h2 class="panel-title">Recent collections</h2><div class="report-list">${(S.remote.dCollections||[]).length?(S.remote.dCollections||[]).slice(0,8).map(x=>`<div class="report-row"><div><strong>${rpName(x.actor)} collected D</strong><small>${date(x.collectedAt)} • Due ${date(x.dueAt)}</small><small>${x.remindedAt?'Reminder sent':'Reminder not sent yet'}</small></div><span class="mono">${esc(x.id.slice(-6))}</span></div>`).join(''):'<div class="empty">No D collections recorded yet.</div>'}</div></aside></div>`;
-$('d-collect-submit').addEventListener('click',async()=>{if(!actor())return;if(!confirm('Have you collected D from the RP server?\n\nThis posts to Discord now and resets the five-hour timer.'))return;await send('d-collect',{notes:$('d-notes').value},'d-collect');});}
+$('d-collect-submit').addEventListener('click',async()=>{
+  if(!actor())return;
+  const deliriumAmount=Number($('d-delirium-amount')?.value);
+  if(!Number.isSafeInteger(deliriumAmount)||deliriumAmount<0||deliriumAmount>100000000){
+   notify('Enter a whole Delirium amount, 0–100,000,000.','error');return;
+  }
+  if(!confirm('Have you collected D from the RP server?\n\nCredit '+fmt(deliriumAmount)+' Delirium to IronCloud and restart the five-hour reminder?'))return;
+  await send('d-collect',{notes:$('d-notes').value,deliriumAmount},'d-collect');
+});}
 function bankPage(){const b=S.remote.bank,rows=bankRows();APP.innerHTML=page('Joint bank','Recorded group money, payments still owed and every money movement.','TREASURY / SHARED BANK')+offline()+`<div class="kpis"><div class="kpi"><div class="kpi-top"><span>RECORDED BALANCE</span><span class="kpi-icon">＄</span></div><strong id="bank-current">${cash(b.balanceCents)}</strong><small>Starting from $0; enter existing funds as a deposit</small></div><div class="kpi"><div class="kpi-top"><span>PAID OUT</span></div><strong>${cash(b.outCents)}</strong><small>Settled only</small></div><div class="kpi"><div class="kpi-top"><span>OWED TO MEMBERS</span></div><strong>${cash(b.owedCents)}</strong><small>Still awaiting group payment</small></div><div class="kpi"><div class="kpi-top"><span>OWED TO THE GROUP</span></div><strong>${cash(b.receivableCents)}</strong><small>Unsettled sales</small></div></div>
 ${note('When does money change?', 'NOT PAID receipts do not change this balance. When you confirm money SENT to a member, it is subtracted ONCE. When you confirm money RECEIVED from a member, it is added ONCE. Use the Payments page to see who has and has not paid.')}
 <section class="card card-pad medical-bank-linked" style="margin-bottom:18px">
