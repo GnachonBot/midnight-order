@@ -156,7 +156,8 @@ function update(){
     (p.tags?.length?'<div class="ag-tags">'+p.tags.map(t=>'<span>#'+safe(t)+'</span>').join('')+'</div>':'')+
     '<div class="ag-file-foot"><small>LOCATION '+Number(p.x).toFixed(1)+', '+Number(p.y).toFixed(1)+
       '</small><small>UPDATED BY '+safe(p.updatedBy||'Unknown')+' • '+stamp(p.updatedAt)+'</small></div>'+
-    '<div class="ag-file-actions"><button type="button" class="ag-btn primary" id="ag-edit">✎ Edit file</button>'+
+    '<div class="ag-file-actions"><button type="button" class="ag-btn" id="ag-back">← All garage spots</button>'+
+    '<button type="button" class="ag-btn primary" id="ag-edit">✎ Edit file</button>'+
     '<button type="button" class="ag-btn" id="ag-show">⌖ Zoom here</button>'+
     '<button type="button" class="ag-btn danger" id="ag-delete">Delete</button></div></article>';
  }
@@ -264,6 +265,7 @@ function bind(){
    if(e.target.closest('#ag-new-category')){void addCategory();return;}
    if(e.target.closest('#ag-sync')){void load();return;}
    if(e.target.closest('#ag-reset')){G.map?.fitBounds([[0,0],[8192,8192]]);return;}
+   if(e.target.closest('#ag-back')){G.selected='';update();return;}
    if(e.target.closest('#ag-edit')){const p=G.pins.find(x=>x.id===G.selected);if(p)openEditor(p);return;}
    if(e.target.closest('#ag-show')){select(G.selected,true);return;}
    if(e.target.closest('#ag-delete')){void del();return;}
