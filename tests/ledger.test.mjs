@@ -3206,7 +3206,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
- assert.match(html,/family-shop\.js\?v=family-nav-v1-20261217/);
+ assert.match(html,/family-shop\.js\?v=free-bandages-v1-20261217/);
  assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
  assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
