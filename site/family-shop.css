@@ -57,3 +57,8 @@
 
 /* Incompatible Workers must not look like a working family checkout. */
 .fs-warning.fs-backend-ok{background:#173a2a7a;border-color:#7bc69d;color:#b7f0c9}
+
+/* Complimentary bandages are visibly distinct from charged medical items. */
+.fs-product.fs-free{border-color:#7cdbb2;box-shadow:inset 0 0 0 1px #7cdbb229,0 0 18px #62dca31a}
+.fs-product.fs-free .fs-price{color:#b9f6cf;letter-spacing:.06em}
+.fs-product.fs-free .fs-item-icon{color:#b9f6cf}
