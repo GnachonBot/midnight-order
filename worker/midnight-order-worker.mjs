@@ -828,6 +828,217 @@ async function moDavidDelete(env,body,origin){
   return json({ok:true,deleted:true,id,kind,deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
 }
 
+
+/* Megan's heist ledger: planned or completed GTA RP jobs, with exact cent
+ * allocations. Informational payout statements ONLY: never mutates mo_events,
+ * bank balances, payment receipts or stock without a separate bank action. */
+const MO_HEIST_TYPES=new Set([
+ 'fleeca','prison_break','humane_labs','series_a','pacific_standard',
+ 'doomsday','diamond_casino','cayo_perico','union_depository','auto_shop',
+ 'salvage_yard','custom'
+]);
+const MO_HEIST_TABLE=`CREATE TABLE IF NOT EXISTS mo_megan_heists (
+  id TEXT PRIMARY KEY,heist_type TEXT NOT NULL,title TEXT NOT NULL,
+  participants_json TEXT NOT NULL,status TEXT NOT NULL,
+  income_cents INTEGER NOT NULL DEFAULT 0,notes TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL,completed_at TEXT NOT NULL DEFAULT ''
+)`;
+async function moHeistEnsure(env){await env.DB.prepare(MO_HEIST_TABLE).run();}
+function moHeistPayouts(totalCents,participants){
+  const shares=participants.map((p,i)=>{
+    const raw=totalCents*p.percent;
+    return {...p,amountCents:Math.floor(raw/100),remainder:raw%100,index:i};
+  });
+  let remaining=totalCents-shares.reduce((sum,p)=>sum+p.amountCents,0);
+  const priority=[...shares].sort((a,b)=>b.remainder-a.remainder||a.index-b.index);
+  for(let i=0;i<remaining;i++)priority[i].amountCents++;
+  return shares.map(({name,percent,amountCents})=>({name,percent,amountCents}));
+}
+function moHeistParse(row){
+  const participants=JSON.parse(row.participants_json),incomeCents=Number(row.income_cents);
+  return {id:row.id,heistType:row.heist_type,title:row.title,
+    status:row.status,participants,notes:row.notes,incomeCents,
+    payouts:row.status==='completed'?moHeistPayouts(incomeCents,participants):[],
+    createdBy:row.created_by,updatedBy:row.updated_by,createdAt:row.created_at,
+    updatedAt:row.updated_at,completedAt:row.completed_at,revision:Number(row.revision)};
+}
+async function moHeistList(env,origin){
+  await moHeistEnsure(env);
+  const rows=await env.DB.prepare('SELECT * FROM mo_megan_heists ORDER BY updated_at DESC,id DESC LIMIT 250').all();
+  return json({ok:true,heists:(rows.results||[]).map(moHeistParse),
+    noBankChange:true,noStockChange:true},200,origin);
+}
+async function moHeistSave(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor),revision=body.revision;
+  assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid heist file revision');
+  const type=body.heistType;
+  assert(MO_HEIST_TYPES.has(type),'Select a recognised GTA heist or Custom');
+  const title=mo2Text(body.title,100,'Heist name',true);
+  const notes=mo2Text(body.notes??'',1500,'Heist planning notes');
+  const status=body.status;
+  assert(status==='planning'||status==='completed','Choose planning or completed');
+  const parts=body.participants;
+  assert(Array.isArray(parts)&&parts.length>=1&&parts.length<=80,
+    'Add between 1 and 80 named crew members');
+  const seen=new Set(),participants=parts.map((p,i)=>{
+    assert(p&&typeof p==='object','Invalid crew member '+(i+1));
+    const person=mo2Text(p.name,70,'Crew member name',true),key=person.toLowerCase();
+    assert(!seen.has(key),'A crew member appears twice: '+person);seen.add(key);
+    assert(Number.isInteger(p.percent)&&p.percent>=1&&p.percent<=100,
+      'Each cut must be a whole percentage between 1% and 100%');
+    return {name:person,percent:p.percent};
+  });
+  assert(participants.reduce((sum,p)=>sum+p.percent,0)===100,
+    'Crew payout percentages must total exactly 100%');
+  const incomeCents=status==='completed'?mo2Cents(body.income,'Heist income'):0;
+  if(status==='completed')assert(incomeCents>0,'Enter a positive completed heist income');
+  await moHeistEnsure(env);
+  const now=new Date().toISOString();
+  if(revision===0){
+    try{
+      await env.DB.prepare(`INSERT INTO mo_megan_heists
+        (id,heist_type,title,participants_json,status,income_cents,notes,
+        created_by,updated_by,revision,created_at,updated_at,completed_at)
+        VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?)`)
+        .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
+          author,author,now,now,status==='completed'?now:'').run();
+    }catch(error){
+      if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))
+        fail('That heist reference already exists; reload the heist board.',409);
+      throw error;
+    }
+  }else{
+    const prior=await env.DB.prepare('SELECT status,revision FROM mo_megan_heists WHERE id=?').bind(id).first();
+    assert(prior&&Number(prior.revision)===revision,
+      'This heist was changed by someone else. Reload the board.',409);
+    assert(prior.status!=='completed','Completed heist payouts are sealed and cannot be changed',409);
+    const result=await env.DB.prepare(`UPDATE mo_megan_heists SET
+      heist_type=?,title=?,participants_json=?,status=?,income_cents=?,notes=?,
+      updated_by=?,revision=revision+1,updated_at=?,completed_at=?
+      WHERE id=? AND revision=? AND status='planning'`)
+      .bind(type,title,JSON.stringify(participants),status,incomeCents,notes,author,
+        now,status==='completed'?now:'',id,revision).run();
+    assert(result.meta?.changes===1,'This heist changed before your save. Reload.',409);
+  }
+  const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
+  return json({ok:true,record:moHeistParse(row),noBankChange:true,noStockChange:true},200,origin);
+}
+async function moHeistDelete(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor);
+  assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid file revision');
+  await moHeistEnsure(env);
+  const result=await env.DB.prepare(
+    "DELETE FROM mo_megan_heists WHERE id=? AND revision=? AND status='planning'")
+    .bind(id,body.revision).run();
+  assert(result.meta?.changes===1,'Only unchanged planning heists may be deleted.',409);
+  return json({ok:true,deleted:true,deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
+}
+
+/* Ana's Garage: purple GTA V drop-spot, jump and lookout atlas.
+ * Shares the same map coordinate system as David, but isolated D1 tables. */
+const MO_ANA_PIN_CATEGORIES=new Set([
+ 'drop','pickup','jump','rats','garage','storage','route','other'
+]);
+const MO_ANA_GARAGE_TABLE=`CREATE TABLE IF NOT EXISTS mo_ana_garage (
+  id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,
+  pos_x REAL NOT NULL,pos_y REAL NOT NULL,expected TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',approach TEXT NOT NULL DEFAULT '',
+  caution TEXT NOT NULL DEFAULT '',contact TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',status TEXT NOT NULL DEFAULT 'active',
+  created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,updated_at TEXT NOT NULL
+)`;
+const MO_ANA_CATEGORY_TABLE=`CREATE TABLE IF NOT EXISTS mo_ana_garage_categories (
+  id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL
+)`;
+async function moAnaEnsure(env){
+  await env.DB.prepare(MO_ANA_GARAGE_TABLE).run();
+  await env.DB.prepare(MO_ANA_CATEGORY_TABLE).run();
+}
+function moAnaParse(row){
+  return {id:row.id,title:row.title,category:row.category,
+    x:Number(row.pos_x),y:Number(row.pos_y),expected:row.expected,
+    instructions:row.instructions,approach:row.approach,caution:row.caution,
+    contact:row.contact,tags:JSON.parse(row.tags_json||'[]'),status:row.status,
+    createdBy:row.created_by,updatedBy:row.updated_by,revision:Number(row.revision),
+    createdAt:row.created_at,updatedAt:row.updated_at};
+}
+async function moAnaList(env,origin){
+  await moAnaEnsure(env);
+  const [pins,categories]=await Promise.all([
+    env.DB.prepare('SELECT * FROM mo_ana_garage ORDER BY updated_at DESC,id DESC LIMIT 500').all(),
+    env.DB.prepare('SELECT id,name FROM mo_ana_garage_categories ORDER BY name LIMIT 150').all()
+  ]);
+  return json({ok:true,pins:(pins.results||[]).map(moAnaParse),
+    categories:categories.results||[],noBankChange:true,noStockChange:true},200,origin);
+}
+async function moAnaCategorySave(env,body,origin){
+  const author=name(body.actor),label=mo2Text(body.name,45,'Garage category',true);
+  const slug=label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  assert(slug.length>=2&&slug.length<=40,'Choose a category name with at least two letters');
+  const id='custom-'+slug;await moAnaEnsure(env);
+  await env.DB.prepare('INSERT OR IGNORE INTO mo_ana_garage_categories(id,name,created_by,created_at) VALUES(?,?,?,?)')
+    .bind(id,label,author,new Date().toISOString()).run();
+  const record=await env.DB.prepare('SELECT id,name FROM mo_ana_garage_categories WHERE id=?').bind(id).first();
+  return json({ok:true,category:record,noBankChange:true,noStockChange:true},200,origin);
+}
+async function moAnaSave(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor),revision=body.revision;
+  assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid garage record revision');
+  const category=body.category;let valid=MO_ANA_PIN_CATEGORIES.has(category);
+  await moAnaEnsure(env);
+  if(!valid&&typeof category==='string'&&category.startsWith('custom-')){
+    valid=!!await env.DB.prepare('SELECT id FROM mo_ana_garage_categories WHERE id=?').bind(category).first();
+  }
+  assert(valid,'Choose an existing garage map category');
+  const title=mo2Text(body.title,100,'Map spot name',true);
+  const x=moDavidCoordinates(body.x,'Map X'),y=moDavidCoordinates(body.y,'Map Y');
+  const expected=mo2Text(body.expected??'',900,'Vehicle or items expected');
+  const instructions=mo2Text(body.instructions??'',2200,'Drop instructions');
+  const approach=mo2Text(body.approach??'',1000,'Approach and jump notes');
+  const caution=mo2Text(body.caution??'',1000,'Risks and lookout notes');
+  const contact=mo2Text(body.contact??'',100,'RP contact');
+  const tags=moDavidArray(body.tags,'garage search tags',12,45);
+  const status=body.status||'active';
+  assert(['active','watch','retired'].includes(status),'Choose active, watch or retired');
+  const now=new Date().toISOString();
+  if(revision===0){
+    try{
+      await env.DB.prepare(`INSERT INTO mo_ana_garage
+        (id,title,category,pos_x,pos_y,expected,instructions,approach,caution,contact,
+        tags_json,status,created_by,updated_by,revision,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+        .bind(id,title,category,x,y,expected,instructions,approach,caution,contact,
+          JSON.stringify(tags),status,author,author,now,now).run();
+    }catch(error){
+      if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(error)))
+        fail('This garage reference already exists. Reload the map.',409);
+      throw error;
+    }
+  }else{
+    const result=await env.DB.prepare(`UPDATE mo_ana_garage SET
+      title=?,category=?,pos_x=?,pos_y=?,expected=?,instructions=?,approach=?,caution=?,
+      contact=?,tags_json=?,status=?,updated_by=?,revision=revision+1,updated_at=?
+      WHERE id=? AND revision=?`)
+      .bind(title,category,x,y,expected,instructions,approach,caution,contact,
+        JSON.stringify(tags),status,author,now,id,revision).run();
+    assert(result.meta?.changes===1,'This spot was edited elsewhere. Refresh the map.',409);
+  }
+  const row=await env.DB.prepare('SELECT * FROM mo_ana_garage WHERE id=?').bind(id).first();
+  return json({ok:true,record:moAnaParse(row),noBankChange:true,noStockChange:true},200,origin);
+}
+async function moAnaDelete(env,body,origin){
+  const id=mo2NewId(body.id),author=name(body.actor);
+  assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid spot revision');
+  await moAnaEnsure(env);
+  const result=await env.DB.prepare('DELETE FROM mo_ana_garage WHERE id=? AND revision=?')
+    .bind(id,body.revision).run();
+  assert(result.meta?.changes===1,'This spot changed since it was opened. Refresh first.',409);
+  return json({ok:true,deleted:true,deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
+}
+
 const MO_DOSSIER_TABLE="CREATE TABLE IF NOT EXISTS mo_family_dossiers(id TEXT PRIMARY KEY,description TEXT NOT NULL DEFAULT '',history TEXT NOT NULL DEFAULT '',photo TEXT NOT NULL DEFAULT '',updated_by TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '')";
 function moDossierPhoto(raw){
   assert(typeof raw==='string','Photo must be an image URL or an uploaded picture');
@@ -1908,14 +2119,14 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
@@ -1923,6 +2134,8 @@ export default {
       if(path==="/api/v2/dossiers")return await moDossierList(env,origin);
       if(path==="/api/v2/logistics")return await moLogisticsList(env,origin);
       if(path==="/api/v2/david-intel")return await moDavidList(env,origin);
+      if(path==="/api/v2/megan-heists")return await moHeistList(env,origin);
+      if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
       // Personnel edits are independent of Discord and do not touch the ledger.
@@ -1943,6 +2156,18 @@ export default {
         const body=await parseBody(request,320000);
         return path==="/api/v2/david-save"
           ?await moDavidSave(env,body,origin):await moDavidDelete(env,body,origin);
+      }
+      if(path==="/api/v2/megan-heist-save"||path==="/api/v2/megan-heist-delete"){
+        const body=await parseBody(request,18000);
+        return path.endsWith('-save')?await moHeistSave(env,body,origin):
+          await moHeistDelete(env,body,origin);
+      }
+      if(path==="/api/v2/ana-garage-save"||path==="/api/v2/ana-garage-delete"||
+         path==="/api/v2/ana-garage-category"){
+        const body=await parseBody(request,15000);
+        return path.endsWith('-save')?await moAnaSave(env,body,origin):
+          path.endsWith('-delete')?await moAnaDelete(env,body,origin):
+          await moAnaCategorySave(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
