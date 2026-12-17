@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -594,13 +594,17 @@ function alchemistBindScene(){
 
 function open(view,scroll=true){if(view==='weed')view='greenhouse';
   if(S.view==='david'&&view!=='david')window.MIDNIGHT_DAVID_INTEL?.leave?.();
+  if(S.view==='garage'&&view!=='garage')window.MIDNIGHT_ANA_GARAGE?.leave?.();
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
   const enteringAlchemy=view==='molly'&&S.view!=='molly';
   if(enteringLogistics)logisticsPlayGlitchSound();
   if(enteringAlchemy)alchemistPlaySound();
   else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
   if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);
-  else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});
+  else if(view==='heists')window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -929,12 +933,20 @@ function dossierPanelMarkup(p){
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
+      (p.id==='megan'?'<div class="medical-dossier-link"><h4>♛ MEGAN’S HEIST LEDGER • THE GLITCH</h4>'+
+      '<p>Choose an operation, build the crew with a cut bar for every RP name, and record exact payout amounts after the heist finishes. Completed splits are sealed and remain visible to the family.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="heists">OPEN THE HEIST PLANNING LEDGER ↗</button></div>':'')+
+      (p.id==='ana'?'<div class="medical-dossier-link"><h4>◆ ANA’S GARAGE • THE KNIGHTMARE ATLAS</h4>'+
+      '<p>Purple GTA V vehicle intelligence: shared drop spots, pickups, jump routes, lookout and rat spots, car expectations, and notes about each location.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="garage">ENTER ANA’S GARAGE ATLAS ↗</button></div>':'')+
       (p.id==='david'?'<div class="medical-dossier-link"><h4>⌖ DAVID’S CITY INTELLIGENCE • SCOUT ARCHIVE</h4>'+
       '<p>Shared GTA V map intelligence, marked locations, gang-territory reports and files on known in-game people. Everyone in the family can add scouting records under their RP name.</p>'+
       '<button type="button" class="dossier-game-btn" data-go="david">OPEN THE CITY INTELLIGENCE MAP ↗</button></div>':'')+
       (p.id==='tink'?'<div class="medical-dossier-link"><h4>✚ TINK’S MEDICAL BAY • LIVE CHEST STOCK</h4>'+
       '<div class="dossier-game-metrics">'+MEDICAL_SUPPLIES.map(item=>'<div><small>'+esc(item.name)+'</small><strong>'+fmt(stockQty(item.sku))+'</strong></div>').join('')+'</div>'+
-      '<p>Shared inventory • receipts and payments are logged in the same bank and activity ledger as other family supplies.</p>'+
+      '<h4>❧ JOINT CABINET • SHARED STOCK</h4>'+
+      '<div class="dossier-game-metrics">'+GREENHOUSE_JOINTS.map(item=>'<div><small>'+esc(item.name)+'</small><strong>'+fmt(stockQty(item.sku))+'</strong></div>').join('')+'</div>'+
+      '<p>Medical supplies and greenhouse joint varieties share the live stock ledger. Joint production and use remain managed in the Greenhouse.</p>'+
       '<button type="button" class="dossier-game-btn" data-go="medical">ENTER THE MEDICAL BAY ↗</button></div>':'')+
       '<p>Self-reported RP ledger records; these totals are not the joint bank balance.</p></div>';
     case 'activity':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">04 / FIELD NOTES</span><h3>Recent movements</h3><ol class="dossier-game-activity">'+dossierActivity(p)+'</ol></div>';
@@ -1386,6 +1398,26 @@ function medicalRecentMarkup(limit=8){
       '<span class="medical-entry-amount">'+esc(badge)+'</span></div>';
   }).join(''):'<p class="panel-desc">No Medical Bay transactions have been recorded yet. Purchases and usage will appear here and in the full report log.</p>';
 }
+function medicalJointCabinetMarkup(){
+  const total=GREENHOUSE_JOINTS.reduce((sum,i)=>sum+Math.max(0,stockQty(i.sku)),0);
+  const cards=GREENHOUSE_JOINTS.map((item,index)=>
+    '<article class="medical-joint-card">'+
+      '<span class="medical-joint-stamp">CABINET / '+String(index+1).padStart(2,'0')+'</span>'+
+      '<span class="medical-joint-name">'+esc(item.name)+'</span>'+
+      '<strong data-med-joint-stock="'+esc(item.sku)+'">'+fmt(stockQty(item.sku))+'</strong>'+
+      '<small>Joints recorded in the shared family chest</small></article>'
+  ).join('');
+  return '<section class="card card-pad medical-joint-cabinet" aria-label="Shared joint stock cabinet">'+
+    '<div class="medical-joint-heading"><div><span class="medical-overline">✚ APOTHECARY / BOTANISTS • SHARED CABINET</span>'+
+      '<h3>Medicinal Joint Cabinet</h3><p>Ice and Frost supply the varieties. Tink can see exactly what remains in the joint chest.</p></div>'+
+      '<div class="medical-joint-total"><small>ALL JOINT VARIETIES</small>'+
+      '<strong id="medical-joint-total">'+fmt(total)+'</strong><span>IN SHARED STOCK</span></div></div>'+
+    '<div class="medical-joint-grid">'+cards+'</div>'+
+    '<div class="medical-joint-foot"><p>These are the same live <strong>joint: stock figures</strong> used by the Greenhouse, not a second inventory. Log joint rolling, use or withdrawals there so both sections stay accurate.</p>'+
+      '<div class="medical-controls"><button class="button button-quiet" type="button" data-go="greenhouse">❧ Open Greenhouse / Log joints ↗</button>'+
+      '<button class="button button-quiet" type="button" data-go="stock">◫ Correct joint stock ↗</button></div></div></section>';
+}
+
 function medicalPage(){
   const ready=medicalBaySupported();
   const total=MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0);
@@ -1430,6 +1462,7 @@ function medicalPage(){
     <div class="medical-stock-grid">${cards}</div>
     <p class="medical-note">Medical supply prices are now set for all six items, including Ephedriane and Promethazine. You can adjust the actual unit prices on individual receipts if needed. PAID purchases deduct from the joint bank; PENDING or NOT PAID purchases appear in Payments. Earlier receipts keep their original values.</p>
   </section>
+  ${medicalJointCabinetMarkup()}
   <div class="medical-bay-workspace">
     <section class="card card-pad">
       <div class="medical-panel-heading"><span class="medical-panel-icon">＋</span><div>
@@ -1618,6 +1651,9 @@ function syncMedicalLive(){
     el.textContent=fmt(q);el.classList.toggle('negative',q<0);
   });
   APP.querySelectorAll('[data-med-stock-inline]').forEach(el=>el.textContent=fmt(stockQty(el.dataset.medStockInline)));
+  APP.querySelectorAll('[data-med-joint-stock]').forEach(el=>el.textContent=fmt(stockQty(el.dataset.medJointStock)));
+  if($('medical-joint-total'))$('medical-joint-total').textContent=fmt(
+    GREENHOUSE_JOINTS.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0));
   if($('medical-total-items'))$('medical-total-items').textContent=fmt(MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0))+' total items recorded';
   if($('medical-bank-balance'))$('medical-bank-balance').textContent=cash(S.remote.bank?.balanceCents||0);
   if($('medical-bank-owed'))$('medical-bank-owed').textContent=cash(S.remote.bank?.owedCents||0);
