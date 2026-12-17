@@ -6,7 +6,7 @@ const $=id=>document.getElementById(id),root=()=>$('family-shop-root'),safe=x=>S
  fmt=x=>Number(x||0).toLocaleString('en-US');
 const CATEGORIES=[['all','ALL GOODS'],['molly','MOLLY'],['medical','MEDICAL BAY'],['joints','JOINTS']];
 function catalog(){
- const med=(S.config?.medicalSupplies||[]).map(x=>({sku:x.sku,name:x.name,group:'medical',price:50,tag:'TINK / APOTHECARY'}));
+ const med=(S.config?.medicalSupplies||[]).map(x=>({sku:x.sku,name:x.name,group:'medical',price:x.sku==='med:bandages'?0:50,tag:'TINK / APOTHECARY'}));
  const joints=(S.config?.greenhouseJoints||[]).map(x=>({sku:x.sku,name:x.name,group:'joints',price:10,tag:'GREENHOUSE / FAMILY'}));
  return [{sku:'product:molly',name:'Molly Pills',group:'molly',price:50,tag:'TIFF / ALCHEMIST'},...med,...joints];
 }
@@ -26,10 +26,16 @@ function update(){
  $('shop-total').textContent=money(amount);
  const validation=results.length&&results.every(x=>Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=count(x.sku));
  $('shop-submit').disabled=!validation||!S.connected||!S.ready||S.saving;
+ const freeOrder=results.length>0&&amount===0;
+ $('shop-submit').textContent=freeOrder?'✚ CONFIRM FREE BANDAGES':'◈ CONFIRM & RECORD PURCHASE';
+ // Free-only bandage orders never create a payable balance.
+ root().querySelector('.fs-payment').style.display=freeOrder?'none':'';
  $('shop-stock-count').textContent=fmt(S.items.reduce((sum,x)=>sum+Math.max(0,count(x.sku)),0));
  root().querySelectorAll('[data-shop-in-stock]').forEach(el=>el.textContent=fmt(count(el.dataset.shopInStock)));
- $('shop-help').textContent=validation?'Ready to record '+fmt(results.reduce((s,p)=>s+p.quantity,0))+
-  ' items at fixed in-game prices. Unpaid is selected by default.':
+ $('shop-help').textContent=validation?(freeOrder?
+  'Bandages are FREE. This records the stock deduction with no payment or bank change.':
+  'Ready to record '+fmt(results.reduce((s,p)=>s+p.quantity,0))+
+  ' items at fixed in-game prices. Unpaid is selected by default.'):
   'Choose available items, using whole quantities no higher than the shared stock.';
 }
 function render(){
@@ -40,7 +46,7 @@ function render(){
    '<h1>FAMILY <em>SHOP</em></h1>'+
    '<p>One shared checkout for Tiff’s Molly, Tink’s Medical Bay supplies and the Greenhouse’s finished joints.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
-    '<span>✚ MOLLY & MEDICAL <b>$50 EACH</b></span>'+
+    '<span>✚ MOLLY & OTHER MEDICAL <b>$50 EACH</b></span>'+    '<span>✚ BANDAGES <b>FREE</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
@@ -61,7 +67,7 @@ function render(){
     '<label class="fs-field">RECEIPT NOTES (OPTIONAL)<input id="shop-notes" maxlength="400" placeholder="In-game sale details"></label>'+
     '<p class="fs-hint" id="shop-help"></p>'+
     '<button type="button" id="shop-submit" class="fs-checkout" disabled>◈ CONFIRM & RECORD PURCHASE</button>'+
-    '<p class="fs-footnote">Paid sales credit the dollar bank once. Unpaid and pending orders are visible in Payments. Stock is removed as soon as the sale is recorded.</p>'+
+    '<p class="fs-footnote">Free bandages never create a bill. Paid sales credit the dollar bank once; unpaid and pending charges appear in Payments. Stock is removed when a sale or free issue is recorded.</p>'+
     '<div class="fs-links"><button type="button" data-go="payment">PAYMENTS ↗</button>'+
      '<button type="button" data-go="stock">STOCK ↗</button>'+
      '<button type="button" data-go="medical">MEDICAL BAY ↗</button></div>'+
@@ -85,7 +91,8 @@ function products(){
   const icon=x.group==='joints'?'❧':x.group==='medical'?'✚':'⚗';
   return '<article class="fs-product '+safe(x.group)+'"><div class="fs-product-top"><span class="fs-item-icon">'+icon+'</span>'+
     '<span class="fs-item-group">'+safe(x.tag)+'</span></div>'+
-    '<h3>'+safe(x.name)+'</h3><div class="fs-price">'+money(x.price)+' <small>/ EACH</small></div>'+
+    '<h3>'+safe(x.name)+'</h3><div class="fs-price">'+(x.price===0?'FREE':money(x.price))+
+    (x.price===0?' <small>/ BANDAGE</small>':' <small>/ EACH</small>')+'</div>'+
     '<div class="fs-product-bottom"><span>IN STOCK <b data-shop-in-stock="'+safe(x.sku)+'">'+fmt(qty)+'</b></span>'+
     '<label>QTY <input type="number" inputmode="numeric" min="0" max="'+qty+'" step="1" data-shop-qty="'+safe(x.sku)+'" value="'+(S.cart.get(x.sku)||0)+'"'+(qty===0?' disabled':'')+'></label></div></article>';
  }).join('');
@@ -119,13 +126,13 @@ async function submit(){
   S.notify('Choose available whole-number quantities before saving.','error');return;
  }
  const buyer=$('shop-buyer').value.trim(),seller=$('shop-seller').value.trim()||document.getElementById('rp-name').value.trim();
- const status=root().querySelector('[name="shop-status"]:checked')?.value||'unpaid';
+ const status=total()===0?'na':root().querySelector('[name="shop-status"]:checked')?.value||'unpaid';
  if(!buyer){S.notify('Enter the RP name of the member buying.','error');$('shop-buyer').focus();return;}
  const actor=S.actor();if(!actor)return;
  const totalValue=total();
  if(!confirm('RECORD FAMILY SHOP PURCHASE?\n\n'+items.map(p=>p.name+' × '+p.quantity+' = '+money(p.price*p.quantity)).join('\n')+
-  '\n\nTOTAL: '+money(totalValue)+'\nPAID: '+status.toUpperCase()+
-  '\n\nStock is deducted now. Only already-paid sales credit the joint bank.'))return;
+  '\n\nTOTAL: '+money(totalValue)+(totalValue===0?'\nFREE • NO PAYMENT DUE':'\nPAID: '+status.toUpperCase())+
+  '\n\nStock is deducted now. Only already-paid non-free sales credit the joint bank.'))return;
  S.saving=true;update();
  try{
   const reply=await S.api('shop-buy',{method:'POST',body:JSON.stringify({
