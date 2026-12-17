@@ -200,6 +200,11 @@ const MO2_GREENHOUSE_JOINTS = Object.freeze({
 const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
 const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
 const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS]);
+const MO_SHOP_PRICES=Object.freeze({
+  'product:molly':5000,
+  ...Object.fromEntries([...MO2_MEDICAL_SKUS].map(sku=>[sku,5000])),
+  ...Object.fromEntries([...MO2_GREENHOUSE_JOINT_SKUS].map(sku=>[sku,1000]))
+});
 const MO2_EVENT_INSERT = `INSERT INTO mo_events(id,kind,product,actor,action,quantity,amount_cents,bank_delta_cents,payment_status,related_id,details_json)
 VALUES(?,?,?,?,?,?,?,?,?,?,?)`;
 const MO2_STOCK_INSERT = 'INSERT INTO mo_stock_moves(event_id,sku,delta) VALUES(?,?,?)';
@@ -473,6 +478,13 @@ async function mo2Commit(env,d,moves,embed,origin){
   const old=await mo2Existing(env,d.id);if(old)return mo2Duplicate(old,d.id,origin);
   const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product||'',d.actor,d.action||'',d.quantity||0,d.amountCents||0,d.bankDelta||0,d.status||'na',d.relatedId||null,JSON.stringify(d));
   const stmts=[insert,...moves.filter(x=>x.delta!==0).map(x=>env.DB.prepare(MO2_STOCK_INSERT).bind(d.id,x.sku,x.delta))];
+  if(d.deliriumRequested){
+    await moIronEnsure(env);
+    stmts.push(env.DB.prepare(`INSERT INTO mo_iron_claims
+      (run_id,person,amount,status,claimed_by,claimed_at)
+      VALUES(?,?,800,'pending',?,?)`)
+      .bind(d.id,d.payee,d.actor,new Date().toISOString()));
+  }
   try{await env.DB.batch(stmts);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
   if(moves.some(x=>Number(x.delta)!==0))try{await moCheckInventoryAlerts(env);}catch(e){console.error('Stock alert check failed',String(e));}
   const sent=await postDiscord(env,embed);
@@ -1329,8 +1341,9 @@ async function mo2Production(env,body,origin){
   if(!cokeRun)assert(items.length===MO2_RECIPES[p].length,'The complete recipe is required');
   if(p==='molly')assert(items.find(x=>x.sku==='product:coke')?.quantity===batches,'Each batch of 10 Molly must use exactly 1 Coke bag');
   const wage=p==='coke'?MO2_WAGES.coke:MO2_WAGES[p]*batches;
+  const deliriumRequested=cokeRun?body.deliriumRequested===true:false;
   const d={id:mo2NewId(body.id),kind:'production',actor:name(body.actor),payee:mo2Text(body.payee||body.actor,80,'Person owed crew pay',true),
-    product:p,batches,made,quantity:made,items,totalCents:total,amountCents:wage,bankDelta:0,status:wage?'pending':'na',
+    product:p,batches,made,quantity:made,items,totalCents:total,deliriumRequested,amountCents:wage,bankDelta:0,status:wage?'pending':'na',
     notes:mo2Text(body.notes,400,'Notes'),batchLabel:mo2Text(body.batchLabel,65,'Batch label'),
     ...(cokeRun?{bricksHandedIn,brickStockAdded:made===0,estimatedBagsMin:bricksHandedIn*9,estimatedBagsMax:bricksHandedIn*12,confirmedBags:made||null}:{})};
   // Coke Run deposits the brick in the shared chest. That brick's 9–12 possible bags
@@ -1339,7 +1352,7 @@ async function mo2Production(env,body,origin){
     ...(cokeRun&&made===0?[{sku:'ing:brick',delta:bricksHandedIn}]:[]),
     ...(made?[{sku:'product:'+p,delta:made}]:[])];
   const desc=cokeRun
-    ? `**Bricks handed in:** ${bricksHandedIn}\n**Estimated output:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} Coke bags (9–12 per brick)\n**Actual bags counted:** ${made||'NOT YET COUNTED'}\n${made?'The confirmed bag count has been added to finished Coke stock.':'The brick is stored in chest inventory and immediately adds 9–12 estimated bags per brick, not a confirmed bag count.'}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\nPowdered Milk remains separate; uncounted Coke Run bricks are added to shared chest stock automatically.`
+    ? `**Bricks handed in:** ${bricksHandedIn}\n**Estimated output:** ${d.estimatedBagsMin}–${d.estimatedBagsMax} Coke bags (9–12 per brick)\n**Actual bags counted:** ${made||'NOT YET COUNTED'}\n${made?'The confirmed bag count has been added to finished Coke stock.':'The brick is stored in chest inventory and immediately adds 9–12 estimated bags per brick, not a confirmed bag count.'}\n**Crew payment owed:** ${mo2Money(wage)} (flat $500 per run)\n**Delirium claim:** ${deliriumRequested?'800 D REQUESTED • awaiting IronCloud payment confirmation':'Not requested'}\nPowdered Milk remains separate; uncounted Coke Run bricks are added to shared chest stock automatically.`
     : `${mo2ItemLines(items)}\n\n**Batches:** ${batches} • **Made:** ${made}\n**Ingredient value:** ${mo2Money(total)} • **Cost/item:** ${mo2Money(Math.round(total/made))}\n**Work payment owed:** ${mo2Money(wage)} (not yet deducted from bank)`;
   const embed=mo2Receipt(cokeRun?'COKE BRICKS HANDED IN':`${MO2_PRODUCTS[p].toUpperCase()} BATCH MADE`,d,
     `No bank deduction • wage ${wage?'pending':'N/A'}`,mo2StockDescription(moves),desc);
@@ -1493,6 +1506,65 @@ async function mo2Supplies(env,body,origin){
     mo2StockDescription(moves),description);
   return mo2Commit(env,d,moves,embed,origin);
 }
+
+/* Shared RP storefront: Molly, all six Medical Bay items and five joints.
+ * Fixed retail prices are $50 each except $10 for each joint. These are
+ * outgoing stock sales, NOT Medical Bay supplier purchases.
+ */
+async function moShopBuy(env,body,origin){
+ const rows=body.items;
+ assert(Array.isArray(rows)&&rows.length>=1&&rows.length<=20,
+  'Select between one and twenty shop items.');
+ const seen=new Set();
+ const items=rows.map(row=>{
+  assert(row&&typeof row==='object','Invalid shop item');
+  const sku=row.sku;
+  assert(Object.prototype.hasOwnProperty.call(MO_SHOP_PRICES,sku),'Item not sold in this shop');
+  assert(!seen.has(sku),'Only one line per shop item is allowed');
+  seen.add(sku);
+  const quantity=integer(row.quantity,'Shop item quantity');
+  return {sku,quantity,unitCents:MO_SHOP_PRICES[sku],
+   name:MO2_MEDICAL_CATALOG[sku]||MO2_GREENHOUSE_JOINTS[sku]||'Molly Pills',
+   lineCents:quantity*MO_SHOP_PRICES[sku]};
+ });
+ const total=items.reduce((sum,p)=>sum+p.lineCents,0);
+ assert(total<=MO2_MAX_COST&&Number.isSafeInteger(total),'Shop receipt too large');
+ const status=mo2Status(body.paymentStatus);
+ const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',
+  actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'RP seller',true),
+  source:mo2Text(body.buyer,80,'Buyer RP name',true),items,
+  quantity:items.reduce((sum,item)=>sum+item.quantity,0),
+  amountCents:total,bankDelta:status==='paid'?total:0,status,
+  notes:mo2Text(body.notes??'',400,'Shop notes')};
+ const old=await mo2Existing(env,d.id);
+ if(old)return mo2Duplicate(old,d.id,origin);
+ // The transaction only inserts a shop receipt if EVERY SKU has enough
+ // inventory. Stock moves and original payment receipt are one D1 batch.
+ const conditions=items.map(()=>'(SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku=?)>=?').join(' AND ');
+ const guardArgs=items.flatMap(item=>[item.sku,item.quantity]);
+ const insert=env.DB.prepare(MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+  'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE '+conditions))
+   .bind(d.id,d.kind,d.product,d.actor,d.action,d.quantity,d.amountCents,
+     d.bankDelta,d.status,null,JSON.stringify(d),...guardArgs);
+ const moves=items.map(item=>env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
+  SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND kind='molly_buy' AND product='shop')`)
+   .bind(d.id,item.sku,-item.quantity,d.id));
+ let result;
+ try{result=await env.DB.batch([insert,...moves]);}
+ catch(e){const already=await mo2Existing(env,d.id);if(already)return mo2Duplicate(already,d.id,origin);throw e;}
+ assert(result[0]?.meta?.changes===1&&moves.every((_,i)=>result[i+1]?.meta?.changes===1),
+  'Not enough stock for one of the selected items. Refresh shop stock before selling.',409);
+ const embed=mo2Receipt('MIDNIGHT ORDER • FAMILY SHOP',d,
+   status==='paid'?'Paid to joint bank':'Not paid yet • receivable',
+   mo2StockDescription(items.map(i=>({sku:i.sku,delta:-i.quantity}))),
+   items.map(i=>`• ${md(i.name)} × ${i.quantity} • ${mo2Money(i.lineCents)}`).join('\n')+
+   '\nBuyer: '+md(d.source)+' • Seller: '+md(d.seller));
+ const sent=await postDiscord(env,embed);
+ await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
+ return json({ok:true,recorded:true,reportId:d.id,totalCents:total,
+  bankDeltaCents:d.bankDelta,stockUpdated:true,discordPosted:sent},200,origin);
+}
+
 async function mo2MollyBuy(env,body,origin){
   // This is a SALE of existing group stock to a member, not buying stock from the member.
   assert(!Object.prototype.hasOwnProperty.call(body,'addStock'),'This is now a Molly sale. Refresh the website to use the updated form.');
@@ -2234,11 +2306,19 @@ async function mo2BuildState(env,origin){
 const MO3_D_PERIOD_MS=5*60*60*1000;
 async function mo3CollectD(env,body,origin){
   const id=mo2NewId(body.id),collector=name(body.actor),notes=mo2Text(body.notes,300,'Collection notes');
+  const deliriumAmount=moIronUnits(body.deliriumAmount??0,'Delirium collected',true);
   const old=await env.DB.prepare('SELECT id,discord_status,due_at FROM mo_d_collections WHERE id=?').bind(id).first();
   if(old)return json({ok:true,alreadyProcessed:true,recorded:true,reportId:id,discordPosted:old.discord_status==='posted',nextDueAt:old.due_at},200,origin);
   const collectedAt=new Date().toISOString(),dueAt=new Date(Date.now()+MO3_D_PERIOD_MS).toISOString();
+  if(deliriumAmount>0)await moIronEnsure(env);
   try{
-    await env.DB.prepare('INSERT INTO mo_d_collections(id,actor,collected_at,due_at,notes) VALUES(?,?,?,?,?)').bind(id,collector,collectedAt,dueAt,notes).run();
+    const steps=[env.DB.prepare('INSERT INTO mo_d_collections(id,actor,collected_at,due_at,notes) VALUES(?,?,?,?,?)')
+      .bind(id,collector,collectedAt,dueAt,notes)];
+    if(deliriumAmount>0)steps.push(env.DB.prepare(`INSERT INTO mo_iron_events
+      (id,source_id,kind,delta,person,title,actor,notes,created_at)
+      VALUES(?,?,'collection',?,?,'Delirium collected',?,?,?)`)
+      .bind(id,'collect:'+id,deliriumAmount,collector,collector,notes,collectedAt));
+    await env.DB.batch(steps);
   }catch(e){
     const match=await env.DB.prepare('SELECT id,discord_status,due_at FROM mo_d_collections WHERE id=?').bind(id).first();
     if(match)return json({ok:true,alreadyProcessed:true,recorded:true,reportId:id,discordPosted:match.discord_status==='posted',nextDueAt:match.due_at},200,origin);
@@ -2247,11 +2327,13 @@ async function mo3CollectD(env,body,origin){
   const embed=baseEmbed('📦 MIDNIGHT ORDER • D COLLECTED',0x9460B3,[
     F('Collected by',md(collector),true),F('Collected at (UTC)',collectedAt,true),
     F('Next collection DUE (UTC)',dueAt,true),F('Reference',id,true),
+    F('Delirium added to IronCloud',deliriumAmount+' D',true),
     ...(notes?[F('Notes',md(notes))]:[])
   ],'✅ D has been collected from the RP server. It fills again in **5 hours**. A further reminder will be posted in this Discord channel when the timer is due.');
   const sent=await postDiscord(env,embed);
   await env.DB.prepare('UPDATE mo_d_collections SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',id).run();
-  return json({ok:true,recorded:true,reportId:id,discordPosted:sent,nextDueAt:dueAt},200,origin);
+  return json({ok:true,recorded:true,reportId:id,discordPosted:sent,nextDueAt:dueAt,
+    deliriumAdded:deliriumAmount,noUsdChange:true},200,origin);
 }
 async function mo3SendDueReminders(env){
   if(!env.DB||!env.DISCORD_WEBHOOK_URL)return;
@@ -2285,11 +2367,14 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
-      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
+      "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/shop-buy":"POST","/api/v2/ironcloud":"GET",
+      "/api/v2/ironcloud-wallet":"POST","/api/v2/ironcloud-checkout":"POST",
+      "/api/v2/ironcloud-pay":"POST",
+      "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
     if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
@@ -2301,6 +2386,7 @@ export default {
       if(path==="/api/v2/logistics")return await moLogisticsList(env,origin);
       if(path==="/api/v2/david-intel")return await moDavidList(env,origin);
       if(path==="/api/v2/megan-heists")return await moHeistList(env,origin);
+      if(path==="/api/v2/ironcloud")return await moIronList(env,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
@@ -2335,11 +2421,19 @@ export default {
           path.endsWith('-delete')?await moAnaDelete(env,body,origin):
           await moAnaCategorySave(env,body,origin);
       }
+      if(path==="/api/v2/ironcloud-wallet"||path==="/api/v2/ironcloud-checkout"||
+         path==="/api/v2/ironcloud-pay"){
+        const body=await parseBody(request,12000);
+        return path.endsWith('wallet')?await moIronWalletSave(env,body,origin):
+          path.endsWith('checkout')?await moIronMovement(env,body,origin):
+          await moIronPayClaim(env,body,origin);
+      }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
       if(path==="/api/v2/production")return await mo2Mutation(env,()=>mo2Production(env,body,origin));
       if(path==="/api/v2/supplies")return await mo2Mutation(env,()=>mo2Supplies(env,body,origin));
       if(path==="/api/v2/molly-buy")return await mo2Mutation(env,()=>mo2MollyBuy(env,body,origin));
+      if(path==="/api/v2/shop-buy")return await mo2Mutation(env,()=>moShopBuy(env,body,origin));
       if(path==="/api/v2/withdrawal")return await mo2Mutation(env,()=>mo2Withdrawal(env,body,origin));
       if(path==="/api/v2/payment")return await mo2Mutation(env,()=>mo2Payment(env,body,origin));
       if(path==="/api/v2/bank")return await mo2Mutation(env,()=>mo2Bank(env,body,origin));
