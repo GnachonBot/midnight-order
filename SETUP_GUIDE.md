@@ -41,8 +41,8 @@ All Delirium records remain entirely separate from dollar money and stock.
 
 **Midnight Order Family Shop** is one storefront for **Molly Pills**, **all six
 Tink Medical Bay supplies**, and **all five Ice/Frost joint varieties**.
-Every joint costs **$10 per item**, everything else including Molly costs
-**$50 per item** in the *new shop*. Each receipt can include multiple items.
+Molly costs **$100 per pill**, every joint costs **$10 per item**,
+bandages are **free**, and the other five medical supplies are **$50 each**. Each receipt can include multiple items.
 Unpaid is the default; choose Paid only after cash was already received.
 The backend checks actual existing stock, removes items once, posts Discord
 receipts, and credits the existing dollar bank only for confirmed-paid
