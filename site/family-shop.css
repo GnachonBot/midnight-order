@@ -54,3 +54,6 @@
 @media(max-width:1100px){.fs-layout{grid-template-columns:1fr}.fs-receipt{position:static}.fs-grid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
 @media(max-width:680px){.fs-hero{padding:20px}.fs-shop-seal{display:none}.fs-grid{grid-template-columns:1fr 1fr}.fs-product{padding:11px}.fs-receipt{padding:12px}}
 @media(max-width:410px){.fs-grid{grid-template-columns:1fr}.fs-price{font-size:21px}}
+
+/* Incompatible Workers must not look like a working family checkout. */
+.fs-warning.fs-backend-ok{background:#173a2a7a;border-color:#7bc69d;color:#b7f0c9}
