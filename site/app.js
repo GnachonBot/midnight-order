@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",shop:"Midnight Order Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -593,7 +593,7 @@ function alchemistBindScene(){
   $('alch-sfx-toggle')?.addEventListener('click',alchemistToggleSound);
 }
 
-function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mollybuy')view='shop';
+function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mollybuy')view='shop';if(view==='dcollect')view='ironcloud';
   if(S.view==='david'&&view!=='david')window.MIDNIGHT_DAVID_INTEL?.leave?.();
   if(S.view==='garage'&&view!=='garage')window.MIDNIGHT_ANA_GARAGE?.leave?.();
   const enteringLogistics=view==='logistics'&&S.view!=='logistics';
@@ -608,7 +608,7 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='shop')window.MIDNIGHT_FAMILY_SHOP?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,
     stock:()=>S.remote.stock,config:CFG,refresh});
-  else if(view==='mollybuy')mollybuy();else if(view==='dcollect')dCollectPage();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
+  else if(view==='mollybuy')mollybuy();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
   if(view==='dossiers')dossierPlayAudio();
   if(scroll)window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -2638,7 +2638,7 @@ async function refresh(redraw=false){
   if(!S.connected)return;
   await loadState();
   if(redraw){open(S.view,false);return;}
-  if(['dashboard','activity','dcollect','names'].includes(S.view)){open(S.view,false);return;}
+  if(['dashboard','activity','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
   if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='medical'){syncMedicalLive();return;}
