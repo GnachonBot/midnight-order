@@ -3321,3 +3321,32 @@ test('Molly $100 receipts preserve bank arithmetic and reject the old price hand
  assert.ok(client.includes("v.priceRulesVersion==='molly-100-v1'"));
  assert.match(page,/family-shop\.js\?v=molly-100-v1-20261217/);
 });
+
+test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command Centre navigation',()=>{
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const command=html.split('<div class="nav-label">COMMAND CENTRE</div>')[1]
+   ?.split('<div class="nav-label">PRODUCTION & RUNS</div>')[0];
+ const production=html.split('<div class="nav-label">PRODUCTION & RUNS</div>')[1]
+   ?.split('<div class="nav-label">SUPPLIES & STOCK</div>')[0];
+ const supplies=html.split('<div class="nav-label">SUPPLIES & STOCK</div>')[1]
+   ?.split('<div class="nav-label">TREASURY & REPORTS</div>')[0];
+ assert.ok(command&&production&&supplies,'All navigation groups must be present');
+ for(const view of ['greenhouse','medical','molly']){
+  const marker='data-view="'+view+'"';
+  assert.ok(command.includes(marker),view+' must appear in Command Centre');
+  assert.ok(!production.includes(marker),view+' must not remain in Production & Runs');
+  assert.ok(!supplies.includes(marker),view+' must not remain in Supplies & Stock');
+  assert.equal(html.split(marker).length-1,1,view+' must have one menu entry');
+ }
+ assert.ok(command.indexOf('data-view="greenhouse"')<command.indexOf('data-view="medical"'));
+ assert.ok(command.indexOf('data-view="medical"')<command.indexOf('data-view="molly"'));
+ assert.ok(production.includes('data-view="meth"'));
+ assert.ok(production.includes('data-view="coke"'));
+ assert.ok(supplies.includes('data-view="shop"'));
+ assert.ok(supplies.includes('data-view="stock"'));
+ assert.doesNotMatch(html,/<div class="nav-label">D COLLECTION<\/div>/);
+ assert.match(app,/else if\(view==='greenhouse'\)/);
+ assert.match(app,/else if\(view==='medical'\)/);
+ assert.match(app,/else if\(view==='molly'\)/);
+});
