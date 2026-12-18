@@ -1152,6 +1152,217 @@ async function moHeistDelete(env,body,origin){
   return json({ok:true,deleted:true,deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
 }
 
+
+/* IRON ARMOURY — GTA V roleplay-only equipment custody, separate from money.
+ * Checkout and repair reservation use single SQL INSERT ... SELECT stock
+ * guards, so concurrent requests cannot issue more than available.
+ */
+const MO_ARM_TYPES=new Set(['weapon','armour','ammo','attachment','repair','other']);
+const MO_ARM_DEFAULT=[
+ {id:'sidearms',name:'Sidearms'},{id:'long-guns',name:'Long Guns'},
+ {id:'protective',name:'Body Armour'},{id:'rounds',name:'Ammunition'},
+ {id:'mods',name:'Attachments & Mods'},{id:'maintenance',name:'Repairs & Tools'},
+ {id:'vault',name:'Vault Miscellaneous'}
+];
+const MO_ARM_DDL=[
+ "CREATE TABLE IF NOT EXISTS mo_armoury_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS mo_armoury_items(id TEXT PRIMARY KEY,title TEXT NOT NULL,item_type TEXT NOT NULL,category TEXT NOT NULL,serial TEXT NOT NULL DEFAULT '',attachments_json TEXT NOT NULL DEFAULT '[]',item_condition TEXT NOT NULL DEFAULT 'ready',location TEXT NOT NULL DEFAULT '',notes TEXT NOT NULL DEFAULT '',stock_qty INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,last_action_id TEXT NOT NULL DEFAULT '',created_by TEXT NOT NULL,updated_by TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS mo_armoury_loans(id TEXT PRIMARY KEY,item_id TEXT NOT NULL,person TEXT NOT NULL,quantity INTEGER NOT NULL,returned INTEGER NOT NULL DEFAULT 0,purpose TEXT NOT NULL DEFAULT '',out_by TEXT NOT NULL,out_at TEXT NOT NULL,returned_by TEXT NOT NULL DEFAULT '',returned_at TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 1,last_action_id TEXT NOT NULL DEFAULT '')",
+ "CREATE TABLE IF NOT EXISTS mo_armoury_repairs(id TEXT PRIMARY KEY,item_id TEXT NOT NULL,quantity INTEGER NOT NULL,problem TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'open',started_by TEXT NOT NULL,started_at TEXT NOT NULL,finished_by TEXT NOT NULL DEFAULT '',finished_at TEXT NOT NULL DEFAULT '',resolution TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 1,last_action_id TEXT NOT NULL DEFAULT '')",
+ "CREATE TABLE IF NOT EXISTS mo_armoury_events(id TEXT PRIMARY KEY,item_id TEXT NOT NULL,kind TEXT NOT NULL,quantity INTEGER NOT NULL,person TEXT NOT NULL DEFAULT '',actor TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL)"
+];
+async function moArmEnsure(env){for(const ddl of MO_ARM_DDL)await env.DB.prepare(ddl).run();}
+function moArmCount(n,label,zero=false){
+ assert(Number.isInteger(n)&&n>=(zero?0:1)&&n<=1000000,
+  label+' must be whole between '+(zero?'0':'1')+' and 1,000,000');
+ return n;
+}
+function moArmItem(r){return {id:r.id,title:r.title,type:r.item_type,category:r.category,
+ serial:r.serial,attachments:JSON.parse(r.attachments_json||'[]'),
+ condition:r.item_condition,location:r.location,notes:r.notes,
+ total:Number(r.stock_qty),active:!!r.active,revision:Number(r.revision),
+ createdBy:r.created_by,updatedBy:r.updated_by,createdAt:r.created_at,updatedAt:r.updated_at};}
+function moArmLoan(r){return {id:r.id,itemId:r.item_id,person:r.person,
+ quantity:Number(r.quantity),returned:Number(r.returned),
+ remaining:Number(r.quantity)-Number(r.returned),purpose:r.purpose,
+ outBy:r.out_by,outAt:r.out_at,returnedBy:r.returned_by,
+ returnedAt:r.returned_at,revision:Number(r.revision)};}
+function moArmRepair(r){return {id:r.id,itemId:r.item_id,quantity:Number(r.quantity),
+ problem:r.problem,notes:r.notes,status:r.status,
+ startedBy:r.started_by,startedAt:r.started_at,
+ finishedBy:r.finished_by,finishedAt:r.finished_at,
+ resolution:r.resolution,revision:Number(r.revision)};}
+async function moArmList(env,origin){
+ await moArmEnsure(env);
+ const [items,cats,loans,repairs,events]=await Promise.all([
+  env.DB.prepare("SELECT * FROM mo_armoury_items ORDER BY updated_at DESC,id DESC LIMIT 500").all(),
+  env.DB.prepare("SELECT id,name FROM mo_armoury_categories ORDER BY name LIMIT 120").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_loans ORDER BY out_at DESC,id DESC LIMIT 2000").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_repairs ORDER BY started_at DESC,id DESC LIMIT 2000").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_events ORDER BY created_at DESC,id DESC LIMIT 250").all()
+ ]);
+ const out={},repairing={};
+ for(const r of loans.results||[])out[r.item_id]=(out[r.item_id]||0)+Number(r.quantity)-Number(r.returned);
+ for(const r of repairs.results||[])if(r.status==='open')repairing[r.item_id]=(repairing[r.item_id]||0)+Number(r.quantity);
+ return json({ok:true,armouryVersion:'vault-v1',
+  categories:[...MO_ARM_DEFAULT,...(cats.results||[])],
+  items:(items.results||[]).map(r=>({...moArmItem(r),out:out[r.id]||0,
+   repairing:repairing[r.id]||0,
+   available:Math.max(0,Number(r.stock_qty)-(out[r.id]||0)-(repairing[r.id]||0))})),
+  loans:(loans.results||[]).map(moArmLoan),
+  repairs:(repairs.results||[]).map(moArmRepair),
+  events:(events.results||[]).map(r=>({id:r.id,itemId:r.item_id,
+   kind:r.kind,quantity:Number(r.quantity),person:r.person,actor:r.actor,
+   details:r.details,createdAt:r.created_at})),
+  noBankChange:true,noDeliriumChange:true,noStockChange:true},200,origin);
+}
+async function moArmCategory(env,body,origin){
+ const who=name(body.actor),label=mo2Text(body.name,45,'Custom category',true);
+ const slug=label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+  .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+ assert(slug.length>=2&&slug.length<=40,'Use a name with at least two letters or digits');
+ const id='custom-'+slug;await moArmEnsure(env);
+ await env.DB.prepare("INSERT OR IGNORE INTO mo_armoury_categories(id,name,created_by,created_at) VALUES(?,?,?,?)")
+  .bind(id,label,who,new Date().toISOString()).run();
+ const row=await env.DB.prepare("SELECT id,name FROM mo_armoury_categories WHERE id=?").bind(id).first();
+ return json({ok:true,category:row,noBankChange:true},200,origin);
+}
+async function moArmItemSave(env,body,origin){
+ const id=mo2NewId(body.id),who=name(body.actor),revision=body.revision;
+ assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid equipment file revision');
+ const title=mo2Text(body.title,95,'Equipment name',true),type=body.type;
+ assert(MO_ARM_TYPES.has(type),'Choose a valid Armoury equipment type');
+ const category=body.category;
+ await moArmEnsure(env);
+ const valid=MO_ARM_DEFAULT.some(c=>c.id===category)||
+  (typeof category==='string'&&category.startsWith('custom-')&&
+   !!await env.DB.prepare("SELECT id FROM mo_armoury_categories WHERE id=?").bind(category).first());
+ assert(valid,'Choose a valid Armoury category');
+ const serial=mo2Text(body.serial??'',90,'In-game asset reference'),
+  attachments=moDavidArray(body.attachments??[],'attachment names',16,70),
+  condition=body.condition||'ready',location=mo2Text(body.location??'',100,'Vault location'),
+  notes=mo2Text(body.notes??'',1200,'Equipment notes'),active=body.active!==false;
+ assert(['ready','used','damaged'].includes(condition),'Select equipment condition');
+ const initial=revision===0?moArmCount(body.initialStock??0,'Initial stock',true):0;
+ const now=new Date().toISOString();
+ if(revision===0){
+  try{await env.DB.batch([
+   env.DB.prepare("INSERT INTO mo_armoury_items(id,title,item_type,category,serial,attachments_json,item_condition,location,notes,stock_qty,active,revision,last_action_id,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)")
+    .bind(id,title,type,category,serial,JSON.stringify(attachments),condition,location,notes,initial,active?1:0,id,who,who,now,now),
+   env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) VALUES(?,?,'created',?,'',?,?,?)")
+    .bind(id,id,initial,who,'New equipment file',now)
+  ]);}catch(e){if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(e)))
+    fail('This equipment reference already exists. Refresh.',409);throw e;}
+ }else{
+  const r=await env.DB.prepare("UPDATE mo_armoury_items SET title=?,item_type=?,category=?,serial=?,attachments_json=?,item_condition=?,location=?,notes=?,active=?,updated_by=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?")
+   .bind(title,type,category,serial,JSON.stringify(attachments),condition,location,notes,active?1:0,who,now,id,revision).run();
+  assert(r.meta?.changes===1,'This equipment file changed elsewhere. Refresh.',409);
+ }
+ const row=await env.DB.prepare("SELECT * FROM mo_armoury_items WHERE id=?").bind(id).first();
+ return json({ok:true,item:moArmItem(row),noBankChange:true},200,origin);
+}
+async function moArmStock(env,body,origin){
+ const id=mo2NewId(body.id),itemId=mo2NewId(body.itemId),who=name(body.actor);
+ assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid equipment revision');
+ const delta=body.delta;
+ assert(Number.isInteger(delta)&&delta!==0&&Math.abs(delta)<=1000000,'Enter a whole non-zero stock change');
+ const reason=mo2Text(body.reason,350,'Stock reason',true);
+ await moArmEnsure(env);
+ if(await env.DB.prepare("SELECT id FROM mo_armoury_events WHERE id=?").bind(id).first())
+  return json({ok:true,alreadyProcessed:true},200,origin);
+ const now=new Date().toISOString();
+ const q=[
+  env.DB.prepare("UPDATE mo_armoury_items SET stock_qty=stock_qty+?,revision=revision+1,last_action_id=?,updated_by=?,updated_at=? WHERE id=? AND revision=? AND stock_qty+? BETWEEN 0 AND 1000000 AND stock_qty+?>=(SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)+(SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')")
+   .bind(delta,id,who,now,itemId,body.revision,delta,delta,itemId,itemId),
+  env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,?,'stock',?,'',?,?,? FROM mo_armoury_items WHERE id=? AND last_action_id=?")
+   .bind(id,itemId,delta,who,reason,now,itemId,id)
+ ];
+ const r=await env.DB.batch(q);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Stock changed or these items are checked out / under repair. Refresh.',409);
+ return json({ok:true,adjusted:true,noBankChange:true},200,origin);
+}
+async function moArmCheckout(env,body,origin){
+ const id=mo2NewId(body.id),itemId=mo2NewId(body.itemId),who=name(body.actor),
+  person=mo2Text(body.person,70,'Person receiving equipment',true),
+  quantity=moArmCount(body.quantity,'Issue quantity'),
+  purpose=mo2Text(body.purpose??'',400,'Checkout notes');
+ await moArmEnsure(env);
+ const existing=await env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE id=?").bind(id).first();
+ if(existing)return json({ok:true,alreadyProcessed:true,loan:moArmLoan(existing)},200,origin);
+ const now=new Date().toISOString();
+ const q=[
+  env.DB.prepare("INSERT INTO mo_armoury_loans(id,item_id,person,quantity,returned,purpose,out_by,out_at,revision,last_action_id) SELECT ?,?,?,?,0,?,?,?,1,? FROM mo_armoury_items WHERE id=? AND active=1 AND stock_qty-(SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)-(SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')>=?")
+   .bind(id,itemId,person,quantity,purpose,who,now,id,itemId,itemId,quantity),
+  env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,?,'checkout',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mo_armoury_loans WHERE id=?)")
+   .bind(id,itemId,quantity,person,who,purpose,now,id)
+ ];
+ const r=await env.DB.batch(q);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Insufficient available equipment or item archived. Refresh the vault.',409);
+ const row=await env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE id=?").bind(id).first();
+ return json({ok:true,loan:moArmLoan(row),noBankChange:true},200,origin);
+}
+async function moArmCheckin(env,body,origin){
+ const id=mo2NewId(body.id),loanId=mo2NewId(body.loanId),who=name(body.actor),
+  quantity=moArmCount(body.quantity,'Returned quantity'),
+  notes=mo2Text(body.notes??'',300,'Return notes');
+ assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid issue revision');
+ await moArmEnsure(env);
+ if(await env.DB.prepare("SELECT id FROM mo_armoury_events WHERE id=?").bind(id).first())
+  return json({ok:true,alreadyProcessed:true},200,origin);
+ const now=new Date().toISOString();
+ const r=await env.DB.batch([
+  env.DB.prepare("UPDATE mo_armoury_loans SET returned=returned+?,revision=revision+1,returned_by=?,returned_at=?,last_action_id=? WHERE id=? AND revision=? AND quantity-returned>=?")
+   .bind(quantity,who,now,id,loanId,body.revision,quantity),
+  env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,item_id,'checkin',?,person,?,?,? FROM mo_armoury_loans WHERE id=? AND last_action_id=?")
+   .bind(id,quantity,who,notes,now,loanId,id)
+ ]);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Issue changed or the return exceeds outstanding equipment. Refresh.',409);
+ const row=await env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE id=?").bind(loanId).first();
+ return json({ok:true,loan:moArmLoan(row),noBankChange:true},200,origin);
+}
+async function moArmRepairStart(env,body,origin){
+ const id=mo2NewId(body.id),itemId=mo2NewId(body.itemId),who=name(body.actor),
+  quantity=moArmCount(body.quantity,'Repair quantity'),
+  problem=mo2Text(body.problem,500,'Repair issue',true),
+  notes=mo2Text(body.notes??'',600,'Workshop notes');
+ await moArmEnsure(env);
+ const prior=await env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE id=?").bind(id).first();
+ if(prior)return json({ok:true,alreadyProcessed:true,repair:moArmRepair(prior)},200,origin);
+ const now=new Date().toISOString();
+ const r=await env.DB.batch([
+  env.DB.prepare("INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,notes,status,started_by,started_at,revision,last_action_id) SELECT ?,?,?,?,?,'open',?,?,1,? FROM mo_armoury_items WHERE id=? AND active=1 AND stock_qty-(SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)-(SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')>=?")
+   .bind(id,itemId,quantity,problem,notes,who,now,id,itemId,itemId,quantity),
+  env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,?,'repair_start',?,'',?,?,? WHERE EXISTS(SELECT 1 FROM mo_armoury_repairs WHERE id=?)")
+   .bind(id,itemId,quantity,who,problem,now,id)
+ ]);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Insufficient available equipment for repair. Refresh.',409);
+ const row=await env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE id=?").bind(id).first();
+ return json({ok:true,repair:moArmRepair(row),noBankChange:true},200,origin);
+}
+async function moArmRepairFinish(env,body,origin){
+ const id=mo2NewId(body.id),repairId=mo2NewId(body.repairId),who=name(body.actor),
+  resolution=mo2Text(body.resolution??'',550,'Repair resolution');
+ assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid repair revision');
+ await moArmEnsure(env);
+ if(await env.DB.prepare("SELECT id FROM mo_armoury_events WHERE id=?").bind(id).first())
+  return json({ok:true,alreadyProcessed:true},200,origin);
+ const now=new Date().toISOString();
+ const r=await env.DB.batch([
+  env.DB.prepare("UPDATE mo_armoury_repairs SET status='finished',finished_by=?,finished_at=?,resolution=?,revision=revision+1,last_action_id=? WHERE id=? AND revision=? AND status='open'")
+   .bind(who,now,resolution,id,repairId,body.revision),
+  env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,item_id,'repair_done',quantity,'',?,?,? FROM mo_armoury_repairs WHERE id=? AND last_action_id=?")
+   .bind(id,who,resolution,now,repairId,id)
+ ]);
+ assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
+  'Repair was already completed or changed. Refresh.',409);
+ const row=await env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE id=?").bind(repairId).first();
+ return json({ok:true,repair:moArmRepair(row),noBankChange:true},200,origin);
+}
+
 /* Ana's Garage: purple GTA V drop-spot, jump and lookout atlas.
  * Shares the same map coordinate system as David, but isolated D1 tables. */
 const MO_ANA_PIN_CATEGORIES=new Set([
@@ -2425,13 +2636,17 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/shop-buy":"POST","/api/v2/shop-catalog":"GET","/api/v2/ironcloud":"GET",
       "/api/v2/ironcloud-wallet":"POST","/api/v2/ironcloud-checkout":"POST",
-      "/api/v2/ironcloud-pay":"POST",
+      "/api/v2/ironcloud-pay":"POST","/api/v2/armoury":"GET",
+      "/api/v2/armoury-item":"POST","/api/v2/armoury-category":"POST",
+      "/api/v2/armoury-stock":"POST","/api/v2/armoury-checkout":"POST",
+      "/api/v2/armoury-checkin":"POST","/api/v2/armoury-repair-start":"POST",
+      "/api/v2/armoury-repair-finish":"POST",
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
@@ -2445,6 +2660,7 @@ export default {
       if(path==="/api/v2/david-intel")return await moDavidList(env,origin);
       if(path==="/api/v2/megan-heists")return await moHeistList(env,origin);
       if(path==="/api/v2/ironcloud")return await moIronList(env,origin);
+      if(path==="/api/v2/armoury")return await moArmList(env,origin);
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
@@ -2490,6 +2706,16 @@ export default {
         return path.endsWith('wallet')?await moIronWalletSave(env,body,origin):
           path.endsWith('checkout')?await moIronMovement(env,body,origin):
           await moIronPayClaim(env,body,origin);
+      }
+      if(path.startsWith('/api/v2/armoury-')){
+        const body=await parseBody(request,17000);
+        if(path.endsWith('-category'))return await moArmCategory(env,body,origin);
+        if(path.endsWith('-item'))return await moArmItemSave(env,body,origin);
+        if(path.endsWith('-stock'))return await moArmStock(env,body,origin);
+        if(path.endsWith('-checkout'))return await moArmCheckout(env,body,origin);
+        if(path.endsWith('-checkin'))return await moArmCheckin(env,body,origin);
+        if(path.endsWith('-repair-start'))return await moArmRepairStart(env,body,origin);
+        if(path.endsWith('-repair-finish'))return await moArmRepairFinish(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
       const body=await parseBody(request);
