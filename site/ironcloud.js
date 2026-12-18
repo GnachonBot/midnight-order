@@ -69,7 +69,7 @@ function panel(){
     '<button type="button" class="ic-action" data-ic-tab="coke">REVIEW PAYOUTS ↗</button></article>'+
     '<article><small>CUSTOM CHECKOUT</small><strong>RICK / IRONKEEPER</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="checkout">SPEND DELIRIUM ↗</button></article></div>'+
-   '<p class="ic-footnote">Heists credit their full Delirium take here. Each person’s heist cut is an allocation statement, not an automatic wallet transfer. Coke requests are deducted only after payment is marked sent.</p>';
+   '<p class="ic-footnote">New heists credit only The Family’s Delirium share here (20% by default). Crew Delirium stays outside this vault; old sealed heists keep their original credits. Coke requests are deducted only after payment is marked sent.</p>';
  }else if(C.tab==='wallets'){
   box.innerHTML='<div class="ic-panel-head"><span>SYS.IDENTITY/V1</span><h2>RP WALLET DIRECTORY</h2>'+
     '<p>Everyone can submit their in-game Delirium wallet number. This is a directory, not real wallet authentication.</p></div>'+
