@@ -3358,3 +3358,221 @@ test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command
  assert.ok(app.includes('if(CFG.recipes?.[view])production(view,enteringAlchemy)'),
    'Tiff production workflow must still run after moving its nav button');
 });
+
+test('Heist house cut defaults to 20% in both currencies and books only family D into IronCloud',async()=>{
+ const startD=(await call('/api/v2/ironcloud')).body.balance,before=await s();
+ const id='MO-20261218-HOUAAA';
+ const base={id,revision:0,actor:'Megan RP',heistType:'cayo_perico',
+  title:'Family 20 test',notes:'20% of each take',status:'planning',
+  participants:[{name:'Megan',percent:30,deliriumPercent:35},
+    {name:'Ana',percent:50,deliriumPercent:45}],income:0,deliriumAmount:0};
+ const plan=await call('/api/v2/megan-heist-save',base);
+ assert.equal(plan.status,200,JSON.stringify(plan.body));
+ assert.equal(plan.body.record.familyCashPercent,20);
+ assert.equal(plan.body.record.familyDeliriumPercent,20);
+ const done=await call('/api/v2/megan-heist-save',{
+  ...base,revision:1,status:'completed',income:1000,deliriumAmount:1000});
+ assert.equal(done.status,200,JSON.stringify(done.body));
+ assert.equal(done.body.record.familyCashCents,20000);
+ assert.equal(done.body.record.familyDeliriumAmount,200);
+ assert.equal(done.body.record.creditedToIronCloud,200);
+ assert.deepEqual(done.body.record.payouts.map(p=>p.amountCents),[30000,50000]);
+ assert.deepEqual(done.body.record.deliriumPayouts.map(p=>p.amount),[350,450]);
+ const iron=(await call('/api/v2/ironcloud')).body;
+ assert.equal(iron.balance,startD+200);
+ assert.equal(iron.events.filter(e=>e.sourceId==='heist:'+id).length,1);
+ assert.equal(iron.events.find(e=>e.sourceId==='heist:'+id).delta,200);
+ assert.equal((await call('/api/v2/megan-heist-save',{...base,revision:2,status:'completed',income:1000,deliriumAmount:1000})).status,409);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,startD+200);
+ assert.deepEqual((await s()).bank,before.bank);
+ assert.deepEqual((await s()).stock,before.stock);
+});
+test('Heists may close with $0 and 0 D; no money, stock or IronCloud movement',async()=>{
+ const before=await s(),startD=(await call('/api/v2/ironcloud')).body.balance;
+ const id='MO-20261218-ZERAAA';
+ const basic={id,revision:0,actor:'Megan RP',heistType:'fleeca',title:'No take RP heist',
+  notes:'No successful loot',status:'completed',income:0,deliriumAmount:0,
+  familyCashPercent:20,familyDeliriumPercent:20,
+  participants:[{name:'Megan',percent:0,deliriumPercent:0},
+   {name:'Ana',percent:80,deliriumPercent:80}]};
+ const result=await call('/api/v2/megan-heist-save',basic);
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.equal(result.body.record.familyCashCents,0);
+ assert.equal(result.body.record.familyDeliriumAmount,0);
+ assert.deepEqual(result.body.record.payouts.map(p=>p.amountCents),[0,0]);
+ assert.deepEqual(result.body.record.deliriumPayouts.map(p=>p.amount),[0,0]);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,startD);
+ assert.equal((await call('/api/v2/ironcloud')).body.events.some(e=>e.sourceId==='heist:'+id),false);
+ assert.deepEqual((await s()).bank,before.bank);
+ assert.deepEqual((await s()).stock,before.stock);
+});
+test('Legacy completed heists keep old credited D and original 100% crew allocations',async()=>{
+ const id='MO-20261218-LEGAAA',now=new Date().toISOString();
+ db.prepare("INSERT INTO mo_megan_heists (id,heist_type,title,participants_json,status,income_cents,notes,created_by,updated_by,revision,created_at,updated_at,completed_at,delirium_amount) VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)")
+  .run(id,'custom','Previous completed heist',JSON.stringify([{name:'Rick',percent:60,deliriumPercent:60},{name:'Tiff',percent:40,deliriumPercent:40}]),
+   'completed',50000,'Historic ledger','Rick','Rick',now,now,now,1000);
+ const heists=await call('/api/v2/megan-heists');
+ assert.equal(heists.status,200,JSON.stringify(heists.body));
+ assert.equal(heists.body.familyCutRulesVersion,'family-20-v1');
+ const old=heists.body.heists.find(x=>x.id===id);
+ assert.ok(old);assert.equal(old.legacyAllocation,true);
+ assert.equal(old.familyCashPercent,0);assert.equal(old.familyDeliriumPercent,0);
+ assert.equal(old.familyCashCents,0);assert.equal(old.familyDeliriumAmount,0);
+ assert.equal(old.creditedToIronCloud,1000,'Historic credit remains visible and unmodified');
+ assert.deepEqual(old.payouts.map(x=>x.amountCents),[30000,20000]);
+ assert.deepEqual(old.deliriumPayouts.map(x=>x.amount),[600,400]);
+ assert.equal((await call('/api/v2/megan-heist-save',{
+  id,revision:1,actor:'Rick',heistType:'custom',title:'Edit old heist',
+  status:'completed',income:100,deliriumAmount:500,
+  familyCashPercent:20,familyDeliriumPercent:20,
+  participants:[{name:'Rick',percent:80,deliriumPercent:80}]})).status,409);
+});
+test('Armoury category and equipment files accept custom attachments and preserve the money ledgers',async()=>{
+ const bank=(await s()).bank,D=(await call('/api/v2/ironcloud')).body.balance;
+ const open=await call('/api/v2/armoury');
+ assert.equal(open.status,200,JSON.stringify(open.body));
+ assert.equal(open.body.armouryVersion,'vault-v1');
+ assert.ok(open.body.categories.some(c=>c.id==='sidearms'));
+ const category=await call('/api/v2/armoury-category',{name:'Special Lockers',actor:'Rick'});
+ assert.equal(category.status,200,JSON.stringify(category.body));
+ assert.equal(category.body.category.id,'custom-special-lockers');
+ const same=await call('/api/v2/armoury-category',{name:'Special Lockers',actor:'Ana'});
+ assert.equal(same.status,200);assert.equal(same.body.category.id,category.body.category.id);
+ const id='MO-20261218-VLTAAA',input={id,revision:0,actor:'Rick',
+  title:'RP Purple Sidearm',type:'weapon',category:category.body.category.id,
+  serial:'IN-GAME-A42',attachments:['Extended Mag','Purple Finish'],
+  condition:'ready',location:'Locked display A',notes:'GTA V prop only',
+  active:true,initialStock:5};
+ const created=await call('/api/v2/armoury-item',input);
+ assert.equal(created.status,200,JSON.stringify(created.body));
+ assert.deepEqual(created.body.item.attachments,input.attachments);
+ const list=await call('/api/v2/armoury');
+ const item=list.body.items.find(x=>x.id===id);
+ assert.ok(item);assert.equal(item.total,5);assert.equal(item.available,5);
+ assert.equal(item.revision,1);
+ assert.equal((await call('/api/v2/armoury-item',input)).status,409);
+ const edited=await call('/api/v2/armoury-item',{
+  ...input,revision:1,actor:'Ana',attachments:['Scope','RP Decoration'],notes:'Updated file'});
+ assert.equal(edited.status,200,JSON.stringify(edited.body));
+ assert.equal(edited.body.item.revision,2);
+ assert.equal(edited.body.item.updatedBy,'Ana');
+ assert.deepEqual(edited.body.item.attachments,['Scope','RP Decoration']);
+ assert.equal((await call('/api/v2/armoury-item',{...input,revision:1,actor:'Tiff'})).status,409);
+ assert.deepEqual((await s()).bank,bank);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,D);
+});
+test('Armoury clock-out guards inventory, supports partial returns and records custody',async()=>{
+ const itemId='MO-20261218-VLTAAA';
+ const issue=await call('/api/v2/armoury-checkout',{id:'MO-20261218-ISUAAA',
+  itemId,actor:'Rick',person:'David',quantity:3,purpose:'Family RP delivery'});
+ assert.equal(issue.status,200,JSON.stringify(issue.body));
+ assert.equal(issue.body.loan.remaining,3);
+ const again=await call('/api/v2/armoury-checkout',{id:'MO-20261218-ISUAAA',
+  itemId,actor:'Rick',person:'David',quantity:3,purpose:'Family RP delivery'});
+ assert.equal(again.status,200);assert.equal(again.body.alreadyProcessed,true);
+ const over=await call('/api/v2/armoury-checkout',{id:'MO-20261218-ISUBBB',
+  itemId,actor:'Rick',person:'Ana',quantity:3,purpose:'Too many'});
+ assert.equal(over.status,409);
+ let state=(await call('/api/v2/armoury')).body;
+ assert.equal(state.items.find(x=>x.id===itemId).available,2);
+ assert.equal(state.items.find(x=>x.id===itemId).out,3);
+ assert.equal(state.loans.filter(x=>x.id==='MO-20261218-ISUAAA').length,1);
+ const partly=await call('/api/v2/armoury-checkin',{id:'MO-20261218-RETAAA',
+  loanId:'MO-20261218-ISUAAA',actor:'David',revision:1,quantity:1,notes:'Partial return'});
+ assert.equal(partly.status,200,JSON.stringify(partly.body));
+ assert.equal(partly.body.loan.remaining,2);
+ assert.equal(partly.body.loan.revision,2);
+ const stale=await call('/api/v2/armoury-checkin',{id:'MO-20261218-RETBBB',
+  loanId:'MO-20261218-ISUAAA',actor:'Rick',revision:1,quantity:1,notes:''});
+ assert.equal(stale.status,409);
+ assert.equal((await call('/api/v2/armoury-checkin',{id:'MO-20261218-RETAAA',
+  loanId:'MO-20261218-ISUAAA',actor:'David',revision:1,quantity:1,notes:''})).body.alreadyProcessed,true);
+ const remaining=await call('/api/v2/armoury-checkin',{id:'MO-20261218-RETCCC',
+  loanId:'MO-20261218-ISUAAA',actor:'Tiff',revision:2,quantity:2,notes:'Checked back in'});
+ assert.equal(remaining.status,200);
+ assert.equal(remaining.body.loan.remaining,0);
+ state=(await call('/api/v2/armoury')).body;
+ assert.equal(state.items.find(x=>x.id===itemId).available,5);
+ assert.equal(state.items.find(x=>x.id===itemId).out,0);
+ assert.equal(state.events.filter(e=>e.itemId===itemId&&e.kind==='checkin').length,2);
+});
+test('Armoury repair reservations, completion and stock changes cannot double-issue gear',async()=>{
+ const itemId='MO-20261218-VLTAAA',start=(await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId);
+ assert.equal(start.available,5);
+ const repair=await call('/api/v2/armoury-repair-start',{id:'MO-20261218-RPRAAA',
+  itemId,actor:'Rick',quantity:4,problem:'Needs RP servicing',notes:'Workshop A'});
+ assert.equal(repair.status,200,JSON.stringify(repair.body));
+ assert.equal(repair.body.repair.status,'open');
+ assert.equal((await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId).available,1);
+ assert.equal((await call('/api/v2/armoury-repair-start',{id:'MO-20261218-RPRBBB',
+  itemId,actor:'Rick',quantity:2,problem:'Too much',notes:''})).status,409);
+ assert.equal((await call('/api/v2/armoury-checkout',{id:'MO-20261218-ISUCCC',
+  itemId,actor:'Rick',person:'Ana',quantity:2,purpose:'Unavailable while repairing'})).status,409);
+ const fails=await call('/api/v2/armoury-stock',{id:'MO-20261218-STKAAA',
+  itemId,actor:'Rick',revision:start.revision,delta:-2,reason:'Over-reduction'});
+ assert.equal(fails.status,409);
+ const finished=await call('/api/v2/armoury-repair-finish',{id:'MO-20261218-FIXAAA',
+  repairId:'MO-20261218-RPRAAA',actor:'Rick',revision:1,resolution:'GTA RP gear fixed'});
+ assert.equal(finished.status,200,JSON.stringify(finished.body));
+ assert.equal(finished.body.repair.status,'finished');
+ assert.equal((await call('/api/v2/armoury-repair-finish',{id:'MO-20261218-FIXBBB',
+  repairId:'MO-20261218-RPRAAA',actor:'Rick',revision:1,resolution:''})).status,409);
+ const afterRepair=(await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId);
+ assert.equal(afterRepair.available,5);
+ const adjust=await call('/api/v2/armoury-stock',{id:'MO-20261218-STKBBB',
+  itemId,actor:'Rick',revision:afterRepair.revision,delta:-2,reason:'Removed surplus RP props'});
+ assert.equal(adjust.status,200,JSON.stringify(adjust.body));
+ assert.equal((await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId).available,3);
+ assert.equal((await call('/api/v2/armoury-stock',{id:'MO-20261218-STKBBB',
+  itemId,actor:'Rick',revision:afterRepair.revision,delta:-2,reason:'Retry'})).body.alreadyProcessed,true);
+ const afterStock=(await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId);
+ const plus=await call('/api/v2/armoury-stock',{id:'MO-20261218-STKCCC',
+  itemId,actor:'Ana',revision:afterStock.revision,delta:7,reason:'New vault intake'});
+ assert.equal(plus.status,200,JSON.stringify(plus.body));
+ assert.equal((await call('/api/v2/armoury')).body.items.find(x=>x.id===itemId).available,10);
+});
+test('Armoury accepts different types while rejecting malformed quantities and bad custom categories',async()=>{
+ const types=[['armour','protective'],['ammo','rounds'],['attachment','mods'],['repair','maintenance']];
+ for(let i=0;i<types.length;i++){
+  const id=['MO-20261218-TYPAAA','MO-20261218-TYPBBB','MO-20261218-TYPCCC','MO-20261218-TYPDDD'][i];
+  const response=await call('/api/v2/armoury-item',{
+   id,actor:'Tiff',revision:0,title:types[i][0]+' test asset',
+   type:types[i][0],category:types[i][1],serial:'',condition:'ready',
+   location:'Locker',attachments:[],notes:'',initialStock:1});
+  assert.equal(response.status,200,JSON.stringify(response.body));
+ }
+ const base={id:'MO-20261218-BADAAA',actor:'Rick',revision:0,
+  title:'RP test item',type:'weapon',category:'sidearms',
+  serial:'',condition:'ready',location:'',attachments:[],notes:'',initialStock:1};
+ for(const patch of [{type:'not-a-type'},{category:'custom-does-not-exist'},
+    {initialStock:-1},{initialStock:1.5},{initialStock:'10'},
+    {attachments:['scope','SCOPE']},{attachments:'fake'}, {title:''},
+    {condition:'unknown'},{revision:-1}]){
+  const response=await call('/api/v2/armoury-item',{...base,...patch});
+  assert.equal(response.status,422,JSON.stringify({patch,result:response.body}));
+ }
+ assert.equal((await call('/api/v2/armoury-checkout',{id:'MO-20261218-ISUBAD',
+  itemId:'MO-20261218-TYPAAA',actor:'Rick',person:'David',quantity:1.2})).status,422);
+});
+test('Iron Armoury is wired into Rick dossier, Command Centre and client-side vault editor',()=>{
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8'),
+  app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8'),
+  armoury=readFileSync(new URL('../site/iron-armoury.js',import.meta.url),'utf8'),
+  css=readFileSync(new URL('../site/iron-armoury.css',import.meta.url),'utf8');
+ assert.match(html,/data-view="armoury"/);
+ assert.match(html,/iron-armoury\.js\?v=iron-armoury-v1-20261218/);
+ assert.match(app,/MIDNIGHT_IRON_ARMOURY\?\.mount/);
+ assert.match(app,/OPEN IRON ARMOURY/);
+ for(const feature of ['armouryVersion','armoury-checkout','armoury-checkin',
+  'armoury-repair-start','armoury-repair-finish','armoury-stock',
+  'armoury-category','ia-attachments','ia-quantity','data-ia-return',
+  'data-ia-fix','data-ia-item']){
+   assert.ok(armoury.includes(feature),'Missing Armoury feature '+feature);
+ }
+ assert.match(css,/\.ia-root/);
+ assert.match(css,/\.ia-vault-grid/);
+ assert.doesNotThrow(()=>new Function(armoury));
+ assert.doesNotThrow(()=>new Function(app));
+ const inside=html.split('COMMAND CENTRE</div>')[1].split('PRODUCTION & RUNS</div>')[0];
+ assert.ok(inside.includes('data-view="armoury"'));
+});
