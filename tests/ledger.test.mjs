@@ -3610,3 +3610,26 @@ test('Family cut uses whole Delirium rounding and does not credit crew shares',a
  assert.equal(second.body.record.creditedToIronCloud,0);
  assert.equal((await call('/api/v2/ironcloud')).body.balance,before+1);
 });
+
+test('Stale heist completion cannot credit Delirium after another character sealed the job',async()=>{
+ const before=(await call('/api/v2/ironcloud')).body.balance;
+ const id='MO-20261218-RACAAA';
+ const plan={id,revision:0,actor:'Megan RP',heistType:'custom',
+   title:'Race prevention RP heist',notes:'Concurrent completion guard',
+   status:'planning',income:0,deliriumAmount:0,
+   familyCashPercent:20,familyDeliriumPercent:20,
+   participants:[{name:'Megan',percent:80,deliriumPercent:80}]};
+ const start=await call('/api/v2/megan-heist-save',plan);
+ assert.equal(start.status,200,JSON.stringify(start.body));
+ const first=await call('/api/v2/megan-heist-save',{...plan,revision:1,status:'completed',income:0,deliriumAmount:0});
+ assert.equal(first.status,200,JSON.stringify(first.body));
+ const stale=await call('/api/v2/megan-heist-save',{...plan,revision:1,status:'completed',income:200,deliriumAmount:1000});
+ assert.equal(stale.status,409,JSON.stringify(stale.body));
+ const after=(await call('/api/v2/ironcloud')).body;
+ assert.equal(after.balance,before,'Stale submit must not add any currency');
+ assert.equal(after.events.filter(e=>e.sourceId==='heist:'+id).length,0);
+ const heists=(await call('/api/v2/megan-heists')).body.heists;
+ const saved=heists.find(x=>x.id===id);
+ assert.equal(saved.incomeCents,0);assert.equal(saved.deliriumAmount,0);
+ assert.equal(saved.status,'completed');
+});
