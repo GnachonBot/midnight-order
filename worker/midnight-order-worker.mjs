@@ -994,13 +994,20 @@ const MO_HEIST_TABLE=`CREATE TABLE IF NOT EXISTS mo_megan_heists (
   income_cents INTEGER NOT NULL DEFAULT 0,notes TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL,completed_at TEXT NOT NULL DEFAULT '',
- delirium_amount INTEGER NOT NULL DEFAULT 0
+ delirium_amount INTEGER NOT NULL DEFAULT 0,
+ family_cash_percent INTEGER NOT NULL DEFAULT -1,
+ family_delirium_percent INTEGER NOT NULL DEFAULT -1
 )`;
 async function moHeistEnsure(env){
  await env.DB.prepare(MO_HEIST_TABLE).run();
  const cols=(await env.DB.prepare('PRAGMA table_info(mo_megan_heists)').all()).results||[];
- if(!cols.some(c=>c.name==='delirium_amount')){
-  try{await env.DB.prepare('ALTER TABLE mo_megan_heists ADD COLUMN delirium_amount INTEGER NOT NULL DEFAULT 0').run();}
+ for(const [key,definition] of [
+  ['delirium_amount','delirium_amount INTEGER NOT NULL DEFAULT 0'],
+  ['family_cash_percent','family_cash_percent INTEGER NOT NULL DEFAULT -1'],
+  ['family_delirium_percent','family_delirium_percent INTEGER NOT NULL DEFAULT -1']
+ ]){
+  if(cols.some(c=>c.name===key))continue;
+  try{await env.DB.prepare('ALTER TABLE mo_megan_heists ADD COLUMN '+definition).run();}
   catch(e){if(!/duplicate column/i.test(String(e)))throw e;}
  }
 }
@@ -1015,22 +1022,39 @@ function moHeistPayouts(totalCents,participants){
   return shares.map(({name,percent,amountCents})=>({name,percent,amountCents}));
 }
 function moHeistParse(row){
-  const participants=JSON.parse(row.participants_json),incomeCents=Number(row.income_cents);
-  const deliriumAmount=Number(row.delirium_amount||0);
-  return {id:row.id,heistType:row.heist_type,title:row.title,
-    status:row.status,participants,notes:row.notes,incomeCents,deliriumAmount,
-    deliriumPayouts:row.status==='completed'?moHeistPayouts(deliriumAmount,participants.map(
-      p=>({name:p.name,percent:p.deliriumPercent??p.percent}))).map(
-      p=>({name:p.name,percent:p.percent,amount:p.amountCents})):[],
-    payouts:row.status==='completed'?moHeistPayouts(incomeCents,participants):[],
-    createdBy:row.created_by,updatedBy:row.updated_by,createdAt:row.created_at,
-    updatedAt:row.updated_at,completedAt:row.completed_at,revision:Number(row.revision)};
+ const participants=JSON.parse(row.participants_json),incomeCents=Number(row.income_cents),
+   deliriumAmount=Number(row.delirium_amount||0);
+ // Legacy completed records retain their actual original whole-Delirium credit.
+ const legacyAllocation=Number(row.family_cash_percent??-1)<0||
+   Number(row.family_delirium_percent??-1)<0;
+ const familyCashPercent=legacyAllocation?0:Number(row.family_cash_percent);
+ const familyDeliriumPercent=legacyAllocation?0:Number(row.family_delirium_percent);
+ const cash=moHeistPayouts(incomeCents,[{name:'The Family',percent:familyCashPercent},
+    ...participants.map(p=>({name:p.name,percent:p.percent}))]);
+ const delirium=moHeistPayouts(deliriumAmount,[{name:'The Family',percent:familyDeliriumPercent},
+    ...participants.map(p=>({name:p.name,percent:p.deliriumPercent??p.percent}))]);
+ const complete=row.status==='completed';
+ return {
+   id:row.id,heistType:row.heist_type,title:row.title,status:row.status,
+   participants,notes:row.notes,incomeCents,deliriumAmount,
+   familyCashPercent,familyDeliriumPercent,legacyAllocation,
+   familyCashCents:complete?cash[0].amountCents:0,
+   familyDeliriumAmount:complete?delirium[0].amountCents:0,
+   creditedToIronCloud:complete?(legacyAllocation?deliriumAmount:delirium[0].amountCents):0,
+   payouts:complete?cash.slice(1):[],
+   deliriumPayouts:complete?delirium.slice(1).map(p=>({
+     name:p.name,percent:p.percent,amount:p.amountCents
+   })):[],
+   createdBy:row.created_by,updatedBy:row.updated_by,
+   createdAt:row.created_at,updatedAt:row.updated_at,
+   completedAt:row.completed_at,revision:Number(row.revision)
+ };
 }
 async function moHeistList(env,origin){
   await moHeistEnsure(env);
   const rows=await env.DB.prepare('SELECT * FROM mo_megan_heists ORDER BY updated_at DESC,id DESC LIMIT 250').all();
   return json({ok:true,heists:(rows.results||[]).map(moHeistParse),
-    noBankChange:true,noStockChange:true},200,origin);
+    familyCutRulesVersion:'family-20-v1',noBankChange:true,noStockChange:true},200,origin);
 }
 async function moHeistSave(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor),revision=body.revision;
@@ -1044,52 +1068,66 @@ async function moHeistSave(env,body,origin){
   const parts=body.participants;
   assert(Array.isArray(parts)&&parts.length>=1&&parts.length<=80,
     'Add between 1 and 80 named crew members');
+  const familyCashPercent=body.familyCashPercent??20;
+  const familyDeliriumPercent=body.familyDeliriumPercent??20;
+  assert(Number.isInteger(familyCashPercent)&&familyCashPercent>=0&&familyCashPercent<=100,
+    'Family cash cut must be a whole percentage between 0% and 100%');
+  assert(Number.isInteger(familyDeliriumPercent)&&familyDeliriumPercent>=0&&familyDeliriumPercent<=100,
+    'Family Delirium cut must be a whole percentage between 0% and 100%');
   const seen=new Set(),participants=parts.map((p,i)=>{
     assert(p&&typeof p==='object','Invalid crew member '+(i+1));
     const person=mo2Text(p.name,70,'Crew member name',true),key=person.toLowerCase();
     assert(!seen.has(key),'A crew member appears twice: '+person);seen.add(key);
-    assert(Number.isInteger(p.percent)&&p.percent>=1&&p.percent<=100,
-      'Each cut must be a whole percentage between 1% and 100%');
+    assert(Number.isInteger(p.percent)&&p.percent>=0&&p.percent<=100,
+      'Each cash cut must be a whole percentage between 0% and 100%');
     const deliriumPercent=p.deliriumPercent??p.percent;
     assert(Number.isInteger(deliriumPercent)&&deliriumPercent>=0&&deliriumPercent<=100,
       'Each Delirium percentage must be a whole number from 0% to 100%');
     return {name:person,percent:p.percent,deliriumPercent};
   });
-  assert(participants.reduce((sum,p)=>sum+p.percent,0)===100,
-    'Crew payout percentages must total exactly 100%');
-  assert(participants.reduce((sum,p)=>sum+p.deliriumPercent,0)===100,
-    'Crew Delirium percentages must total exactly 100%');
+  assert(participants.reduce((sum,p)=>sum+p.percent,0)+familyCashPercent===100,
+    'Crew cash cuts plus the family cash cut must total 100%');
+  assert(participants.reduce((sum,p)=>sum+p.deliriumPercent,0)+familyDeliriumPercent===100,
+    'Crew Delirium cuts plus the family Delirium cut must total 100%');
   const incomeCents=status==='completed'?mo2Cents(body.income,'Heist income'):0;
   const deliriumAmount=status==='completed'?
     moIronUnits(body.deliriumAmount??0,'Heist Delirium income',true):0;
-  if(status==='completed')assert(incomeCents>0||deliriumAmount>0,
-    'Enter a positive cash or Delirium take before completing a heist');
+  // Zero cash and zero D is a valid sealed RP run.
+  const familyDeliriumCredit=moHeistPayouts(deliriumAmount,[
+    {name:'The Family',percent:familyDeliriumPercent},
+    ...participants.map(p=>({name:p.name,percent:p.deliriumPercent}))
+  ])[0].amountCents;
   await moHeistEnsure(env);
   const now=new Date().toISOString();
-  if(deliriumAmount>0)await moIronEnsure(env);
+  if(familyDeliriumCredit>0)await moIronEnsure(env);
   let statements=[];
   if(revision===0){
     statements.push(env.DB.prepare(`INSERT INTO mo_megan_heists
       (id,heist_type,title,participants_json,status,income_cents,notes,
-      created_by,updated_by,revision,created_at,updated_at,completed_at,delirium_amount)
-      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?)`)
+      created_by,updated_by,revision,created_at,updated_at,completed_at,
+      delirium_amount,family_cash_percent,family_delirium_percent)
+      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`)
       .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
-        author,author,now,now,status==='completed'?now:'',deliriumAmount));
+        author,author,now,now,status==='completed'?now:'',
+        deliriumAmount,familyCashPercent,familyDeliriumPercent));
   }else{
     statements.push(env.DB.prepare(`UPDATE mo_megan_heists SET
       heist_type=?,title=?,participants_json=?,status=?,income_cents=?,notes=?,
-      updated_by=?,revision=revision+1,updated_at=?,completed_at=?,delirium_amount=?
+      updated_by=?,revision=revision+1,updated_at=?,completed_at=?,delirium_amount=?,
+      family_cash_percent=?,family_delirium_percent=?
       WHERE id=? AND revision=? AND status='planning'`)
       .bind(type,title,JSON.stringify(participants),status,incomeCents,notes,author,
-        now,status==='completed'?now:'',deliriumAmount,id,revision));
+        now,status==='completed'?now:'',deliriumAmount,
+        familyCashPercent,familyDeliriumPercent,id,revision));
   }
-  if(deliriumAmount>0){
+  if(familyDeliriumCredit>0){
     statements.push(env.DB.prepare(`INSERT INTO mo_iron_events
       (id,source_id,kind,delta,person,title,actor,notes,created_at)
       SELECT ? ,?,'heist',?,'','Heist Delirium • ' || ?,?,? ,?
       WHERE EXISTS (SELECT 1 FROM mo_megan_heists
       WHERE id=? AND status='completed' AND revision=?)`)
-      .bind(id,'heist:'+id,deliriumAmount,title,author,'Heist income',now,id,revision+1));
+      .bind(id,'heist:'+id,familyDeliriumCredit,title,author,
+        'Family share only • crew shares not held in IronCloud',now,id,revision+1));
   }
   let results;
   try{results=await env.DB.batch(statements);}
@@ -1098,7 +1136,7 @@ async function moHeistSave(env,body,origin){
       fail('This heist has already been recorded or completed. Reload the heist board.',409);
     throw error;
   }
-  assert(results[0]?.meta?.changes===1&&(!deliriumAmount||results[1]?.meta?.changes===1),
+  assert(results[0]?.meta?.changes===1&&(!familyDeliriumCredit||results[1]?.meta?.changes===1),
     'Heist revision changed, or this heist is already completed. Refresh.',409);
   const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
   return json({ok:true,record:moHeistParse(row),noBankChange:true,noStockChange:true},200,origin);
