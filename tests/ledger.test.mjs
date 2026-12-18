@@ -3633,3 +3633,78 @@ test('Stale heist completion cannot credit Delirium after another character seal
  assert.equal(saved.incomeCents,0);assert.equal(saved.deliriumAmount,0);
  assert.equal(saved.status,'completed');
 });
+
+test('Rick classified dossier fits the family editor and preserves distinct Hobo relationship titles',()=>{
+ const src=readFileSync(new URL('../site/rick-dossier.js',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ const w={};new Function('window',src)(w);
+ const r=w.MIDNIGHT_RICK_DOSSIER;
+ assert.equal(r.id,'rick');assert.equal(r.alias,'The Silence');
+ assert.equal(r.rank,'UNDERBOSS');assert.equal(r.role,'Ironkeeper');assert.equal(r.level,2);
+ assert.match(r.photo,/rick-portrait-hd\.webp$/);
+ assert.deepEqual(r.formerAffiliations,['The Hobos','The Echo','Dale']);
+ assert.deepEqual(r.responsibilities,['IronCloud','Iron Armoury']);
+ assert.deepEqual(r.relationship,{title:'Hobo husband',partner:'Tiff',partnerTitle:'Hobo wife'});
+ assert.match(r.description,/Tiff is Rick's Hobo wife, and Rick is Tiff's Hobo husband/);
+ assert.match(r.description,/not interchangeable with the ordinary terms wife and husband/);
+ for(const key of ['Sid','Ron','Chuck','Benny','Diego','Delilah','Ace','Dale','Huck',
+   'Weazel News','JYS Towing','The Echo','The Silence','MIB','bunker','farm',
+   'Hobo wife','Hobo husband','The Midnight Order']){
+  assert.ok(r.history.includes(key),'Missing history: '+key);
+ }
+ assert.ok(r.description.length<=1600&&r.history.length<=4000,
+   'Keep Rick editable under the existing Cloudflare D1 limits');
+ assert.ok(r.description.includes('\n\n')&&r.history.includes('\n\n'));
+ assert.ok(r.unabridged.length>12500,'Preserve the full submitted story');
+ for(const chapter of ['THE BEGINNING — A CITY OF BROKEN PROMISES',
+  'THE HOBOS — THE FAMILY HE NEVER EXPECTED','THE ECHO — THE BIRTH OF SILENCE',
+  'THE WAR — WHEN THE CITY BURNED','THE FRACTURE — ANOTHER WORLD, ANOTHER LOSS',
+  'FINAL ASSESSMENT — THE MAN BEHIND THE SILENCE']){
+  assert.ok(r.unabridged.includes(chapter),'Missing unabridged chapter: '+chapter);
+ }
+ assert.ok(r.unabridged.includes('The woman who would become his Hobo wife.'));
+ assert.ok(r.unabridged.includes('A Hobo husband.'));
+ assert.ok(r.unabridged.includes('And his Hobo wife to come home to.'));
+ assert.match(r.unabridged,/THE SILENCE HAS NOT BEEN BROKEN/);
+ assert.match(html,/rick-dossier\.js\?v=rick-archive-v1-20261218/);
+ assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
+});
+test('Rick supplied dossier overrides older D1 stories while respecting later family edits and custom HD photos',()=>{
+ const src=readFileSync(new URL('../site/rick-dossier.js',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const w={};new Function('window',src)(w);
+ const official=w.MIDNIGHT_RICK_DOSSIER;
+ const start=app.indexOf('function dossierMembers(){'),end=app.indexOf('function dossierEnsureAudio(){',start);
+ const fn=new Function('dossierCache','DOSSIER_ORDER','DOSSIER_ROSTER','DOSSIER_ROLES','DOSSIER_DEFAULT_PORTRAITS','window',
+    app.slice(start,end)+'\nreturn dossierMembers();');
+ const roster=[{id:'rick',name:'Rick',role:'Ironkeeper',rank:'UNDERBOSS',level:2}];
+ const run=c=>fn(c,['rick'],roster,{rick:'Ironkeeper'},{rick:official.photo},w)[0];
+ const initial=run(null);
+ assert.equal(initial.history,official.history);
+ assert.equal(initial.description,official.description);
+ assert.equal(initial.alias,'The Silence');
+ const old=run({profiles:[{id:'rick',description:'Outdated',history:'Old Rick story',
+   photo:'https://example.org/custom-rick.webp',updatedAt:'2026-12-17T10:00:00Z'}]});
+ assert.equal(old.description,official.description);assert.equal(old.history,official.history);
+ assert.equal(old.photo,'https://example.org/custom-rick.webp');
+ const newer=run({profiles:[{id:'rick',description:'New family update',history:'Future new Rick lore',
+   photo:'https://example.org/changed.webp',updatedAt:'2026-12-19T10:00:00Z'}]});
+ assert.equal(newer.description,'New family update');
+ assert.equal(newer.history,'Future new Rick lore');
+ assert.equal(newer.photo,'https://example.org/changed.webp');
+ assert.equal(newer.alias,'The Silence');
+});
+test('Unabridged Rick story opens inside existing dossier History without changing other profiles',()=>{
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../site/dossier-world.css',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ assert.match(app,/dossierChronicleUnabridged/);
+ assert.match(app,/p\.id==='rick'\?window\.MIDNIGHT_RICK_DOSSIER\?\.unabridged:null/);
+ assert.match(app,/data-rick-chronicle/);
+ assert.match(app,/OPEN FULL CLASSIFIED FILE/);
+ assert.match(app,/BACK TO FAMILY HISTORY/);
+ assert.match(app,/dossierPagedText\(full\?archive:p\.history/);
+ assert.match(css,/\.dossier-game-archive-switch/);
+ assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+ assert.doesNotThrow(()=>new Function(app));
+});
