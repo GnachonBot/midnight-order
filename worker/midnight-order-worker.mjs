@@ -1293,7 +1293,7 @@ async function moArmCheckout(env,body,origin){
  const now=new Date().toISOString();
  const q=[
   env.DB.prepare("INSERT INTO mo_armoury_loans(id,item_id,person,quantity,returned,purpose,out_by,out_at,revision,last_action_id) SELECT ?,?,?,?,0,?,?,?,1,? FROM mo_armoury_items WHERE id=? AND active=1 AND stock_qty-(SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)-(SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')>=?")
-   .bind(id,itemId,person,quantity,purpose,who,now,id,itemId,itemId,quantity),
+   .bind(id,itemId,person,quantity,purpose,who,now,id,itemId,itemId,itemId,quantity),
   env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,?,'checkout',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM mo_armoury_loans WHERE id=?)")
    .bind(id,itemId,quantity,person,who,purpose,now,id)
  ];
@@ -1334,7 +1334,7 @@ async function moArmRepairStart(env,body,origin){
  const now=new Date().toISOString();
  const r=await env.DB.batch([
   env.DB.prepare("INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,notes,status,started_by,started_at,revision,last_action_id) SELECT ?,?,?,?,?,'open',?,?,1,? FROM mo_armoury_items WHERE id=? AND active=1 AND stock_qty-(SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)-(SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')>=?")
-   .bind(id,itemId,quantity,problem,notes,who,now,id,itemId,itemId,quantity),
+   .bind(id,itemId,quantity,problem,notes,who,now,id,itemId,itemId,itemId,quantity),
   env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) SELECT ?,?,'repair_start',?,'',?,?,? WHERE EXISTS(SELECT 1 FROM mo_armoury_repairs WHERE id=?)")
    .bind(id,itemId,quantity,who,problem,now,id)
  ]);
