@@ -765,6 +765,20 @@ function dossierMembers(){
         }
       }
     }
+    if(id==='rick'){
+      const official=window.MIDNIGHT_RICK_DOSSIER;
+      if(official){
+        // Rick's newly supplied classified biography takes precedence over
+        // older D1 drafts. Later intentional shared edits still win.
+        member.fullName=official.fullName;
+        member.alias=official.alias;
+        const isNewerSaved=Date.parse(saved.updatedAt||'')>Date.parse('2026-12-18T22:28:00Z');
+        if(!isNewerSaved){
+          member.description=official.description;
+          member.history=official.history;
+        }
+      }
+    }
     if(id==='ana'){
       const official=window.MIDNIGHT_ANA_DOSSIER;
       if(official){
