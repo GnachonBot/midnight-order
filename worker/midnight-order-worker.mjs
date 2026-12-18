@@ -996,7 +996,8 @@ const MO_HEIST_TABLE=`CREATE TABLE IF NOT EXISTS mo_megan_heists (
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL,completed_at TEXT NOT NULL DEFAULT '',
  delirium_amount INTEGER NOT NULL DEFAULT 0,
  family_cash_percent INTEGER NOT NULL DEFAULT -1,
- family_delirium_percent INTEGER NOT NULL DEFAULT -1
+ family_delirium_percent INTEGER NOT NULL DEFAULT -1,
+ save_token TEXT NOT NULL DEFAULT ''
 )`;
 async function moHeistEnsure(env){
  await env.DB.prepare(MO_HEIST_TABLE).run();
@@ -1004,7 +1005,8 @@ async function moHeistEnsure(env){
  for(const [key,definition] of [
   ['delirium_amount','delirium_amount INTEGER NOT NULL DEFAULT 0'],
   ['family_cash_percent','family_cash_percent INTEGER NOT NULL DEFAULT -1'],
-  ['family_delirium_percent','family_delirium_percent INTEGER NOT NULL DEFAULT -1']
+  ['family_delirium_percent','family_delirium_percent INTEGER NOT NULL DEFAULT -1'],
+  ['save_token',"save_token TEXT NOT NULL DEFAULT ''"]
  ]){
   if(cols.some(c=>c.name===key))continue;
   try{await env.DB.prepare('ALTER TABLE mo_megan_heists ADD COLUMN '+definition).run();}
@@ -1099,35 +1101,38 @@ async function moHeistSave(env,body,origin){
   ])[0].amountCents;
   await moHeistEnsure(env);
   const now=new Date().toISOString();
+  // Unique per-save token prevents a stale completion from crediting a heist
+  // already sealed by another RP character at the same revision.
+  const saveToken=globalThis.crypto?.randomUUID?.()||now+':'+Math.random().toString(36).slice(2);
   if(familyDeliriumCredit>0)await moIronEnsure(env);
   let statements=[];
   if(revision===0){
     statements.push(env.DB.prepare(`INSERT INTO mo_megan_heists
       (id,heist_type,title,participants_json,status,income_cents,notes,
       created_by,updated_by,revision,created_at,updated_at,completed_at,
-      delirium_amount,family_cash_percent,family_delirium_percent)
-      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`)
+      delirium_amount,family_cash_percent,family_delirium_percent,save_token)
+      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`)
       .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
         author,author,now,now,status==='completed'?now:'',
-        deliriumAmount,familyCashPercent,familyDeliriumPercent));
+        deliriumAmount,familyCashPercent,familyDeliriumPercent,saveToken));
   }else{
     statements.push(env.DB.prepare(`UPDATE mo_megan_heists SET
       heist_type=?,title=?,participants_json=?,status=?,income_cents=?,notes=?,
       updated_by=?,revision=revision+1,updated_at=?,completed_at=?,delirium_amount=?,
-      family_cash_percent=?,family_delirium_percent=?
+      family_cash_percent=?,family_delirium_percent=?,save_token=?
       WHERE id=? AND revision=? AND status='planning'`)
       .bind(type,title,JSON.stringify(participants),status,incomeCents,notes,author,
         now,status==='completed'?now:'',deliriumAmount,
-        familyCashPercent,familyDeliriumPercent,id,revision));
+        familyCashPercent,familyDeliriumPercent,saveToken,id,revision));
   }
   if(familyDeliriumCredit>0){
     statements.push(env.DB.prepare(`INSERT INTO mo_iron_events
       (id,source_id,kind,delta,person,title,actor,notes,created_at)
       SELECT ? ,?,'heist',?,'','Heist Delirium • ' || ?,?,? ,?
       WHERE EXISTS (SELECT 1 FROM mo_megan_heists
-      WHERE id=? AND status='completed' AND revision=?)`)
+      WHERE id=? AND status='completed' AND revision=? AND save_token=?)`)
       .bind(id,'heist:'+id,familyDeliriumCredit,title,author,
-        'Family share only • crew shares not held in IronCloud',now,id,revision+1));
+        'Family share only • crew shares not held in IronCloud',now,id,revision+1,saveToken));
   }
   let results;
   try{results=await env.DB.batch(statements);}
