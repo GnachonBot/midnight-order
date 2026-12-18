@@ -84,3 +84,26 @@
 .mh-finalize .mh-live-preview{grid-column:1/-1}
 @media(max-width:800px){.mh-finalize{grid-template-columns:1fr 1fr}.mh-finalize>div:first-child{grid-column:1/-1}}
 @media(max-width:560px){.mh-crew-row{grid-template-columns:1fr auto}.mh-dual-cut{grid-column:1}.mh-finalize{grid-template-columns:1fr}.mh-finalize>div:first-child{grid-column:auto}}
+
+
+/* THE HOUSE CUT — default 20% in both RP currencies. */
+.mh-family-share{display:grid;gap:14px;padding:17px 19px;border:1px solid #e7be7b99;border-radius:11px;
+  background:radial-gradient(ellipse at 90% 10%,#a98b4a33,transparent 48%),linear-gradient(120deg,#34243f,#232131);
+  box-shadow:inset 0 1px #fff0cf20,0 8px 23px #0003}
+.mh-family-heading{display:flex;align-items:center;gap:11px}
+.mh-family-emblem{width:50px;height:50px;display:grid;place-items:center;border:3px double #ebc995;
+  border-radius:50%;font:700 18px 'Cinzel',serif;color:#f3d6a9;background:#5a3c4c}
+.mh-family-heading strong{font:600 16px 'Cinzel',serif;color:#f4dbb5}
+.mh-family-heading p{font-size:11px;line-height:1.5;color:#d0bcca;margin:4px 0 0}
+.mh-family-controls{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.mh-family-controls .mh-cut-line{padding:10px 12px;background:#24182cbb;border:1px solid #93788b88;border-radius:7px}
+.mh-family-controls .mh-cut-line>small{color:#e7d0ac;font-size:9px}
+.mh-family-controls input[type=range]{flex:1;min-width:20px;accent-color:#ebc47f}
+.mh-family-controls input[type=number]{width:43px;text-align:right;color:#f9e2bf;border:0;background:transparent;font-size:17px;font-weight:800}
+.mh-family-result{display:flex;gap:10px;flex-wrap:wrap;color:#e2f2c6;font-weight:800;font-size:12px}
+.mh-family-result span{padding:8px 10px;background:#46354b8a;border:1px solid #bd9b7b69;border-radius:6px}
+.mh-family-preview{background:#71513748;border-color:#bd9f67!important}
+.mh-family-preview strong{color:#f5d6a1!important}
+.mh-legacy-note{padding:11px;border:1px solid #c69a6a;border-radius:7px;color:#f0d2ac;
+  background:#6a4c2c70;font-size:11px;line-height:1.6}
+@media(max-width:670px){.mh-family-controls{grid-template-columns:1fr}.mh-family-share{padding:12px}}
