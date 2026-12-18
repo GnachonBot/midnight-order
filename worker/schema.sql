@@ -190,7 +190,8 @@ CREATE TABLE IF NOT EXISTS mo_megan_heists (
   completed_at TEXT NOT NULL DEFAULT '',
   delirium_amount INTEGER NOT NULL DEFAULT 0,
   family_cash_percent INTEGER NOT NULL DEFAULT -1,
-  family_delirium_percent INTEGER NOT NULL DEFAULT -1
+  family_delirium_percent INTEGER NOT NULL DEFAULT -1,
+  save_token TEXT NOT NULL DEFAULT ''
 );
 
 -- Ana's Garage: fictional GTA V locations; no relation to money/stock.
