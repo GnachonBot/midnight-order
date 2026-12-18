@@ -3211,7 +3211,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
  assert.match(html,/family-shop\.js\?v=molly-100-v1-20261217/);
- assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
+ assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
  assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
@@ -3575,4 +3575,38 @@ test('Iron Armoury is wired into Rick dossier, Command Centre and client-side va
  assert.doesNotThrow(()=>new Function(app));
  const inside=html.split('COMMAND CENTRE</div>')[1].split('PRODUCTION & RUNS</div>')[0];
  assert.ok(inside.includes('data-view="armoury"'));
+});
+
+test('New Armoury and family heist capability flags are visible on authorized health checks',async()=>{
+ const health=await call('/api/health');
+ assert.equal(health.status,200,JSON.stringify(health.body));
+ assert.equal(health.body.ironArmoury,true);
+ assert.equal(health.body.ironCloud,true);
+ assert.equal(health.body.familyShop,true);
+ assert.equal(health.body.meganHeists,true);
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
+ const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
+ assert.ok(iron.includes('New heists credit only The Family’s Delirium share'));
+});
+test('Family cut uses whole Delirium rounding and does not credit crew shares',async()=>{
+ const before=(await call('/api/v2/ironcloud')).body.balance;
+ const heist={id:'MO-20261218-RNDAAA',revision:0,actor:'Megan RP',
+  heistType:'custom',title:'Small RP D heist',notes:'Rounding',
+  status:'completed',income:0,deliriumAmount:3,
+  familyCashPercent:20,familyDeliriumPercent:20,
+  participants:[{name:'David',percent:80,deliriumPercent:80}]};
+ const res=await call('/api/v2/megan-heist-save',heist);
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(res.body.record.familyDeliriumAmount,1);
+ assert.deepEqual(res.body.record.deliriumPayouts.map(p=>p.amount),[2]);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,before+1);
+ const noFamily={...heist,id:'MO-20261218-RNDBBB',deliriumAmount:2,
+  familyCashPercent:20,familyDeliriumPercent:0,
+  participants:[{name:'David',percent:80,deliriumPercent:100}]};
+ const second=await call('/api/v2/megan-heist-save',noFamily);
+ assert.equal(second.status,200,JSON.stringify(second.body));
+ assert.equal(second.body.record.familyDeliriumAmount,0);
+ assert.equal(second.body.record.creditedToIronCloud,0);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,before+1);
 });
