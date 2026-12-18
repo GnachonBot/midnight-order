@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",armoury:"Rick's Iron Armoury",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -606,6 +606,7 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   else if(view==='heists')window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='shop')window.MIDNIGHT_FAMILY_SHOP?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,
     stock:()=>S.remote.stock,config:CFG,refresh});
   else if(view==='mollybuy')mollybuy();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
@@ -937,6 +938,9 @@ function dossierPanelMarkup(p){
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
       ['Wages outstanding',cash(m.owed)],['Molly & shop sales logged',cash(m.sales)]
     ].map(([name,value])=>'<div><small>'+esc(name)+'</small><strong>'+value+'</strong></div>').join('')+'</div>'+
+      (p.id==='rick'?'<div class="medical-dossier-link"><h4>▣ RICK’S IRON ARMOURY • THE IRONKEEPER</h4>'+
+      '<p>The family vault for fictional RP weapons, armour, ammunition, attachments and repairs. Register stock, clock out gear to any character and check it back in with an audit trail.</p>'+
+      '<button type="button" class="dossier-game-btn" data-go="armoury">OPEN IRON ARMOURY ↗</button></div>':'')+
       (p.id==='rick'?'<div class="medical-dossier-link"><h4>⌘ RICK’S IRONCLOUD • DELIRIUM VAULT</h4>'+
       '<p>Encrypted RP wallet directory, Delirium collection ledger, Coke Run payouts and custom Ironkeeper checkouts. Shared D credits and debits are kept separately from the dollar bank.</p>'+
       '<button type="button" class="dossier-game-btn" data-go="ironcloud">ENTER IRONCLOUD ↗</button></div>':'')+
