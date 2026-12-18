@@ -262,3 +262,18 @@
     width:min(65%,300px);
   }
 }
+
+
+/* Rick's full classified original is available alongside the editable,
+ * shorter history. Other dossiers retain the same chapter layout. */
+.dossier-game-archive-switch{display:flex;align-items:center;justify-content:space-between;
+ gap:12px;flex-wrap:wrap;margin:13px 0 19px;padding:12px 14px;border:1px solid #b795ba91;
+ border-radius:8px;background:linear-gradient(120deg,#30233d,#1e2330)}
+.dossier-game-archive-switch>div{display:grid;gap:4px;flex:1;min-width:170px}
+.dossier-game-archive-switch strong{font-size:10px;letter-spacing:.09em;color:#ecc899}
+.dossier-game-archive-switch small{font-size:10px;color:#c6b2c9;line-height:1.5}
+.dossier-game-archive-switch button{cursor:pointer;padding:8px 12px;border-radius:5px;
+ border:1px solid #d4abd3;background:#463151;color:#f5d6ed;font-weight:800;font-size:10px;
+ letter-spacing:.04em;max-width:100%}
+.dossier-game-archive-switch button:hover{background:#5f4070;color:#fff}
+.dossier-game-archive-switch button:focus-visible{outline:2px solid #edc898;outline-offset:2px}
