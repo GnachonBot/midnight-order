@@ -60,7 +60,9 @@ family-share heists or Armoury records requires redeploying the updated
 The new tables `mo_armoury_categories`, `mo_armoury_items`,
 `mo_armoury_loans`, `mo_armoury_repairs`, `mo_armoury_events`
 are created automatically; existing heists receive two additive family-cut
-columns. **Never reset your D1 database.**
+columns and one save token used to prevent duplicate Delirium credits if
+multiple members finish the same heist simultaneously.
+**Never reset your D1 database.**
 The `/api/v2/megan-heists` response now advertises
 `familyCutRulesVersion: family-20-v1`, and
 `/api/v2/armoury` advertises `armouryVersion: vault-v1`.
