@@ -188,7 +188,9 @@ CREATE TABLE IF NOT EXISTS mo_megan_heists (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT NOT NULL DEFAULT '',
-  delirium_amount INTEGER NOT NULL DEFAULT 0
+  delirium_amount INTEGER NOT NULL DEFAULT 0,
+  family_cash_percent INTEGER NOT NULL DEFAULT -1,
+  family_delirium_percent INTEGER NOT NULL DEFAULT -1
 );
 
 -- Ana's Garage: fictional GTA V locations; no relation to money/stock.
@@ -250,4 +252,71 @@ CREATE TABLE IF NOT EXISTS mo_iron_claims (
  claimed_at TEXT NOT NULL,
  paid_by TEXT NOT NULL DEFAULT '',
  paid_at TEXT NOT NULL DEFAULT ''
+);
+
+-- Rick's Iron Armoury. Entries are fictional GTA roleplay equipment.
+-- All stock/loans/repairs are in this independent ledger; no financial data.
+CREATE TABLE IF NOT EXISTS mo_armoury_categories (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ created_by TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mo_armoury_items (
+ id TEXT PRIMARY KEY,
+ title TEXT NOT NULL,
+ item_type TEXT NOT NULL,
+ category TEXT NOT NULL,
+ serial TEXT NOT NULL DEFAULT '',
+ attachments_json TEXT NOT NULL DEFAULT '[]',
+ item_condition TEXT NOT NULL DEFAULT 'ready',
+ location TEXT NOT NULL DEFAULT '',
+ notes TEXT NOT NULL DEFAULT '',
+ stock_qty INTEGER NOT NULL DEFAULT 0,
+ active INTEGER NOT NULL DEFAULT 1,
+ revision INTEGER NOT NULL DEFAULT 1,
+ last_action_id TEXT NOT NULL DEFAULT '',
+ created_by TEXT NOT NULL,
+ updated_by TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mo_armoury_loans (
+ id TEXT PRIMARY KEY,
+ item_id TEXT NOT NULL,
+ person TEXT NOT NULL,
+ quantity INTEGER NOT NULL,
+ returned INTEGER NOT NULL DEFAULT 0,
+ purpose TEXT NOT NULL DEFAULT '',
+ out_by TEXT NOT NULL,
+ out_at TEXT NOT NULL,
+ returned_by TEXT NOT NULL DEFAULT '',
+ returned_at TEXT NOT NULL DEFAULT '',
+ revision INTEGER NOT NULL DEFAULT 1,
+ last_action_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS mo_armoury_repairs (
+ id TEXT PRIMARY KEY,
+ item_id TEXT NOT NULL,
+ quantity INTEGER NOT NULL,
+ problem TEXT NOT NULL,
+ notes TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'open',
+ started_by TEXT NOT NULL,
+ started_at TEXT NOT NULL,
+ finished_by TEXT NOT NULL DEFAULT '',
+ finished_at TEXT NOT NULL DEFAULT '',
+ resolution TEXT NOT NULL DEFAULT '',
+ revision INTEGER NOT NULL DEFAULT 1,
+ last_action_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS mo_armoury_events (
+ id TEXT PRIMARY KEY,
+ item_id TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ quantity INTEGER NOT NULL,
+ person TEXT NOT NULL DEFAULT '',
+ actor TEXT NOT NULL,
+ details TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
 );
