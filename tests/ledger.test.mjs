@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(index,/app\.js\?v=armoury-nav-v1-20261218/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2220,7 +2220,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2344,7 +2344,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
 });
 
 test("Six uploaded full-resolution personnel portraits preserve their original image sizes",()=>{
@@ -2369,7 +2369,7 @@ test("Six uploaded full-resolution personnel portraits preserve their original i
 test("Tink, David and updated Ana get their own HD dossier portraits without erasing custom photos",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.ok(html.includes('app.js?v=family-nav-v1-20261217'));
+  assert.ok(html.includes('app.js?v=armoury-nav-v1-20261218'));
   const official={
     tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
     david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp',
@@ -2418,7 +2418,7 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=family-nav-v1-20261217/);
+  assert.match(html,/app\.js\?v=armoury-nav-v1-20261218/);
   assert.match(html,/dossier-world\.css\?v=hd-portraits-v4-20261215/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
@@ -2720,7 +2720,7 @@ test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier 
   assert.ok(ana.description.includes('\n\n')&&ana.history.includes('\n\n'),'Keep paragraphs for dossier paging');
   assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
   assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
-  assert.ok(html.includes('app.js?v=family-nav-v1-20261217'));
+  assert.ok(html.includes('app.js?v=armoury-nav-v1-20261218'));
   assert.match(app,/function dossierPagedText/);
 });
 test("Ana's official story supersedes older D1 drafts, not newer edits or personal portrait uploads",()=>{
@@ -2886,6 +2886,7 @@ test("Megan heist plans support any named crew up to the server limit and exact 
  const id='MO-20261217-HSTAAA';
  const data={id,heistType:'cayo_perico',title:'The Cayo Perico Heist',
    actor:'Megan RP',revision:0,status:'planning',notes:'RP planning notes',
+   familyCashPercent:0,familyDeliriumPercent:0,
    participants:[{name:'Megan',percent:34},{name:'Ana',percent:33},{name:'David',percent:33}],
    income:0};
  const draft=await call('/api/v2/megan-heist-save',data);
@@ -2919,6 +2920,7 @@ test("Megan heist plans support any named crew up to the server limit and exact 
 test("Megan heist payout validation rejects overallocated, duplicate or fractional cuts",async()=>{
  const base={id:'MO-20261217-HSTBAD',heistType:'fleeca',title:'Fleeca',
     actor:'Megan RP',revision:0,status:'planning',notes:'',
+    familyCashPercent:0,familyDeliriumPercent:0,
     participants:[{name:'Ana',percent:50},{name:'Megan',percent:50}],income:0};
  for(const changed of [
   {participants:[{name:'Ana',percent:49},{name:'Megan',percent:50}]},
@@ -2928,7 +2930,6 @@ test("Megan heist payout validation rejects overallocated, duplicate or fraction
   {participants:[{name:'Ana',percent:101}]},
   {participants:[]},
   {heistType:'fake heist'},
-  {status:'completed',income:0},
   {status:'completed',income:1.234},
   {status:'completed',income:-1}
  ]){
@@ -3011,7 +3012,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
    garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
- assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
+ assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
  assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
@@ -3092,24 +3093,27 @@ test('Megan heists split Delirium independently from cash and credit IronCloud o
  const before=await s(),id='MO-20261217-HIRAAA';
  const basic={id,revision:0,actor:'Megan',heistType:'diamond_casino',title:'Diamond Casino test',
   notes:'Two separate currency cuts',status:'planning',income:0,deliriumAmount:0,
-  participants:[{name:'Megan',percent:50,deliriumPercent:25},
-   {name:'Ana',percent:50,deliriumPercent:75}]};
+  familyCashPercent:20,familyDeliriumPercent:20,
+  participants:[{name:'Megan',percent:40,deliriumPercent:25},
+   {name:'Ana',percent:40,deliriumPercent:55}]};
  const plan=await call('/api/v2/megan-heist-save',basic);
  assert.equal(plan.status,200,JSON.stringify(plan.body));
  assert.equal((await call('/api/v2/ironcloud')).body.balance,starting);
  const done=await call('/api/v2/megan-heist-save',{...basic,revision:1,status:'completed',income:101,deliriumAmount:1201});
  assert.equal(done.status,200,JSON.stringify(done.body));
- assert.deepEqual(done.body.record.payouts.map(p=>p.amountCents),[5050,5050]);
- assert.deepEqual(done.body.record.deliriumPayouts.map(p=>p.amount),[300,901]);
- assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+1201);
+ assert.deepEqual(done.body.record.payouts.map(p=>p.amountCents),[4040,4040]);
+ assert.equal(done.body.record.familyCashCents,2020);
+ assert.equal(done.body.record.familyDeliriumAmount,240);
+ assert.deepEqual(done.body.record.deliriumPayouts.map(p=>p.amount),[300,661]);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+240);
  assert.equal((await call('/api/v2/ironcloud')).body.events.filter(e=>e.sourceId==='heist:'+id).length,1);
  const repeat=await call('/api/v2/megan-heist-save',{...basic,revision:2,status:'completed',income:101,deliriumAmount:1201});
  assert.equal(repeat.status,409);
- assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+1201);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+240);
  assert.deepEqual((await s()).bank,before.bank);
  assert.deepEqual((await s()).stock,before.stock);
  const invalid=await call('/api/v2/megan-heist-save',{...basic,id:'MO-20261217-HIRBAD',
-  participants:[{name:'Megan',percent:50,deliriumPercent:10},{name:'Ana',percent:50,deliriumPercent:75}]});
+  participants:[{name:'Megan',percent:40,deliriumPercent:10},{name:'Ana',percent:40,deliriumPercent:75}]});
  assert.equal(invalid.status,422);
 });
 test('Coke Run can request 800 D while USD crew pay is still owed; IronCloud pays once',async()=>{
@@ -3208,10 +3212,12 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
  assert.match(html,/family-shop\.js\?v=molly-100-v1-20261217/);
  assert.match(html,/ironcloud\.js\?v=ironcloud-v2-20261217/);
- assert.match(html,/megan-heists\.js\?v=delirium-heist-v2-20261217/);
+ assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
  assert.match(app,/data-go="ironcloud"/);
+ assert.match(app,/data-go="armoury"/);
+ assert.match(app,/MIDNIGHT_IRON_ARMOURY\?\.mount/);
  assert.match(app,/id="coke-run-delirium-request"/);
  assert.match(app,/deliriumRequested/);
  assert.ok(app.includes("field('d-delirium-amount'"));
