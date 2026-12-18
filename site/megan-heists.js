@@ -24,7 +24,8 @@ function payouts(cents,crew){
   return list;
 }
 function blank(){return {id:"",revision:0,heistType:"cayo_perico",title:"The Cayo Perico Heist",
-   notes:"",status:"planning",incomeCents:0,deliriumAmount:0,participants:[]};}
+   notes:"",status:"planning",incomeCents:0,deliriumAmount:0,
+   familyCashPercent:20,familyDeliriumPercent:20,legacyAllocation:false,participants:[]};}
 async function load(){
   if(!H.connected){H.error='Connect the updated Cloudflare Worker to save or view shared heists.';render();return;}
   try{
@@ -34,7 +35,7 @@ async function load(){
     // Validate IronCloud support before making the form writable.
     try{
       const iron=await H.api('ironcloud');
-      H.ready=typeof iron.balance==='number';
+      H.ready=typeof iron.balance==='number'&&r.familyCutRulesVersion==='family-20-v1';
       if(!H.ready)H.error='Delirium backend missing. Deploy the updated Cloudflare Worker before editing heists.';
     }catch(error){
       H.ready=false;
@@ -49,8 +50,8 @@ function render(){
   app.innerHTML='<div id="megan-heists-root" class="mh-shell">'+
     '<header class="mh-hero"><div class="mh-hero-copy"><span class="mh-overline">MIDNIGHT ORDER • MEGAN DEXTER / THE GLITCH</span>'+
     '<h1>THE <em>HEIST</em> LEDGER</h1>'+
-    '<p>Split both dollars and Delirium between your crew. Two independent cut sliders, one sealed payout record.</p>'+
-    '<div class="mh-rules"><span>✦ MULTIPLE CREW MEMBERS</span><span>✦ TWO SEPARATE 100% SPLITS</span><span>✦ CENT-PERFECT PAYOUTS</span></div></div>'+
+    '<p>The Family receives 20% of cash and Delirium by default. Allocate the remaining 80% to the crew; even a $0 / 0 D job can be closed.</p>'+
+    '<div class="mh-rules"><span>✦ FAMILY SHARE • DEFAULT 20%</span><span>✦ CASH & DELIRIUM SPLITS</span><span>✦ ZERO-TAKE HEISTS ALLOWED</span></div></div>'+
     '<div class="mh-seal" aria-hidden="true"><span>MO</span><small>THE GLITCH</small></div></header>'+
     (H.error?'<div class="mh-warning">'+safe(H.error)+'</div>':'')+
     '<div class="mh-toolbar"><div><b>THE QUARTERMASTER’S FILES</b><small>Saved plans and completed payouts stay in the family archive.</small></div>'+
@@ -63,7 +64,7 @@ function render(){
         '</small></span></button>').join(''):
         '<p class="mh-blank">No heists recorded yet. Create the first plan.</p>')+'</aside>'+
     '<main id="mh-editor" class="mh-editor"></main></div>'+
-    '<p class="mh-disclaimer">RP only. Completing a heist credits the total Delirium take to the shared IronCloud treasury exactly once. Crew percentages are payout statements; individual wallet transfers and dollar-bank payments are not automatic.</p>'+
+    '<p class="mh-disclaimer">GTA V RP only. Only the Family’s Delirium allocation credits Rick’s IronCloud once; individual crew Delirium stays outside the family vault. Dollar payouts are statements, not automatic bank transfers. Previous sealed heists remain unchanged.</p>'+
     '</div>';
   root().addEventListener('click',onClick);
   renderEditor();
@@ -72,7 +73,10 @@ function renderEditor(){
  const pane=$('mh-editor');if(!pane)return;
  const d=H.draft||blank(),sealed=d.status==='completed',
    names=d.participants||[],cutTotal=names.reduce((n,p)=>n+Number(p.percent||0),0),
-   dTotal=names.reduce((n,p)=>n+Number(p.deliriumPercent??p.percent??0),0);
+   dTotal=names.reduce((n,p)=>n+Number(p.deliriumPercent??p.percent??0),0),
+   familyCash=Number(d.familyCashPercent??20),familyD=Number(d.familyDeliriumPercent??20),
+   familyCashPayout=Number(d.familyCashCents||0),
+   familyDPayout=Number(d.familyDeliriumAmount||0);
  const opt=TYPES.map(([key,title])=>'<option value="'+key+'"'+(d.heistType===key?' selected':'')+'>'+title+'</option>').join('');
  const readOnly=sealed?' disabled':'';
  pane.innerHTML='<section class="mh-paper"><header class="mh-file-title"><span>CLASSIFIED / '+
@@ -82,7 +86,17 @@ function renderEditor(){
    '<label>OPERATION NAME<input class="mh-input" id="mh-title" maxlength="100" value="'+safe(d.title)+'"'+readOnly+'></label></div>'+
    '<label class="mh-field">PLANNING / FINAL NOTES<textarea id="mh-notes" maxlength="1500" rows="2"'+readOnly+
    ' placeholder="Approach, timing, roles, or outcome...">'+safe(d.notes||'')+'</textarea></label>'+
-   '<div class="mh-crew-heading"><div><h3>THE CREW</h3><p>Set a dollar % and a separate Delirium %. Both columns must total exactly 100%.</p></div>'+
+   '<section class="mh-family-share"><div class="mh-family-heading"><span class="mh-family-emblem">MO</span><div><strong>THE FAMILY • HOUSE CUT</strong>'+
+      '<p>Automatically starts at 20% for each currency. The crew divides the remainder.</p></div></div>'+
+      '<div class="mh-family-controls">'+
+        '<div class="mh-cut-line"><small>＄ FAMILY CASH CUT</small><div class="mh-cut-control"><input type="range" id="mh-family-cash-slider" min="0" max="100" step="1" value="'+familyCash+'"'+readOnly+'>'+
+        '<div class="mh-percent-field"><input type="number" id="mh-family-cash" min="0" max="100" step="1" value="'+familyCash+'"'+readOnly+' aria-label="Family cash percentage"><span>%</span></div></div></div>'+
+        '<div class="mh-cut-line"><small>◈ FAMILY DELIRIUM CUT</small><div class="mh-cut-control"><input type="range" id="mh-family-d-slider" min="0" max="100" step="1" value="'+familyD+'"'+readOnly+'>'+
+        '<div class="mh-percent-field"><input type="number" id="mh-family-d" min="0" max="100" step="1" value="'+familyD+'"'+readOnly+' aria-label="Family Delirium percentage"><span>%</span></div></div></div>'+
+      '</div>'+
+      (sealed?'<div class="mh-family-result"><span>FAMILY CASH: '+money(familyCashPayout)+'</span><span>FAMILY DELIRIUM: ◈ '+familyDPayout.toLocaleString()+' D</span></div>':'')+
+      '</section>'+
+   '<div class="mh-crew-heading"><div><h3>THE CREW</h3><p>Allocate the remaining '+(100-familyCash)+'% cash and '+(100-familyD)+'% D among named crew. Both columns including the family must equal 100%.</p></div>'+
    (!sealed?'<button type="button" class="mh-btn secondary" id="mh-add-person">＋ Add name</button>':'')+'</div>'+
    '<div class="mh-crew-table" id="mh-crew">'+
    (names.length?names.map((p,i)=>'<div class="mh-crew-row" data-mh-row="'+i+'">'+
@@ -97,18 +111,20 @@ function renderEditor(){
      (sealed?'<div class="mh-sealed-payout"><strong>'+money(d.payouts?.[i]?.amountCents||0)+'</strong><b>◈ '+Number(d.deliriumPayouts?.[i]?.amount||0).toLocaleString()+' D</b></div>':
        '<button type="button" class="mh-remove" data-mh-remove="'+i+'" aria-label="Remove crew member">✕</button>')+
      '</div>').join(''):'<div class="mh-blank">Start by adding a crew member and assigning their share.</div>')+'</div>'+
-   '<div class="mh-cut-footer"><span id="mh-cut-caption">TOTAL CREW ALLOCATION</span>'+
-     '<strong id="mh-cut-total" class="'+(cutTotal===100?'mh-exact':'mh-warning-text')+'">'+cutTotal+'% / 100%</strong></div>'+
-   '<div class="mh-cut-footer mh-d-total"><span>◈ DELIRIUM ALLOCATION</span>'+
-     '<strong id="mh-d-cut-total" class="'+(dTotal===100?'mh-exact':'mh-warning-text')+'">'+dTotal+'% / 100%</strong></div>'+
+   '<div class="mh-cut-footer"><span>FAMILY + CREW CASH ALLOCATION</span>'+
+     '<strong id="mh-cut-total" class="'+(cutTotal+familyCash===100?'mh-exact':'mh-warning-text')+'">'+(cutTotal+familyCash)+'% / 100%</strong></div>'+
+   '<div class="mh-cut-footer mh-d-total"><span>◈ FAMILY + CREW DELIRIUM ALLOCATION</span>'+
+     '<strong id="mh-d-cut-total" class="'+(dTotal+familyD===100?'mh-exact':'mh-warning-text')+'">'+(dTotal+familyD)+'% / 100%</strong></div>'+
    (sealed?'<div class="mh-result"><span>FINAL OPERATION TAKE</span><strong>'+money(d.incomeCents)+'</strong>'+
-      '<div class="mh-d-take">◈ '+Number(d.deliriumAmount||0).toLocaleString()+' DELIRIUM CREDITED TO IRONCLOUD</div>'+
-      '<p>Payouts are calculated to the cent; completed statements cannot be edited.</p></div>':
-      '<section class="mh-finalize"><div><strong>MARK HEIST COMPLETE</strong><p>Enter both takes. Dollar payouts remain informational; the full Delirium take credits IronCloud once.</p></div>'+
+      '<div class="mh-d-take">◈ '+Number(d.deliriumAmount||0).toLocaleString()+' D EARNED IN TOTAL</div>'+
+      '<div class="mh-d-take">◈ '+Number(d.creditedToIronCloud||0).toLocaleString()+' D CREDITED TO IRONCLOUD'+(d.legacyAllocation?' (LEGACY WHOLE-TAKE CREDIT)':' • FAMILY SHARE ONLY')+'</div>'+
+      (d.legacyAllocation?'<p class="mh-legacy-note">Historic sealed heist: created before the family-cut rule. Its original crew cuts and IronCloud credit are preserved rather than silently changed.</p>':'')+
+      '<p>Payouts are calculated exactly; completed statements cannot be edited.</p></div>':
+      '<section class="mh-finalize"><div><strong>MARK HEIST COMPLETE</strong><p>Enter the totals actually earned (both may be zero). Only the family’s share of D enters IronCloud; crew allocations are separate.</p></div>'+
       '<label>FINAL INCOME ($)<input id="mh-income" class="mh-input" type="number" min="0" max="1000000000" step="0.01" placeholder="0.00" value="'+(d.incomeCents?d.incomeCents/100:'')+'"></label>'+
       '<label>DELIRIUM EARNED (D)<input id="mh-d-income" class="mh-input" type="number" min="0" max="100000000" step="1" placeholder="0" value="'+(d.deliriumAmount||'')+'"></label>'+
-      '<div id="mh-live-preview" class="mh-live-preview">Allocate 100% to see the projected cash split.</div>'+
-      '<div id="mh-d-live-preview" class="mh-live-preview mh-d-preview">Allocate 100% to see the projected Delirium split.</div></section>')+
+      '<div id="mh-live-preview" class="mh-live-preview">Allocate 100% including the family to see the projected cash split.</div>'+
+      '<div id="mh-d-live-preview" class="mh-live-preview mh-d-preview">Allocate 100% including the family to see the projected Delirium split.</div></section>')+
    '<div class="mh-bottom-actions">'+(sealed?'<button type="button" class="mh-btn secondary" id="mh-new-footer">＋ Next heist</button>':
      '<button type="button" class="mh-btn secondary" id="mh-save-plan">◈ Save plan</button>'+
      '<button type="button" class="mh-btn" id="mh-complete">✓ Complete & split</button>'+
@@ -123,6 +139,8 @@ function readForm(){
  const d=H.draft;if(!d||d.status==='completed')return;
  d.heistType=value('#mh-type')||'custom';d.title=value('#mh-title');
  d.notes=value('#mh-notes');
+ d.familyCashPercent=Number(value('#mh-family-cash'));
+ d.familyDeliriumPercent=Number(value('#mh-family-d'));
  d.participants=[...root().querySelectorAll('[data-mh-row]')].map(el=>({
    name:el.querySelector('.mh-crew-name').value.trim(),
    percent:Number(el.querySelector('.mh-cut-input').value),
@@ -135,29 +153,48 @@ function readForm(){
 }
 function refreshCuts(){
  const d=H.draft;if(!d||!root())return;
- const crew=d.participants||[],sum=crew.reduce((a,p)=>a+(p.percent||0),0),
-   deliriumTotal=crew.reduce((a,p)=>a+(p.deliriumPercent??p.percent??0),0);
- const el=$('mh-cut-total');if(el){el.textContent=sum+'% / 100%';el.classList.toggle('mh-exact',sum===100);el.classList.toggle('mh-warning-text',sum!==100);}
- const dTotal=$('mh-d-cut-total');
- if(dTotal){dTotal.textContent=deliriumTotal+'% / 100%';dTotal.classList.toggle('mh-exact',deliriumTotal===100);dTotal.classList.toggle('mh-warning-text',deliriumTotal!==100);}
- const dPreview=$('mh-d-live-preview');
- if(dPreview){
-  dPreview.innerHTML=deliriumTotal!==100?'<b class="mh-warning-text">Delirium cuts must total exactly 100%.</b>':
-  !d.deliriumAmount?'Enter Delirium earned to preview the second split.':
-  '<div class="mh-preview-list">'+payouts(d.deliriumAmount,crew.map(p=>({
-    name:p.name,percent:p.deliriumPercent??p.percent
-   }))).map(p=>'<div><span>'+safe(p.name||'Unnamed')+' • '+p.percent+'% D</span><strong>◈ '+p.amountCents.toLocaleString()+' D</strong></div>').join('')+'</div>';
+ const crew=d.participants||[],
+   cashTotal=crew.reduce((a,p)=>a+(p.percent||0),0)+(d.familyCashPercent??20),
+   deliriumTotal=crew.reduce((a,p)=>a+(p.deliriumPercent??p.percent??0),0)+(d.familyDeliriumPercent??20);
+ const cash=$('mh-cut-total'),delirium=$('mh-d-cut-total');
+ for(const [el,total] of [[cash,cashTotal],[delirium,deliriumTotal]]){
+   if(!el)continue;
+   el.textContent=total+'% / 100%';
+   el.classList.toggle('mh-exact',total===100);
+   el.classList.toggle('mh-warning-text',total!==100);
  }
- const preview=$('mh-live-preview');
- if(preview){
-   preview.innerHTML=sum!==100?'<b class="mh-warning-text">Your cuts must total exactly 100%.</b>':
-     d.incomeCents<=0?'Enter the final income to preview the split.':
-     '<div class="mh-preview-list">'+payouts(d.incomeCents,crew).map(p=>
-       '<div><span>'+safe(p.name||'Unnamed')+' · '+p.percent+'%</span><strong>'+money(p.amountCents)+'</strong></div>').join('')+'</div>';
+ const cashPreview=$('mh-live-preview'),dPreview=$('mh-d-live-preview');
+ if(cashPreview){
+   const p=payouts(d.incomeCents||0,[
+      {name:'THE FAMILY',percent:d.familyCashPercent??20},...crew
+   ]);
+   cashPreview.innerHTML=cashTotal!==100?'<b class="mh-warning-text">Family + crew cash cuts must equal 100%.</b>':
+     '<div class="mh-preview-list">'+p.map((x,i)=>
+       '<div'+(i===0?' class="mh-family-preview"':'')+'><span>'+safe(x.name||'Unnamed')+
+       ' · '+x.percent+'%</span><strong>'+money(x.amountCents)+'</strong></div>').join('')+'</div>';
+ }
+ if(dPreview){
+   const p=payouts(d.deliriumAmount||0,[
+      {name:'THE FAMILY',percent:d.familyDeliriumPercent??20},
+      ...crew.map(x=>({name:x.name,percent:x.deliriumPercent??x.percent}))
+   ]);
+   dPreview.innerHTML=deliriumTotal!==100?
+    '<b class="mh-warning-text">Family + crew Delirium cuts must equal 100%.</b>':
+    '<div class="mh-preview-list">'+p.map((x,i)=>
+       '<div'+(i===0?' class="mh-family-preview"':'')+'><span>'+safe(x.name||'Unnamed')+
+       ' · '+x.percent+'% D</span><strong>◈ '+x.amountCents.toLocaleString()+' D</strong></div>').join('')+'</div>'+
+    '<small>Only the family’s ◈ '+(p[0]?.amountCents||0).toLocaleString()+' D enters IronCloud.</small>';
  }
 }
 function onInput(e){
  if(!H.draft||H.draft.status==='completed')return;
+ const familyField=e.target.matches('#mh-family-cash,#mh-family-cash-slider,#mh-family-d,#mh-family-d-slider');
+ if(familyField){
+   const isD=e.target.id.includes('-d');
+   const prefix=isD?'mh-family-d':'mh-family-cash';
+   const n=Math.max(0,Math.min(100,Math.round(Number(e.target.value)||0)));
+   $(prefix).value=n;$(prefix+'-slider').value=n;
+ }
  const row=e.target.closest('[data-mh-row]');
  if(row){
    const isUsd=e.target.matches('.mh-cut-slider,.mh-cut-input');
@@ -181,31 +218,34 @@ async function save(status){
  }
  const author=H.actor();if(!author)return;
  if(!d.title){H.notify('Enter a heist name.','error');return;}
- if(!crew.length||crew.length>80||crew.some(p=>!p.name||!Number.isInteger(p.percent)||p.percent<1||p.percent>100)||
+ if(!crew.length||crew.length>80||crew.some(p=>!p.name||!Number.isInteger(p.percent)||p.percent<0||p.percent>100)||
     new Set(crew.map(p=>p.name.toLowerCase())).size!==crew.length||
-    crew.reduce((n,p)=>n+p.percent,0)!==100){
-   H.notify('Add unique RP names and assign dollar cuts totalling exactly 100%.','error');return;
+    !Number.isInteger(d.familyCashPercent)||d.familyCashPercent<0||d.familyCashPercent>100||
+    crew.reduce((n,p)=>n+p.percent,0)+d.familyCashPercent!==100){
+   H.notify('Family + all crew cash percentages must total exactly 100%.','error');return;
  }
  if(crew.some(p=>!Number.isInteger(p.deliriumPercent)||p.deliriumPercent<0||p.deliriumPercent>100)||
-     crew.reduce((n,p)=>n+p.deliriumPercent,0)!==100){
-   H.notify('Delirium cuts must be whole percentages totalling exactly 100%.','error');return;
+     !Number.isInteger(d.familyDeliriumPercent)||d.familyDeliriumPercent<0||d.familyDeliriumPercent>100||
+     crew.reduce((n,p)=>n+p.deliriumPercent,0)+d.familyDeliriumPercent!==100){
+   H.notify('Family + all crew Delirium percentages must total exactly 100%.','error');return;
  }
  if(!Number.isSafeInteger(d.deliriumAmount)||d.deliriumAmount<0||d.deliriumAmount>100000000){
    H.notify('Delirium must be a whole number between 0 and 100,000,000.','error');return;
  }
- if(status==='completed'&&(!Number.isSafeInteger(d.incomeCents)||
-    (d.incomeCents<=0&&d.deliriumAmount<=0))){
-   H.notify('Enter the final dollar or Delirium income to complete the heist.','error');return;
+ if(status==='completed'&&(!Number.isSafeInteger(d.incomeCents)||d.incomeCents<0)){
+   H.notify('Cash income must be $0 or a valid positive amount.','error');return;
  }
  if(status==='completed'&&!confirm('SEAL THIS HEIST?\n\n'+d.title+'\nIncome: '+money(d.incomeCents)+
-   '\n\n'+payouts(d.incomeCents,crew).map(p=>p.name+' • '+p.percent+'% • '+money(p.amountCents)).join('\n')+
-   '\n\nDelirium credited to IronCloud: '+d.deliriumAmount.toLocaleString()+' D'+
+   '\n\n'+payouts(d.incomeCents,[{name:'THE FAMILY',percent:d.familyCashPercent},...crew]).map(p=>p.name+' • '+p.percent+'% • '+money(p.amountCents)).join('\n')+
+   '\n\nDelirium to IronCloud (family only): '+payouts(d.deliriumAmount,[{name:'THE FAMILY',percent:d.familyDeliriumPercent},
+     ...crew.map(p=>({name:p.name,percent:p.deliriumPercent}))])[0].amountCents.toLocaleString()+' D'+
    '\nThe completed statement cannot be edited; dollar bank remains unchanged.'))return;
  H.busy=true;
  try{
    const response=await H.api('megan-heist-save',{method:'POST',
      body:JSON.stringify({id:d.id||H.makeRef(),revision:d.revision||0,
        heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
+       familyCashPercent:d.familyCashPercent,familyDeliriumPercent:d.familyDeliriumPercent,
        income:status==='completed'?d.incomeCents/100:0,
        deliriumAmount:status==='completed'?d.deliriumAmount:0,actor:author})});
    const r=response.record,i=H.rows.findIndex(x=>x.id===r.id);
@@ -231,8 +271,8 @@ function onClick(e){
  if(e.target.closest('#mh-new,#mh-new-footer')){H.selected='';H.draft=blank();render();return;}
  if(e.target.closest('#mh-add-person')){
    readForm();if(H.draft.participants.length>=80){H.notify('The limit is 80 people per heist.','error');return;}
-   H.draft.participants.push({name:'',percent:H.draft.participants.length?0:100,
-     deliriumPercent:H.draft.participants.length?0:100});renderEditor();
+   H.draft.participants.push({name:'',percent:H.draft.participants.length?0:100-H.draft.familyCashPercent,
+     deliriumPercent:H.draft.participants.length?0:100-H.draft.familyDeliriumPercent});renderEditor();
    root().querySelector('.mh-crew-row:last-of-type .mh-crew-name')?.focus();return;
  }
  const remove=e.target.closest('[data-mh-remove]');if(remove){
