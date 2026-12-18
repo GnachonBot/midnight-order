@@ -1,6 +1,74 @@
 # Midnight Order RP — Molly Sales, Coke Pay & D Collection Reminders
 
 
+## 18 December 2026 — Family heist shares and Rick's Iron Armoury
+
+**Megan's heists now start with a separate 20% family cut of cash and
+20% family cut of Delirium.** The family portion is shown prominently above
+the crew sliders. Crew members split the remaining 80% of each currency
+by default; family percentages are adjustable if an RP job uses different
+terms. The family + crew total must equal 100% for each currency.
+A completed operation may legitimately earn **$0 cash, 0 D, or both**.
+A zero-earnings operation is still sealed in the heist archive with
+zero-valued payouts and no currency or bank movements.
+
+**Only the family's actual Delirium payout is credited to IronCloud.**
+Crew Delirium payouts are allocation statements and do not enter the
+family vault or trigger transfers to registered member wallets.
+Dollar payouts, including the family dollar cut, remain informational;
+the existing USD bank does not change when a heist completes.
+Family D is credited once using the heist reference and cent/whole-unit
+largest-remainder apportionment. If its rounded family D allocation is 0,
+IronCloud receives no transaction.
+
+**Historical completed heists are not rewritten.** Pre-upgrade records
+are marked as legacy and display the original crew splits and the original
+whole-take Delirium credit made by the old Worker. The new default 20% does
+not retroactively debit or credit any legacy record. If a historic
+IronCloud balance needs correcting, do it explicitly in the existing
+IronCloud checkout/adjustment ledger, with a documented RP reason.
+Existing saved *planning* heists retain their old split until edited;
+a new plan begins with the 20% default.
+
+**Rick's Iron Armoury** is a purple-black RP vault in the Command Centre
+and linked from Rick's personnel dossier. It tracks in-game weapons,
+body armour, ammunition, repair items, attachments/modifications and
+other equipment. Characters can create custom category folders and
+equipment types, add multiple attachment names, edit equipment notes,
+set locations/serial tags, and record exact shared stock counts.
+
+Open a piece of equipment to **Clock Out** a quantity to an RP character.
+The Out on Loan section records *who*, *what*, *how many*, *when*, and
+*who issued it*. The **Clock In** action supports partial returns,
+tracks the person checking items back in, and prevents returning more
+than is outstanding. The **Repair Bay** reserves equipment while a
+repair job is open, records the issue and repair resolution, and returns
+the quantity to available stock when closed. The Vault Audit records
+new equipment, stock changes, each checkout, each return, and repairs.
+Only physically available equipment can be issued or removed from stock.
+All records are shared in D1; names are self-reported roleplay
+identities, **not authenticated permission controls**. The Armoury
+does not move any USD bank money, Delirium or consumable stock.
+
+### Cloudflare Worker deployment
+
+The new website files deploy via GitHub Pages, but **saving either
+family-share heists or Armoury records requires redeploying the updated
+[Worker](worker/midnight-order-worker.mjs) to the existing
+`icy-rose-receipts` Cloudflare Worker**. Preserve the D1 binding named
+`DB`, Discord webhook configuration, allowed origin and cron triggers.
+The new tables `mo_armoury_categories`, `mo_armoury_items`,
+`mo_armoury_loans`, `mo_armoury_repairs`, `mo_armoury_events`
+are created automatically; existing heists receive two additive family-cut
+columns. **Never reset your D1 database.**
+The `/api/v2/megan-heists` response now advertises
+`familyCutRulesVersion: family-20-v1`, and
+`/api/v2/armoury` advertises `armouryVersion: vault-v1`.
+The frontend blocks editing on old Worker builds to avoid lost
+family shares or equipment records.
+
+
+
 ## IronCloud Delirium and the combined Family Shop — 17 December 2026
 
 **Rick’s IronCloud** appears in the left command menu and Rick’s family dossier.
@@ -14,13 +82,14 @@ financial access credentials.
 Megan’s Heist Ledger now has **two separate percentage sliders per crew
 member**, one for dollar cash and one for Delirium. Each set of cuts must
 total exactly 100%. When the final Delirium income is entered and the heist
-is sealed, the **total Delirium earned is credited once to the shared
-IronCloud treasury**; the per-member cuts are a transparent payout *plan*.
+is sealed, the **family's Delirium share alone** is credited once to the
+shared IronCloud treasury (for new heists); the per-member cuts remain
+transparent payout allocations.
 No automatic transfer to individual wallets occurs. Dollar heist payouts
 remain informational and do not alter the dollar bank.
 
-Collecting D from either **IronCloud → Collect D** or the existing
-**Collect D** page now accepts a whole-number amount. This credits the
+Collecting D from **IronCloud → Collect D** now accepts a whole-number amount.
+The old standalone collection tab has been retired. This credits the
 Delirium vault and starts the same existing five-hour Discord reminder.
 If no currency was earned, enter **0 D** for reminder-only collection.
 The same collection reference cannot credit Delirium twice.
