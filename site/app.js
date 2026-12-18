@@ -721,7 +721,8 @@ function dossierCard(p,index){
 /* Cinematic dossiers: the member's uploaded soundtrack belongs to the archive.
  * Playback is requested on entry; browsers may require a user click before audio plays.
  */
-let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,dossierTransitioning=false;
+let dossierSelected=null,dossierPanel='story',dossierStoryPage=0,
+  dossierChronicleUnabridged=false,dossierTransitioning=false;
 const DOSSIER_AUDIO_SRC='assets/through-the-misty-halls.mp3';
 // Full-resolution uploaded WebP sources: large dossier views must never upscale
 // the old 6–14 KB thumbnails. Small roster cards reuse the same sharp assets.
@@ -861,6 +862,7 @@ function dossierEnter(id){
   const next=DOSSIER_ROSTER.some(m=>m.id===id)?id:null;
   const finish=()=>{
     dossierSelected=next;dossierPanel='story';dossierStoryPage=0;
+    dossierChronicleUnabridged=false;
     renderDossierPage();
     APP.querySelector('.dossier-game-file')?.classList.add('mo-room-arrived');
     dossierTransitioning=false;
@@ -883,7 +885,7 @@ function dossierFlipChapter(panel=null,step=0){
   const person=dossierMembers().find(m=>m.id===dossierSelected);
   if(!chapter||!person)return;
   const finish=()=>{
-    if(panel!==null){dossierPanel=panel;dossierStoryPage=0;}
+    if(panel!==null){dossierPanel=panel;dossierStoryPage=0;dossierChronicleUnabridged=false;}
     else dossierStoryPage+=step;
     chapter.innerHTML=dossierPanelMarkup(person);
     APP.querySelectorAll('[data-dossier-tab]').forEach(btn=>{
@@ -946,7 +948,19 @@ function dossierPagedText(raw,empty){
 function dossierPanelMarkup(p){
   const m=dossierMoney(p);
   switch(dossierPanel){
-    case 'history':return '<div class="dossier-game-prose"><span class="dossier-game-kicker">02 / THE CHRONICLES</span><h3>Before the family</h3>'+dossierPagedText(p.history,'This chapter is still sealed. Ask to have this character’s backstory added to the archive.')+'</div>';
+    case 'history':{
+      const archive=p.id==='rick'?window.MIDNIGHT_RICK_DOSSIER?.unabridged:null;
+      const full=!!archive&&dossierChronicleUnabridged;
+      return '<div class="dossier-game-prose"><span class="dossier-game-kicker">02 / THE CHRONICLES'+(full?' • UNABRIDGED':'')+'</span>'+
+        '<h3>'+(full?'The Silence — The Complete Classified File':'Before the family')+'</h3>'+
+        (archive?'<div class="dossier-game-archive-switch">'+
+          '<div><strong>THE SILENCE / TWO CLASSIFIED RECORDS</strong>'+
+          '<small>'+(full?'The complete original account, with Hobo relationship terminology preserved.':'The edited family chronicle, in the same format as the other dossiers.')+'</small></div>'+
+          '<button type="button" data-rick-chronicle="'+(full?'summary':'unabridged')+'">'+
+           (full?'← BACK TO FAMILY HISTORY':'OPEN FULL CLASSIFIED FILE ↗')+'</button></div>':'')+
+        dossierPagedText(full?archive:p.history,
+         'This chapter is still sealed. Ask to have this character’s backstory added to the archive.')+'</div>';
+    }
     case 'ledger':return '<div class="dossier-game-intel"><span class="dossier-game-kicker">03 / LEDGER INTELLIGENCE</span><h3>Business of the family</h3><div class="dossier-game-metrics">'+[
       ['Supplies ordered',cash(m.supplies)],['Supplies paid',cash(m.suppliesPaid)],
       ['Ingredient value used',cash(m.materials)],['Crew wages',cash(m.wages)],
@@ -1017,6 +1031,14 @@ function renderDossierPage(){
   APP.querySelectorAll('[data-dossier-member]').forEach(b=>b.addEventListener('click',()=>dossierEnter(b.dataset.dossierMember)));
   APP.querySelectorAll('[data-dossier-tab]').forEach(b=>b.addEventListener('click',()=>dossierFlipChapter(b.dataset.dossierTab)));
   APP.querySelector('.dossier-game-chapter')?.addEventListener('click',e=>{
+    const archive=e.target.closest('[data-rick-chronicle]');
+    if(archive&&dossierSelected==='rick'&&dossierPanel==='history'){
+      dossierChronicleUnabridged=archive.dataset.rickChronicle==='unabridged';
+      dossierStoryPage=0;
+      const person=dossierMembers().find(m=>m.id==='rick');
+      if(person)APP.querySelector('.dossier-game-chapter').innerHTML=dossierPanelMarkup(person);
+      return;
+    }
     const arrow=e.target.closest('[data-dossier-page]');
     if(arrow&&!arrow.disabled)dossierFlipChapter(null,Number(arrow.dataset.dossierPage));
   });
