@@ -3708,3 +3708,95 @@ test('Unabridged Rick story opens inside existing dossier History without changi
  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
  assert.doesNotThrow(()=>new Function(app));
 });
+
+test('Armour Plates $900 appear on Family Shop shelves and in shared Stock inventory',async()=>{
+ const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+ const shop=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ const css=readFileSync(new URL('../site/family-shop.css',import.meta.url),'utf8');
+ assert.match(config,/sku:"gear:armour_plate",name:"Armour Plates",price:900/);
+ assert.match(shop,/\['gear','ARMOUR'\]/);
+ assert.match(shop,/S\.config\?\.shopEquipment/);
+ assert.match(shop,/ARMOUR PLATES <b>\$900 EACH<\/b>/);
+ assert.match(shop,/v\.priceRulesVersion==='armour-plates-900-v1'/);
+ assert.match(app,/shopEquipmentRows/);
+ assert.match(app,/SHOP • ARMOUR PLATES STOCK/);
+ assert.match(css,/\.fs-product\.gear/);
+ assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
+ assert.match(html,/config\.js\?v=armour-plates-900-v1-20261219/);
+ assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
+ assert.doesNotThrow(()=>new Function(shop));
+ assert.doesNotThrow(()=>new Function(app));
+ const c=await call('/api/v2/shop-catalog');
+ assert.equal(c.status,200,JSON.stringify(c.body));
+ assert.equal(c.body.priceRulesVersion,'armour-plates-900-v1');
+ assert.equal(c.body.prices['gear:armour_plate'],90000);
+ assert.equal(c.body.prices['product:molly'],10000);
+ assert.equal(c.body.prices['med:bandages'],0);
+ assert.equal(c.body.prices['med:morphine'],5000);
+ assert.equal(c.body.prices['joint:gelato'],1000);
+});
+test('Armour Plates sell for $900 with stock deduction and accurate paid/unpaid bank receipts',async()=>{
+ const sku='gear:armour_plate',prior=await s();
+ const initialD=(await call('/api/v2/ironcloud')).body.balance;
+ const stock=await call('/api/v2/stock',{id:'MO-20261219-PLTSTA',actor:'Rick',sku,delta:6,
+  reason:'RP Armour Plates received',notes:''});
+ assert.equal(stock.status,200,JSON.stringify(stock.body));
+ const before=await s();
+ assert.equal(before.stock[sku],(prior.stock[sku]||0)+6);
+ const paid=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTPAA',actor:'Rick',
+  buyer:'Tiff',seller:'Rick',items:[{sku,quantity:2}],paymentStatus:'paid',notes:'Two plates'});
+ assert.equal(paid.status,200,JSON.stringify(paid.body));
+ assert.equal(paid.body.totalCents,180000);
+ assert.equal(paid.body.bankDeltaCents,180000);
+ const afterPaid=await s();
+ assert.equal(afterPaid.stock[sku],before.stock[sku]-2);
+ assert.equal(afterPaid.bank.balanceCents,before.bank.balanceCents+180000);
+ assert.equal(afterPaid.bank.receivableCents,before.bank.receivableCents);
+ const event=afterPaid.events.find(e=>e.id==='MO-20261219-PLTPAA');
+ assert.ok(event);assert.equal(event.paymentStatus,'paid');
+ assert.equal(event.amountCents,180000);
+ const retry=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTPAA',actor:'Rick',
+  buyer:'Tiff',seller:'Rick',items:[{sku,quantity:2}],paymentStatus:'paid',notes:'Retry'});
+ assert.equal(retry.status,200);assert.equal(retry.body.alreadyProcessed,true);
+ assert.equal((await s()).stock[sku],afterPaid.stock[sku]);
+ const unpaid=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTUNA',actor:'Rick',
+  buyer:'David',seller:'Rick',items:[{sku,quantity:1}],paymentStatus:'unpaid',notes:'Unpaid plate'});
+ assert.equal(unpaid.status,200,JSON.stringify(unpaid.body));
+ assert.equal(unpaid.body.totalCents,90000);
+ assert.equal(unpaid.body.bankDeltaCents,0);
+ const afterUnpaid=await s();
+ assert.equal(afterUnpaid.stock[sku],afterPaid.stock[sku]-1);
+ assert.equal(afterUnpaid.bank.balanceCents,afterPaid.bank.balanceCents);
+ assert.equal(afterUnpaid.bank.receivableCents,afterPaid.bank.receivableCents+90000);
+ assert.ok(afterUnpaid.paymentLedger.some(x=>x.id==='MO-20261219-PLTUNA'&&x.paymentStatus==='unpaid'));
+ const over=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTOOB',actor:'Rick',
+  buyer:'Ana',seller:'Rick',items:[{sku,quantity:999999}],paymentStatus:'paid',notes:''});
+ assert.equal(over.status,409,JSON.stringify(over.body));
+ const invalid=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTBAD',actor:'Rick',
+  buyer:'Ana',seller:'Rick',items:[{sku,quantity:1.5}],paymentStatus:'paid',notes:''});
+ assert.equal(invalid.status,422);
+ assert.equal((await s()).stock[sku],afterUnpaid.stock[sku]);
+ assert.equal((await s()).bank.balanceCents,afterUnpaid.bank.balanceCents);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,initialD);
+});
+test('A free bandage bundled with a $900 Armour Plate creates a single $900 paid order',async()=>{
+ let before=await s();
+ if((before.stock['med:bandages']||0)<1){
+  const stock=await call('/api/v2/stock',{id:'MO-20261219-PLTBND',actor:'Tink',
+   sku:'med:bandages',delta:2,reason:'Stock for shop test',notes:''});
+  assert.equal(stock.status,200);
+ }
+ before=await s();
+ const result=await call('/api/v2/shop-buy',{id:'MO-20261219-PLTMIX',actor:'Rick',
+  buyer:'Megan',seller:'Tiff',items:[
+   {sku:'gear:armour_plate',quantity:1},{sku:'med:bandages',quantity:1}],
+  paymentStatus:'paid',notes:'Armour and bandages'});
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ assert.equal(result.body.totalCents,90000);
+ const after=await s();
+ assert.equal(after.bank.balanceCents,before.bank.balanceCents+90000);
+ assert.equal(after.stock['gear:armour_plate'],before.stock['gear:armour_plate']-1);
+ assert.equal(after.stock['med:bandages'],before.stock['med:bandages']-1);
+});
