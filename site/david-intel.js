@@ -161,10 +161,34 @@ function diInitMap(){
   const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
   const bounds=[[0,0],[8192,8192]];
   const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:MAX_PIN_ZOOM,zoomControl:true,attributionControl:false,
-    scrollWheelZoom:true,zoomSnap:0.25,zoomDelta:0.5,wheelDebounceTime:100,wheelPxPerZoomLevel:300,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
+    scrollWheelZoom:false,zoomSnap:0,zoomDelta:0.5,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
   map.fitBounds(bounds);
   D.map=map;D.markerCache=new Map();D.markers=L.layerGroup().addTo(map);
   diSetTiles(D.style);
+  // Smooth fractional wheel zoom, anchored to the cursor.
+  let wheelFrame=0,targetZoom=map.getZoom(),anchorPoint=null,anchorLatLng=null;
+  const stopWheel=()=>{if(wheelFrame)cancelAnimationFrame(wheelFrame);wheelFrame=0;targetZoom=map.getZoom();};
+  const stepWheel=()=>{
+    wheelFrame=0;
+    const current=map.getZoom(),remaining=targetZoom-current;
+    const next=Math.abs(remaining)<0.005?targetZoom:current+remaining*0.24;
+    const offset=anchorPoint.subtract(map.getSize().divideBy(2));
+    const center=map.unproject(map.project(anchorLatLng,next).subtract(offset),next);
+    map.setView(center,next,{animate:false});
+    if(Math.abs(targetZoom-map.getZoom())>0.005)wheelFrame=requestAnimationFrame(stepWheel);
+  };
+  const onWheel=e=>{
+    e.preventDefault();
+    if(!wheelFrame)targetZoom=map.getZoom();
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?map.getSize().y:1);
+    targetZoom=Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),targetZoom-Math.max(-120,Math.min(120,delta))/600));
+    anchorPoint=map.mouseEventToContainerPoint(e);
+    anchorLatLng=map.containerPointToLatLng(anchorPoint);
+    if(!wheelFrame)wheelFrame=requestAnimationFrame(stepWheel);
+  };
+  container.addEventListener("wheel",onWheel,{passive:false});
+  map.on("dragstart",stopWheel);
+  map.on("unload",()=>{stopWheel();container.removeEventListener("wheel",onWheel);});
   map.on("click",e=>{
     if(D.placing){
       D.placing=false;
