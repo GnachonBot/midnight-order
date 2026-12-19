@@ -13,12 +13,13 @@ const roomNames=new Map(Array.from(document.querySelectorAll('#nav button[data-v
  [button.dataset.view,button.querySelector('.nav-icon + span')?.textContent.trim()]));
 const roomName=view=>roomNames.get(view)||LABELS[view]||view;
 // Host, interior, activity hint, two alternate lines. Rooms share the same keys as navigation.
+// A null host gives shared pages an unsigned noticeboard and no character voice.
 const places={
- dashboard:['Tiff',0,'Tiff · Family totals','Sit down, darling. Let’s see what the family’s been up to.','You can tell a lot about a person by what they leave off a receipt.'],
+ dashboard:[null,0,'Family totals','The ledger brings together stock, payments and the joint bank.','Check the latest entries before filing a second receipt.'],
  operations:['Tiff',0,'Locked · Limits & bonuses','Close the door behind you. What happens here is my business.','If you’re here for a favour, I hope you brought a good reason.'],
  heists:['Megan',2,'Crew & cuts','Pull up a chair. I want every name on the board before we split a penny.','The family takes twenty percent unless we agree otherwise. That goes for D too.'],
- dossiers:['Tiff',8,'Tiff · Family files','Mind the photographs. Some of those faces are all we have left.','Take your time with these. A name only tells you so much.'],
- names:['David',8,'David · Link aliases','Two names, one face? Show me the link and I’ll mark it in the file.','An old name is still a lead. Don’t lose the trail.'],
+ dossiers:[null,8,'Family files','The archive holds the family’s photographs and histories.','Open a file to read the member’s story.'],
+ names:[null,8,'Link nicknames','Link a nickname to the member’s preferred name to group their records.','Original receipts keep the name that was signed.'],
  armoury:['Rick',1,'Gear & repairs','If it leaves my wall, I want a name on the hook.','Bring the gear back to me. If it needs work, leave it on the bench.'],
  ironcloud:['Rick',7,'Delirium','I’ve got the family’s D in here. Your personal cut stays with you.','Check the name twice. I don’t fancy chasing down a missing payment tonight.'],
  garage:['Ana',5,'Vehicle locations','Keys are on the bench. Show me where we’re going.','If the road turns ugly, mark it for the next driver. I’d like my car back in one piece.'],
@@ -27,15 +28,15 @@ const places={
  molly:['Tiff',4,'Molly production','Watch your sleeves near the glass, darling. Now, what did we finish?','Leave the count on my desk. I’ll see the right person gets paid.'],
  medical:['Tink',6,'Medical supplies','Clean hands, please. I’ve only just put everything back in order.','The bandages are free. That doesn’t mean they grow back on the shelf.'],
  greenhouse:['Ice & Frost',3,'Grows & joints','Shut the door, you’re letting the heat out. Come see what we’ve got.','Tink’s looking at the same shelves we are. One count keeps us all straight.'],
- meth:['Tiff',4,'Tiff · Production','Only finished work goes in my book. Whose name am I putting down?','Give me the batch count. I’ll put the wages down beside it.'],
- coke:['Rick',5,'Rick · Run reports','Back already? Tell me what went into the chest and who made the run.','I’ll take an honest count over a hopeful guess. We can confirm the rest later.'],
- shop:['Tiff',0,'Tiff · Purchases','Come to the counter, darling. Who’s this order for?','If you haven’t seen the cash, leave it unpaid. We’ll settle it later.'],
- stock:['Glitch',1,'Glitch · Counts','Count what’s in front of you. If the book’s wrong, leave a note explaining why.','Adding a delivery? Don’t put the whole shelf through twice.'],
- supplies:['Glitch',1,'Glitch · Receipts','Put the receipt here. I need the name of whoever covered the cost.','Did they bring it to you for free? Then leave delivery off the bill.'],
- bank:['Tiff',7,'Tiff · Balance','Every dollar in this room belongs to the family. Leave me a trail.','What we’re owed and what we have are two different things, darling.'],
- payment:['Tiff',7,'Tiff · Settle receipts','Find the receipt before you hand over the cash. I don’t pay twice.','Read me the name, the amount and which way the money went.'],
- audit:['Tiff',7,'Tiff · Check balances','Take it one line at a time. The first mistake is the one I want.','Start with the balance you can see, then we’ll go through the receipts.'],
- activity:['David',8,'David · History','Every entry leaves a trail. Give me a name and a time.','The newest pages are on top. Take a look before you file anything twice.']
+ meth:[null,4,'Production','Record completed batches and the name of the person owed pay.','Check the batch count before signing the work log.'],
+ coke:[null,5,'Run reports','Record the hand-in and the name of the person who made the run.','Estimated bags stay separate from confirmed counts.'],
+ shop:[null,0,'Purchases','Enter the buyer’s name to start a family order.','Leave the order unpaid until the cash comes in.'],
+ stock:[null,1,'Stock counts','Record the reason for any difference between the shelf and the ledger.','For a delivery, add only the new arrivals.'],
+ supplies:[null,1,'Purchase receipts','Record who covered the cost so the right person can be reimbursed.','Leave delivery off the bill if it was free.'],
+ bank:[null,7,'Balance','Record a reason for every movement of family cash.','Outstanding receipts are separate from the bank balance.'],
+ payment:[null,7,'Settle receipts','Check the name and reference before settling a receipt.','Only mark a receipt paid once the cash has changed hands.'],
+ audit:[null,7,'Check balances','Trace the entries back to the first difference in the balance.','Compare the cash on hand with the recorded balance.'],
+ activity:[null,8,'History','The latest reports appear first.','Check the report log before filing a second receipt.']
 };
 const get=k=>{try{return localStorage.getItem('mo-estate-'+k)}catch{return null}};
 const set=(k,v)=>{try{localStorage.setItem('mo-estate-'+k,v)}catch{}};
@@ -81,11 +82,11 @@ function report(view){
  if(!S.connected)return '';
  const b=S.remote.bank||{},stock=S.remote.stock||{};
  const dollars=n=>'$'+(n/100).toLocaleString('en-US',{maximumFractionDigits:2});
- if(['dashboard','payment','bank','audit'].includes(view)&&b.owedCents>0)return 'The family still owes '+dollars(b.owedCents)+'. Let’s see who’s waiting on us.';
- if(['dashboard','payment','bank','audit'].includes(view)&&b.receivableCents>0)return 'We’re still waiting on '+dollars(b.receivableCents)+'. Check the names before you close the book.';
+ if(['dashboard','payment','bank','audit'].includes(view)&&b.owedCents>0)return 'The family still owes '+dollars(b.owedCents)+'. Check outstanding payments.';
+ if(['dashboard','payment','bank','audit'].includes(view)&&b.receivableCents>0)return 'Outstanding payments due to the family total '+dollars(b.receivableCents)+'. Check the names before you close the book.';
  if(view==='shop'||view==='stock'){
   const plates=Number(stock['gear:armour_plate']||0);
-  return plates<=0?'The shop’s out of armour plates. Leave Rick’s loan gear where it is.':'I count '+plates+' armour plate'+(plates===1?'':'s')+' on the shop shelf. Rick’s loans are separate.';
+  return plates<=0?'Armour plates are out of stock. Armoury loans are tracked separately.':plates+' armour plate'+(plates===1?'':'s')+' on the shop shelf. Armoury loans are tracked separately.';
  }
  if(view==='medical')return Number(stock['med:bandages']||0)>0?'I’ve got '+stock['med:bandages']+' bandages left. I’d like to keep it that way.':'My bandage drawer is empty. Can someone put that on the supply list?';
  if(view==='greenhouse')return 'We’ve got '+Number(stock['ing:rolling_paper']||0)+' rolling papers in the cupboard. Check the count for us.';
@@ -118,7 +119,7 @@ function ambience(){
 }
 function hush(){if(speaking)window.speechSynthesis?.cancel();speaking=false;}
 function speak(){
- hush();if(!voice||document.hidden||!line)return;
+ hush();if(!host||!voice||document.hidden||!line)return;
  const u=new SpeechSynthesisUtterance(line);
  const voices=speechSynthesis.getVoices().filter(v=>v.localService&&/^en/i.test(v.lang));
  if(!voices.length){voice=false;sync();const note=gate.open?gate.querySelector('.mo-note'):bar.querySelector('.mo-note');if(note)note.textContent='No local English voice available.';return;}
@@ -142,6 +143,7 @@ function sync(){
 }
 const tile=i=>'--mx:'+((i%3)*50)+'%;--my:'+(Math.floor(i/3)*50)+'%';
 function portrait(){
+ if(!host)return '<div class="mo-speaking"><div><b>Family noticeboard</b><p aria-live="polite">'+esc(line)+'</p></div></div>';
  return '<div class="mo-speaking">'+owner(host)+'<div><b>'+esc(host)+(host==='Tiff'?' &nbsp; / &nbsp; The Donna':'')+'</b><p aria-live="polite">“'+esc(line)+'”</p></div></div>';
 }
 function drawBar(){
@@ -202,13 +204,13 @@ function drawWelcome(){
  welcome.hidden=quick||!places[scene]||scene==='dossiers';
  if(welcome.hidden)return;
  const index=places[scene][1],title=roomName(scene);
- welcome.innerHTML='<div class="mo-venue" style="'+tile(index)+'"><span class="mo-picture"></span><strong>'+esc(title)+'</strong></div>'+portrait()+'<button data-house="talk">Talk ↻</button>';
+ welcome.innerHTML='<div class="mo-venue" style="'+tile(index)+'"><span class="mo-picture"></span><strong>'+esc(title)+'</strong></div>'+portrait()+'<button data-house="talk">'+(host?'Talk':'Next note')+' ↻</button>';
 }
 function room(view,force=false){
  if(gate.open&&!atDoor&&gate.querySelector('.mo-dispatch'))gate.querySelector('.mo-dispatch').innerHTML=dispatch();
  if(!force&&scene===view)return;
  const moving=!!scene&&!gate.open&&!quick;
- scene=view;host=places[view]?.[0]||'Tiff';line=places[view]?phrase(view):'';
+ scene=view;host=places[view]?.[0]??null;line=places[view]?phrase(view):'';
  drawWelcome();
  if(moving){sound();travel(view);if(view!=='dossiers')speak();else hush();}
 }
@@ -244,7 +246,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)hush();ambi
 setInterval(()=>{if(gate.open)gate.querySelector('time').textContent=clock();},15000);
 window.MidnightEstate={room,receipt(path,data){
  if(quick||gate.open||welcome.hidden||data.alreadyProcessed||data.unchanged)return;
- const reply={'shop-buy':'That’s in the book. Keep the receipt.','payment':'I’ve marked the receipt. Check the balance before you go.','megan-heist-save':'That one’s on the board. I’ve got the crew list.','armoury-checkout':'Signed out. I want it back in one piece.','armoury-checkin':'Back on the rack. We’re square.','david-save':'Filed. I’ll keep an eye on that one.','ana-garage-save':'I’ve marked it on my map.','stock':'Count updated. That’s one less shelf to worry about.','production':'I’ve got your report. The count is in the book.'}[path];
+ const reply={'shop-buy':'That’s in the book. Keep the receipt.','payment':'Receipt updated. Check the balance before you go.','megan-heist-save':'That one’s on the board. I’ve got the crew list.','armoury-checkout':'Signed out. I want it back in one piece.','armoury-checkin':'Back on the rack. We’re square.','david-save':'Filed. I’ll keep an eye on that one.','ana-garage-save':'I’ve marked it on my map.','stock':'Count updated. That’s one less shelf to worry about.','production':'Production report filed.'}[path];
  if(reply){line=reply;drawWelcome();speak();}
 }};
 window.speechSynthesis?.getVoices();

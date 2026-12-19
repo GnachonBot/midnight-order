@@ -45,7 +45,7 @@ function render(){
  app.innerHTML='<div class="fs-root" id="family-shop-root">'+
    '<header class="fs-hero"><div><span class="fs-overline">THE MIDNIGHT ORDER / FAMILY STOREFRONT</span>'+
    '<h1>FAMILY <em>SHOP</em></h1>'+
-   '<p>Tell me who’s buying. I’ll check their allowance and put the whole order on one receipt. — Tiff</p>'+
+   '<p>One basket, one buyer, one receipt. Check the order before signing.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>⚗ MOLLY <b>$100 EACH</b></span>'+
     '<span>⛨ ARMOUR PLATES <b>$900 EACH</b></span>'+ 
