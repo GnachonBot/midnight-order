@@ -34,17 +34,19 @@
   <script src="david-intel.js?v=david-directory-v5-20261216&amp;office=1" defer></script>
   <script src="megan-heists.js?v=family-cut-v1-20261218&amp;office=1" defer></script>
   <script src="iron-armoury.js?v=iron-armoury-v1-20261218&amp;office=1" defer></script>
-  <script src="ironcloud.js?v=family-only-v1-20261218&amp;office=1" defer></script>
-  <script src="family-shop.js?v=armour-plates-900-v1-20261219&amp;joints=2" defer></script>
+  <script src="ironcloud.js?v=family-only-v1-20261218&amp;balance=1" defer></script>
+  <script src="family-shop.js?v=armour-plates-900-v1-20261219&amp;joints=3" defer></script>
   <script src="ana-garage.js?v=heist-garage-v3-20261217&amp;office=1" defer></script>
   <link rel="stylesheet" href="operations.css?v=office1" />
   <script src="limits.js?v=1" defer></script>
   <script src="operations.js?v=office4" defer></script>
   <link rel="stylesheet" href="estate.css?v=2" />
-  <script src="app.js?v=armour-plates-900-v1-20261219&amp;estate=4" defer></script>
+  <script src="app.js?v=armour-plates-900-v1-20261219&amp;desk=1" defer></script>
   <link rel="stylesheet" href="living.css?v=2" />
-  <script src="living.js?v=4" defer></script>
+  <script src="living.js?v=5" defer></script>
   <script src="estate.js?v=5" defer></script>
+  <link rel="stylesheet" href="desk.css?v=1" />
+  <script src="identity.js?v=1" defer></script>
 </head>
 <body>
   <div class="layout">
@@ -55,33 +57,37 @@
         <div class="brand-small">THE OPERATIONS DESK <span>•</span> FAMILY ONLY</div>
       </div>
       <nav class="nav" id="nav">
+        <section class="family-market" aria-label="Family shop">
+          <div class="nav-label">SHOP</div>
+          <button class="nav-item" data-view="shop" type="button"><span class="nav-icon">◈</span><span>Family Shop</span><span aria-hidden="true">↗</span></button>
+          <small>Prices · Daily limits · Checkout</small>
+        </section>
         <div class="nav-label">COMMAND CENTRE</div>
         <button class="nav-item" data-view="operations" type="button"><span class="nav-icon">♜</span><span>Tiff’s Operation Room</span><span class="nav-tag">LOCK</span></button>
         <button class="nav-item selected" data-view="dashboard" type="button"><span class="nav-icon">◈</span><span>Overview</span></button>
         <button class="nav-item" data-view="logistics" type="button"><span class="nav-icon">⌁</span><span>Glitch's Logistics</span><span class="nav-tag">OPS</span></button>
         <button class="nav-item" data-view="david" type="button"><span class="nav-icon">⌖</span><span>David’s City Intelligence</span><span class="nav-tag">MAP</span></button>
         <button class="nav-item" data-view="heists" type="button"><span class="nav-icon">♛</span><span>Megan’s Heist Ledger</span><span class="nav-tag">CUTS</span></button>
-        <button class="nav-item" data-view="ironcloud" type="button"><span class="nav-icon">⌘</span><span>Rick’s IronCloud</span><span class="nav-tag">D</span></button>
+        <button class="nav-item" data-view="ironcloud" type="button"><span class="nav-icon">⌘</span><span>Rick’s IronCloud</span><span class="nav-tag">DELIRIUM</span></button>
         <button class="nav-item" data-view="armoury" type="button"><span class="nav-icon">▣</span><span>Rick’s Iron Armoury</span><span class="nav-tag">VAULT</span></button>
         <button class="nav-item" data-view="garage" type="button"><span class="nav-icon">◆</span><span>Ana’s Garage Atlas</span><span class="nav-tag">MAP</span></button>
-        <button class="nav-item" data-view="greenhouse" type="button"><span class="nav-icon">❧</span><span>Ice & Frost’s Greenhouse</span><span class="nav-tag">5</span></button>
-        <button class="nav-item" data-view="medical" type="button"><span class="nav-icon">✚</span><span>Tink’s Medical Bay</span><span class="nav-tag">6</span></button>
-        <button class="nav-item" data-view="molly" type="button"><span class="nav-icon">⚗</span><span>Tiff’s Alchemist Chamber</span><span class="nav-tag">10</span></button>
+        <button class="nav-item" data-view="greenhouse" type="button"><span class="nav-icon">❧</span><span>Ice & Frost’s Greenhouse</span><span class="nav-tag">5 types</span></button>
+        <button class="nav-item" data-view="medical" type="button"><span class="nav-icon">✚</span><span>Tink’s Medical Bay</span><span class="nav-tag">6 items</span></button>
+        <button class="nav-item" data-view="molly" type="button"><span class="nav-icon">⚗</span><span>Tiff’s Alchemist Chamber</span><span class="nav-tag">Molly</span></button>
         <div class="nav-label">PRODUCTION & RUNS</div>
-        <button class="nav-item" data-view="meth" type="button"><span class="nav-icon">◧</span><span>Meth</span><span class="nav-tag">12</span></button>
+        <button class="nav-item" data-view="meth" type="button"><span class="nav-icon">◧</span><span>Meth production</span><span class="nav-tag">12 bags</span></button>
         <button class="nav-item" data-view="coke" type="button"><span class="nav-icon">◆</span><span>Coke Run</span></button>
         <div class="nav-label">SUPPLIES & STOCK</div>
-        <button class="nav-item" data-view="supplies" type="button"><span class="nav-icon">▤</span><span>Buy ingredients</span></button>
-        <button class="nav-item" data-view="shop" type="button"><span class="nav-icon">◈</span><span>Family Shop</span><span class="nav-tag">SHOP</span></button>
-        <button class="nav-item" data-view="stock" type="button"><span class="nav-icon">◫</span><span>Stock inventory</span></button>
+        <button class="nav-item" data-view="supplies" type="button"><span class="nav-icon">▤</span><span>Buy ingredients & supplies</span></button>
+        <button class="nav-item" data-view="stock" type="button"><span class="nav-icon">◫</span><span>Stock inventory & counts</span></button>
         <div class="nav-label">TREASURY & REPORTS</div>
-        <button class="nav-item" data-view="bank" type="button"><span class="nav-icon">＄</span><span>Joint bank</span></button>
-        <button class="nav-item" data-view="payment" type="button"><span class="nav-icon">✓</span><span>Payments / Who is Paid?</span></button>
+        <button class="nav-item" data-view="bank" type="button"><span class="nav-icon">＄</span><span>Joint bank · Cash</span></button>
+        <button class="nav-item" data-view="payment" type="button"><span class="nav-icon">✓</span><span>Payments / Who is paid?</span></button>
         <button class="nav-item" data-view="audit" type="button"><span class="nav-icon">▦</span><span>Money audit / Missing cash</span></button>
         <button class="nav-item" data-view="activity" type="button"><span class="nav-icon">☷</span><span>Full report log</span></button>
         <button class="nav-item" data-view="names" type="button"><span class="nav-icon">♙</span><span>Member names / Nicknames</span></button>
         <div class="nav-label">THE FAMILY</div>
-        <button class="nav-item" data-view="dossiers" type="button" title="Open the family archive"><span class="nav-icon">▣</span><span>Family dossiers</span><span class="nav-tag">8</span></button>
+        <button class="nav-item" data-view="dossiers" type="button" title="Open the family archive"><span class="nav-icon">▣</span><span>Family dossiers</span><span class="nav-tag">Files</span></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-glyph">M<span>O</span></div>
@@ -98,7 +104,7 @@
         <div class="topbar-right">
           <button id="refresh-now" class="manual-refresh" type="button" title="Refresh stock and bank now (automatic updates run every 5 minutes)" aria-label="Refresh stock and bank now">↻ <span>Refresh</span></button>
           <div class="connection-status" id="connection-status"><span class="status-light"></span><span>Checking Discord link</span></div>
-          <label class="identity-field" for="rp-name"><span>SIGN YOUR NAME</span><input id="rp-name" maxlength="50" placeholder="Type your name" autocomplete="nickname" aria-label="Your roleplay name for Discord reports" /></label>
+          <label class="identity-field" for="rp-name"><span>YOUR CHARACTER</span><input id="rp-name" maxlength="50" placeholder="Enter name once" list="known-members" autocomplete="nickname" aria-label="Your character name · saved on this device" /></label>
         </div>
       </header>
       <main id="app" tabindex="-1" aria-live="off">
@@ -108,6 +114,7 @@
     </div>
   </div>
   <div class="mobile-shade" id="mobile-shade" hidden></div>
+  <datalist id="known-members"></datalist>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

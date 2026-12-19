@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={operations:'Tiff’s Operation Room',dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud",armoury:"Rick's Iron Armoury",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank ledger',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={operations:'Tiff’s Operation Room',dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients & supplies',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud · Delirium",armoury:"Rick's Iron Armoury",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank · Cash',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -1006,7 +1006,7 @@ function renderDossierPage(){
     '<div class="dossier-game-grain" aria-hidden="true"></div>'+
     (window.MIDNIGHT_DOSSIER_PARTICLES?.archive()||'')+
     '<header class="dossier-game-top"><div class="dossier-game-mark"><span>MO</span><div>MIDNIGHT ORDER<small>THE FAMILY ARCHIVE • CLASSIFIED</small></div></div>'+
-    '<div class="dossier-game-actions"><button class="dossier-game-btn" data-life="home">☏ PHONE</button><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
+    '<div class="dossier-game-actions"><button class="dossier-game-btn lv-bell" data-life="home">☏ Phone<span></span></button><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
     '<input id="mo-dossier-volume" type="range" min="0" max="100" step="1" value="'+dossierVolume+'" aria-label="Dossier soundtrack volume"><small>'+dossierVolume+'%</small></div>'+
     '<button type="button" class="dossier-game-btn dossier-exit">✕ EXIT ARCHIVE</button></div></header>'+
     (person?
@@ -1264,7 +1264,7 @@ APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-ove
 ${inventoryReadinessMarkup()}
 ${earningsMarkup()}
 <div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
-${[['meth','◧','Meth production','12 bags / batch • $388 materials • $300 work pay'],['molly','◇','Molly production','10 pills / batch • $100 combined work pay'],['supplies','▤','Purchase receipts','Record materials bought and claim from joint bank'],['shop','◈','Family Shop','Molly $100 • medical $50 • bandages free • joints $10 • plates $900'],['ironcloud','⌘','IronCloud • Delirium','Wallets, 5h collections, heists and Coke payout claims'],['payment','✓','WHO IS PAID?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Shared stock','Finished goods, ingredients and stock corrections'],['dossiers','▣','Family dossiers','Classified family files • The Donna, member stories and costs']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
+${[['shop','◈','Family Shop','Molly $100 • medical $50 • bandages free • joints $10 • plates $900'],['meth','◧','Meth production','12 bags / batch • $388 materials • $300 work pay'],['molly','◇','Tiff’s Alchemist Chamber · Molly','10 pills / batch • $100 combined work pay'],['supplies','▤','Buy ingredients & supplies','Record materials bought and claim from joint bank'],['ironcloud','⌘','IronCloud • Delirium','Wallets, 5h collections, heists and Coke payout claims'],['payment','✓','Payments / Who is paid?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Stock inventory & counts','Finished goods, ingredients and stock corrections'],['dossiers','▣','Family dossiers','Classified family files • The Donna, member stories and costs']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
 </div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;activateEarningsRotator();}
 function cokeEstimateInfo(){
   const x=S.remote.cokeEstimate||{},net=stockQty('product:coke');
@@ -2678,7 +2678,7 @@ async function loadState(){
   // two expensive D1 reads.
   if(stateRequest)return stateRequest;
   const request=api('state').then(r=>{
-    S.remote=r;try{window.MidnightEstate?.ledger();}catch{}
+    S.remote=r;window.dispatchEvent(new Event("mo-members"));try{window.MidnightEstate?.ledger();}catch{}
     lastStateRefresh=Date.now();
     return r;
   });

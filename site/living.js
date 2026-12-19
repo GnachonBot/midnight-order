@@ -21,7 +21,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
  flash.className='lv-flash';flash.setAttribute('aria-hidden','true');
  document.body.append(panel,flash);
  const session=makeRef(),photos=Object.entries(DOSSIER_DEFAULT_PORTRAITS);
- let shared=false,online=false,ready=false,feed={people:[],messages:[],birthdays:[]},page='',revision=0,offset=0,last='',pending=false,queued=false,observed='',letterId='';
+ let shared=false,online=who().length>=2&&get('presence')!=='hidden',ready=false,feed={people:[],messages:[],birthdays:[]},page='',revision=0,offset=0,last='',pending=false,queued=false,observed='',letterId='';
  const tabs={home:'My desk',chat:'Messages',people:'Presence',heists:'Heists',gear:'Loans',shop:'Shop limits',badges:'Honours',photos:'Photos'};
  const waiting='Shared features open after the Living Estate Worker is deployed.';
  const saved='Names are self-reported. Use character details only.';
@@ -66,6 +66,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
     showMap();
    }
   }
+  if(!bar.querySelector('.lv-live'))bar.insertAdjacentHTML('beforeend','<button type="button" class="lv-live" data-life="people">Presence</button>');
   phase();indicate();if(online&&gate.open)void pulse();
  }
  const room=()=>gate.open?'hall':S.view;
@@ -78,8 +79,25 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
   const unread=feed.messages.filter(m=>m.stamp>Number(get('read-'+sessionName())||0)&&(!mine(m.actor)||m.official)).length;
   const bills=(S.remote.paymentLedger||[]).filter(r=>mine(r.person)&&r.paymentStatus!=='paid').length;
   const total=unread+bills;
-  all('.lv-bell span').forEach(n=>n.textContent=total?' '+total:'');
-  all('.lv-bell,[data-life="home"]:not(.lv-tabs button)').forEach(n=>n.classList.toggle('lv-ringing',total>0));
+  const summary=[unread?unread+' unread':'',bills?bills+' open payment'+(bills===1?'':'s'):''].filter(Boolean).join(' · ');
+  all('.lv-bell').forEach(n=>{
+   const badge=n.querySelector('span');if(!badge)return;
+   badge.textContent=summary;
+   n.dataset.life=unread?'chat':'home';
+   n.classList.toggle('lv-alerting',total>0);
+   n.title=summary||'Family phone';
+  });
+  const active=visitors().filter(p=>age(p)<95000).length;
+  const live=bar.querySelector('.lv-live');
+  if(live){
+   live.textContent=!shared?'Presence':last?'Reconnecting…':(online?'● Live':'○ Hidden')+' · '+active+' online';
+   live.title='Family presence · '+(online?'Your room is visible':'Your room is hidden');
+  }
+  const msgTab=panel.querySelector('[data-life="chat"]');
+  if(msgTab)msgTab.textContent='Messages'+(unread?' ('+unread+')':'');
+  const deskTab=panel.querySelector('[data-life="home"]');
+  if(deskTab)deskTab.textContent='My desk'+(bills?' ('+bills+')':'');
+  all('.lv-bell,.lv-object[data-life="home"]').forEach(n=>n.classList.toggle('lv-ringing',total>0));
   let strip=$q('.lv-here');
   if(!strip){strip=document.createElement('div');strip.className='lv-here';welcome.after(strip);}
   const here=visitors().filter(p=>!mine(p.member)&&age(p)<95000&&p.room===room());
@@ -89,7 +107,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
   }).join(' · '):'';
  }
  async function pulse(){
-  if(!shared||document.hidden)return;
+  if(!shared)return;
   if(pending){queued=true;return;}
   pending=true;
   try{
@@ -100,10 +118,10 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
    const latest=feed.messages[0]?.id;
    if(online&&active&&!document.hidden&&feed.people.every(p=>!mine(p.member)))last='Updating your location…';
    if(latest&&observed&&observed!==latest&&!mine(feed.messages[0].actor)){
-    if(effects())try{noise(3200,.17,.065);}catch{}
+    if(!document.hidden&&effects())try{noise(3200,.17,.065);}catch{}
    }
    observed=latest||'-';
-   if(panel.open&&page==='chat')renderLetters();
+   if(panel.open&&page==='chat'&&!document.hidden)renderLetters();
    if(panel.open&&page==='people')people();
    phase();indicate();
   }catch(e){last=e.message;if(panel.open&&page==='people')people();}
@@ -116,8 +134,8 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
  function people(){
   const out=panel.querySelector('.lv-content');if(!out)return;
   const v=visitors();
-  out.innerHTML=empty('Sharing is optional and lasts for this tab. A green dot means seen within 95 seconds. The private office shows as behind closed doors.')+
-    btn('share',online?'Stop sharing my room':'Share my room')+empty(last||saved)+
+  out.innerHTML=empty('Your character and room are shared automatically while the site is open. Hide your room here on this device. The private office always shows as behind closed doors. Green means seen within 95 seconds.')+
+    btn('share',online?'Hide my presence':'Show my presence')+empty(last||saved)+
     (v.map(p=>row((age(p)<95000?'🟢 ':'◌ ')+p.member,age(p)>=95000?'Last seen '+Math.floor(age(p)/60000)+' min ago':p.room==='private'?'Behind closed doors':p.room==='hall'?'Great Hall':roomName(p.room))).join('')||empty('No recent visitors sharing their location.'));
  }
  function renderLetters(){
@@ -146,7 +164,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
  async function phone(tab='home',person=''){
   hush();const my=++revision;page=tab;
   panel.innerHTML='<header><b>◈ &nbsp; MIDNIGHT ORDER</b>'+btn('close','Close ×')+'</header><div class="lv-tabs">'+Object.entries(tabs).map(([k,v])=>'<button data-life="'+k+'" aria-pressed="'+(tab===k)+'">'+v+'</button>').join('')+'</div><h2>'+esc(tabs[tab]||({passage:'Behind the clock',memory:'Behind the painting',up:'Upper landing',gallery:'The photograph',secret:'The violet room'}[tab]||'The estate'))+'</h2><div class="lv-content"></div><div class="lv-error" role="alert"></div>';
-  if(!panel.open){letterId='';panel.showModal();}
+  if(!panel.open){letterId='';panel.showModal();}indicate();
   panel.scrollTop=0;
   const body=panel.querySelector('.lv-content');
   body.innerHTML=empty('Opening…');
@@ -249,7 +267,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
   if(cmd==='reply'){reply(arg);return;}
   if(cmd==='share'){
    if(!online&&who().length<2){error('Sign your character name in the ledger before sharing.');return;}
-   online=!online;
+   online=!online;set('presence',online?'live':'hidden');indicate();
    if(!online)try{await post('estate',{action:'leave',session});}catch{error('Presence will expire shortly.');}
    await pulse();return;
   }
@@ -286,14 +304,26 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
   if(online&&!gate.open)void pulse();
  }
  let activeName=who();
- NAME.addEventListener('input',()=>{
+ function syncCharacter(){
+  activeName=who();online=activeName.length>=2&&get('presence')!=='hidden';
+  indicate();void pulse();
+ }
+ NAME.addEventListener('input',e=>{
   if(who()===activeName)return;
-  activeName=who();
-  if(online){online=false;post('estate',{action:'leave',session}).catch(()=>{});}
+  const wasOnline=online;online=false;activeName=who();
+  if(wasOnline&&shared)post('estate',{action:'leave',session}).catch(()=>{});
   indicate();
+  if(!e.isTrusted)syncCharacter();
  });
+ NAME.addEventListener('change',syncCharacter);
+ NAME.addEventListener('keydown',e=>{if(e.key==='Enter')NAME.blur();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void pulse();});
- setInterval(()=>{if(!document.hidden){phase();void pulse();}},40000);
+ window.addEventListener('pageshow',e=>{if(e.persisted)void pulse();});
+ setInterval(()=>{
+  if(!document.hidden)phase();
+  if(!shared){if(!document.hidden)void check();return;}
+  if(online||!document.hidden)void pulse();
+ },25000);
  let prior=null,paidBefore=null,ledgerOwner='';
  function ledger(){
   const received=(S.remote.events||[]).filter(e=>mine(e.details?.bonusFor));

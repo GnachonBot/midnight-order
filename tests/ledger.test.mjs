@@ -1658,7 +1658,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   ]){
     assert.match(config,new RegExp('sku:"'+sku+'",name:"'+item+'",cost:'+price+'\\}'));
   }
-  assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">6<\/span>/);
+  assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">6 items<\/span>/);
   assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(html,/config\.js\?v=armour-plates-900-v1-20261219/);
 });
@@ -3349,7 +3349,9 @@ test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command
  assert.ok(command.indexOf('data-view="medical"')<command.indexOf('data-view="molly"'));
  assert.ok(production.includes('data-view="meth"'));
  assert.ok(production.includes('data-view="coke"'));
- assert.ok(supplies.includes('data-view="shop"'));
+ assert.ok(!supplies.includes('data-view="shop"'));
+ assert.match(html,/<section class="family-market"[^>]*>[^]*?data-view="shop"[^]*?<\/section>/);
+ assert.equal(html.split('data-view="shop"').length-1,1);
  assert.ok(supplies.includes('data-view="stock"'));
  assert.doesNotMatch(html,/<div class="nav-label">D COLLECTION<\/div>/);
  assert.match(app,/else if\(view==='greenhouse'\)/);
@@ -4054,4 +4056,27 @@ test('Limit display distinguishes combined, individual, zero and unlimited allow
  assert.equal(L.shelf(a,'joint:gelato'),'7 left across all joints');
  assert.match(L.shelf(a,'med:bandages'),/Limit 0/);
  assert.equal(L.shelf(a,'gear:armour_plate'),'Unlimited');
+});
+
+test('Correct Delirium to an exact count, preserving history, money, stock and open claims',async()=>{
+ const read=async()=> (await call('/api/v2/ironcloud')).body;
+ const before=await read(),ledger=await s(),n=posted.length;
+ assert.equal(before.exactDelirium,true);
+ const fix=(id,target,expected)=>call('/api/v2/ironcloud-checkout',{kind:'correct',id:'MO-20261219-'+id,actor:'Rick',title:'Physical count',target,expected});
+ const first=before.balance+250;
+ assert.equal((await fix('DCRAAA',first,before.balance)).body.balance,first);
+ assert.equal((await fix('DCRAAA',first,before.balance)).body.alreadyProcessed,true);
+ assert.equal((await fix('DCRAAB',1,before.balance)).status,409);
+ assert.equal((await fix('DCRAAC',-1,first)).status,422);
+ assert.equal((await fix('DCRAAD',1.2,first)).status,422);
+ assert.equal((await fix('DCRAAE',first,first)).status,422);
+ assert.equal((await fix('DCRAAF',0,first)).body.balance,0);
+ const after=await read();
+ assert.deepEqual(after.claims,before.claims);
+ assert.deepEqual(after.wallets,before.wallets);
+ assert.equal(after.events.find(x=>x.id.endsWith('DCRAAF')).delta,-first);
+ assert.equal(posted.length,n+2);assert.match(JSON.stringify(posted.at(-1)),/Balance correction/);
+ const current=await s();
+ assert.deepEqual(current.bank,ledger.bank);
+ assert.deepEqual(current.stock,ledger.stock);
 });

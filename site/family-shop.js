@@ -77,16 +77,16 @@ function render(){
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
        S.error||'Checking the updated shop backend before enabling checkout…')+'</div>'+
-   '<section class="fs-limits" aria-label="Shop limits"><div><label class="fs-field">BUYER<input type="text" maxlength="80" id="shop-buyer" placeholder="Who is buying?" required></label>'+
-   '<button type="button" id="shop-check">Refresh limits</button></div><div id="shop-allowance" role="status">Checking limits…</div></section>'+
+   '<section class="fs-limits" aria-label="Shop limits"><div><label class="fs-field">BUYER<input type="text" maxlength="80" id="shop-buyer" list="known-members" placeholder="Choose or type a buyer" required></label>'+
+   '<button type="button" id="shop-self">Use my name</button> <button type="button" id="shop-check">Refresh limits</button></div><div id="shop-allowance" role="status">Checking limits…</div></section>'+
    '<div class="fs-layout"><section class="fs-shelves"><nav class="fs-filters" aria-label="Filter shop goods">'+
      CATEGORIES.map(([key,label])=>'<button type="button" data-shop-filter="'+key+'" class="'+(S.filter===key?'active':'')+'">'+label+'</button>').join('')+'</nav>'+
    '<div class="fs-grid" id="shop-products"></div></section>'+
-   '<aside class="fs-receipt"><span class="fs-receipt-subtitle">CLASSIFIED / CHECKOUT 001</span><h2>FAMILY RECEIPT</h2>'+
+   '<aside class="fs-receipt"><span class="fs-receipt-subtitle">CHECKOUT • CURRENT ORDER</span><h2>FAMILY RECEIPT</h2>'+
     '<div class="fs-basket" id="shop-lines"></div>'+
     '<div class="fs-total"><span>ORDER TOTAL</span><strong id="shop-total">$0.00</strong></div>'+
     '<div id="shop-receipt-limit"></div><button type="button" id="shop-edit-buyer">Set or change buyer ↑</button>'+
-    '<label class="fs-field">SELLING RP MEMBER<input type="text" maxlength="80" id="shop-seller" placeholder="Who made the sale?"></label>'+
+    '<label class="fs-field">SELLER<input type="text" maxlength="80" id="shop-seller" placeholder="Who made the sale?"></label>'+
     '<fieldset class="fs-payment"><legend>HAS THE GROUP RECEIVED PAYMENT?</legend>'+
       '<label class="fs-unpaid"><input name="shop-status" type="radio" value="unpaid" checked> <span>✕ NOT PAID • OWES THE GROUP</span></label>'+
       '<label class="fs-unpaid"><input name="shop-status" type="radio" value="pending"> <span>◷ PENDING • PAYMENT TO COME</span></label>'+
@@ -130,6 +130,10 @@ function render(){
   },320);
  };
  input.oninput=load;
+ $('shop-self').onclick=()=>{
+  if(sign.value.trim().length<2){sign.focus();S.notify('Enter your character name once at the top.','error');return;}
+  input.value=sign.value.trim();load();
+ };
  $('shop-check').onclick=load;
  $('shop-edit-buyer').onclick=()=>input.focus();
  $('shop-edit-buyer').textContent='Set or change buyer ↑';

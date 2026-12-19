@@ -26,26 +26,26 @@ function html(){
    '<div class="ic-head-status"><span class="ic-led"></span> '+(C.error?'LINK FAILURE':'SYSTEM READY')+
    '<small>FAMILY RESERVE • DELIRIUM ONLY</small></div></header>'+
   '<section class="ic-overview">'+
-   '<article class="ic-balance"><div><span>SHARED DELIRIUM VAULT</span><small>LIVE RECONCILED D1 LEDGER</small></div>'+
+   '<article class="ic-balance"><div><span>SHARED DELIRIUM VAULT</span><small>CURRENT BALANCE</small></div>'+
     '<strong>'+fmt(d.balance)+' <em>D</em></strong><small>AVAILABLE • '+fmt(Math.max(0,d.balance-pending))+
-     ' D AFTER ALL UNPAID COKE REQUESTS</small></article>'+
-   '<article class="ic-stat"><span>TOTAL CREDITED (RECENT)</span><strong>+'+fmt(received)+' D</strong><small>Heists, collections, deposits</small></article>'+
-   '<article class="ic-stat"><span>TOTAL DEBITED (RECENT)</span><strong>−'+fmt(spent)+' D</strong><small>Checkouts and confirmed Coke pay</small></article>'+
+     ' D AFTER PENDING CLAIMS</small><button type="button" class="ic-action primary" data-ic-tab="correct">Correct balance</button></article>'+
+   '<article class="ic-stat"><span>RECENT CREDITS</span><strong>+'+fmt(received)+' D</strong><small>Includes deposits and corrections</small></article>'+
+   '<article class="ic-stat"><span>RECENT DEBITS</span><strong>−'+fmt(spent)+' D</strong><small>Includes spending, payouts and corrections</small></article>'+
    '<article class="ic-stat ic-liability"><span>COKE CLAIMS UNPAID</span><strong>'+fmt(pending)+' D</strong><small>800 D for each requested run</small></article>'+
   '</section>'+
   (C.error?'<div class="ic-alert">⚠ '+safe(C.error)+'</div>':'')+
   '<div class="ic-menu" role="tablist" aria-label="IronCloud controls">'+
-   [['overview','⌘ CONSOLE'],['wallets','▣ WALLETS'],['collect','◷ COLLECT D'],
-    ['checkout','¤ CHECKOUT'],['coke','◆ COKE PAYOUTS']].map(([id,t])=>
+   [['overview','⌘ OVERVIEW'],['wallets','▣ WALLETS'],['collect','◷ COLLECT D'],
+    ['checkout','¤ SPEND D'],['correct','± CORRECT BALANCE'],['coke','◆ COKE PAYOUTS']].map(([id,t])=>
     '<button type="button" role="tab" data-ic-tab="'+id+'" aria-selected="'+(C.tab===id)+
       '" class="'+(C.tab===id?'on':'')+'">'+t+'</button>').join('')+
-   '<button type="button" id="ic-sync" class="ic-refresh">↻ SYNC</button></div>'+
+   '<button type="button" id="ic-sync" class="ic-refresh">↻ REFRESH</button></div>'+
   '<div class="ic-workspace"><div id="ic-panel" class="ic-panel"></div>'+
-   '<aside class="ic-stream"><div class="ic-stream-title"><span>REAL-TIME / TRANSACTION FEED</span><b>● LIVE</b></div>'+
+   '<aside class="ic-stream"><div class="ic-stream-title"><span>DELIRIUM HISTORY</span><b>LAST 200</b></div>'+
     '<div class="ic-ledger">'+(d.events.length?d.events.map(e=>
      '<article class="ic-event"><span class="ic-flow '+(e.delta>=0?'credit':'debit')+'">'+
       (e.delta>=0?'+':'−')+fmt(Math.abs(e.delta))+' D</span>'+
-     '<div><strong>'+safe(e.title)+'</strong><small>'+safe(e.kind.toUpperCase())+' • '+safe(e.person||e.actor)+
+     '<div><strong>'+safe(e.title)+'</strong><small>'+safe(e.kind.toUpperCase())+(e.kind==='correction'?' · '+safe(e.notes):'')+' • '+safe(e.person||e.actor)+
      '</small><small>'+when(e.createdAt)+' • '+safe(e.sourceId)+'</small></div></article>').join(''):
      '<p class="ic-empty">No Delirium transactions recorded. The ledger starts at 0 D.</p>')+
     '</div></aside></div>'+
@@ -59,7 +59,7 @@ function panel(){
  const d=list();
  if(C.tab==='overview'){
   const last=d.lastCollection;
-  box.innerHTML='<div class="ic-panel-head"><span>SYS.DASHBOARD</span><h2>THE IRONKEEPER’S VAULT</h2>'+
+  box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM OVERVIEW</span><h2>THE IRONKEEPER’S VAULT</h2>'+
    '<p>Delirium is recorded in whole units, separately from dollar cash and stock.</p></div>'+
    '<div class="ic-dashboard-grid"><article><small>COLLECTION TIMER</small><strong>'+safe(countdown())+'</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="collect">LOG COLLECTION ↗</button></article>'+
@@ -67,11 +67,11 @@ function panel(){
     '<button type="button" class="ic-action" data-ic-tab="wallets">WALLET DIRECTORY ↗</button></article>'+
     '<article><small>PENDING COKE RUN CLAIMS</small><strong>'+d.claims.filter(c=>c.status==='pending').length+'</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="coke">REVIEW PAYOUTS ↗</button></article>'+
-    '<article><small>CUSTOM CHECKOUT</small><strong>RICK / IRONKEEPER</strong>'+
+    '<article><small>SPEND DELIRIUM</small><strong>RICK / IRONKEEPER</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="checkout">SPEND DELIRIUM ↗</button></article></div>'+
    '<p class="ic-footnote">New heists credit only The Family’s Delirium share here (20% by default). Crew Delirium stays outside this vault; old sealed heists keep their original credits. Coke requests are deducted only after payment is marked sent.</p>';
  }else if(C.tab==='wallets'){
-  box.innerHTML='<div class="ic-panel-head"><span>SYS.IDENTITY/V1</span><h2>RP WALLET DIRECTORY</h2>'+
+  box.innerHTML='<div class="ic-panel-head"><span>MEMBER WALLETS</span><h2>WALLET DIRECTORY</h2>'+
     '<p>Everyone can submit their in-game Delirium wallet number. This is a directory, not real wallet authentication.</p></div>'+
    '<form id="ic-form" data-action="wallet" class="ic-form">'+
     '<label>CHARACTER / RP NAME<input id="ic-wallet-member" maxlength="70" placeholder="e.g. Rick"></label>'+
@@ -83,6 +83,13 @@ function panel(){
     '<span>◈ '+safe(w.member)+'</span><strong>'+safe(w.walletNumber)+'</strong>'+
     '<small>REV '+w.revision+' • UPDATED '+when(w.updatedAt)+'</small></button>').join(''):
     '<p class="ic-empty">No wallets registered yet.</p>')+'</section>';
+  const member=$('ic-wallet-member');
+  const wallet=()=>{
+   const item=d.wallets.find(x=>x.member.toLowerCase()===member.value.trim().toLowerCase());
+   $('ic-wallet-revision').value=item?.revision||0;
+   $('ic-wallet-num').value=item?.walletNumber||'';
+  };
+  member.value=$('rp-name').value.trim();member.oninput=wallet;wallet();
  }else if(C.tab==='collect'){
   box.innerHTML='<div class="ic-panel-head"><span>SYS.COLLECTION/5H</span><h2>DELIRIUM COLLECTION</h2>'+
    '<p>Log the collection and I’ll send word when the next five hours are up.</p></div>'+
@@ -93,23 +100,31 @@ function panel(){
     '<button type="submit" class="ic-action primary">◷ CONFIRM COLLECTION & START 5-HOUR TIMER</button>'+
     '<p class="ic-footnote">This action posts the existing Collect D Discord reminder and credits the entered Delirium amount exactly once. Use 0 D for reminder-only collections.</p></form>';
  }else if(C.tab==='checkout'){
-  box.innerHTML='<div class="ic-panel-head"><span>SYS.MARKET/SHOP</span><h2>RICK’S CUSTOM CHECKOUT</h2>'+
+  box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM PURCHASES</span><h2>RICK’S SPEND DELIRIUM</h2>'+
    '<p>Enter any RP supply or service Rick buys with Delirium. Spending removes it from the shared vault only after confirmation.</p></div>'+
    '<form id="ic-form" data-action="checkout" class="ic-form">'+
     '<label>ITEM / SERVICE NAME<input id="ic-item" maxlength="100" placeholder="e.g. Encrypted server parts" required></label>'+
     '<div class="ic-form-two"><label>PRICE IN DELIRIUM<input id="ic-cost" type="number" min="1" max="100000000" step="1" required></label>'+
-    '<label>RP SELLER / PERSON<input id="ic-merchant" maxlength="70" placeholder="In-game supplier"></label></div>'+
+    '<label>SELLER / RECIPIENT<input id="ic-merchant" maxlength="70" placeholder="In-game supplier"></label></div>'+
     '<label>CHECKOUT NOTES<input id="ic-checkout-notes" maxlength="400" placeholder="Optional details"></label>'+
-    '<button class="ic-action primary" type="submit">¤ CONFIRM DELIRIUM CHECKOUT</button></form>'+
-   '<details class="ic-adjust"><summary>♙ Enter an existing opening balance / manual adjustment</summary>'+
-     '<form id="ic-adjust-form" class="ic-form"><p class="ic-footnote">Use a manual deposit only when reconciling a documented RP amount. All adjustments appear in the audit trail.</p>'+
-     '<label>DOCUMENTED REASON<input id="ic-adjust-reason" maxlength="100" placeholder="Existing in-game Delirium" required></label>'+
-     '<label>AMOUNT TO CREDIT (D)<input id="ic-adjust-amount" type="number" min="1" max="100000000" step="1" required></label>'+
-     '<button type="submit" class="ic-action" id="ic-adjust-save">＋ CREDIT OPENING BALANCE</button></form></details>';
-   $('ic-adjust-form')?.addEventListener('submit',e=>{e.preventDefault();void submitAdjustment();});
+    '<button class="ic-action primary" type="submit">¤ CONFIRM DELIRIUM CHECKOUT</button></form>';
+ }else if(C.tab==='correct'){
+  box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM ONLY</span><h2>Correct the family balance</h2>'+
+   '<p>Enter the full amount in the vault before pending claims. Cash and claims stay unchanged.</p></div>'+
+   '<form id="ic-adjust-form" class="ic-form"><label>Actual balance (D)<input id="ic-adjust-amount" type="number" min="0" max="100000000" step="1" required placeholder="Full count, including zero"></label>'+
+   '<label>Reason for correction<input id="ic-adjust-reason" maxlength="100" required placeholder="What changed?"></label>'+
+   '<output id="ic-difference" aria-live="polite"></output><button type="submit" class="ic-action primary" id="ic-adjust-save" disabled>Review correction</button></form>';
+  const amount=$('ic-adjust-amount');
+  const preview=()=>{
+   const target=amount.valueAsNumber,delta=target-d.balance,valid=Number.isSafeInteger(target)&&amount.validity.valid;
+   $('ic-difference').textContent='Recorded '+fmt(d.balance)+' D'+(valid?' → '+fmt(target)+' D · '+(delta>0?'+':'')+fmt(delta)+' D':'');
+   $('ic-adjust-save').disabled=!valid||!delta||!C.data||!!C.error||C.busy;
+  };
+  amount.oninput=preview;preview();
+  $('ic-adjust-form').onsubmit=e=>{e.preventDefault();void submitAdjustment();};
  }else if(C.tab==='coke'){
   const claims=[...d.claims].sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
-  box.innerHTML='<div class="ic-panel-head"><span>SYS.PAYABLES/COKE</span><h2>800 D COKE RUN CLAIMS</h2>'+
+  box.innerHTML='<div class="ic-panel-head"><span>OUTSTANDING RUN PAY</span><h2>800 D COKE RUN CLAIMS</h2>'+
     '<p>Runner requests appear here. Confirm payment to deduct exactly 800 D, once, from the IronCloud vault.</p></div>'+
     '<div class="ic-claims">'+(claims.length?claims.map(c=>
       '<article class="ic-claim"><div><strong>'+safe(c.person)+'</strong>'+
@@ -127,7 +142,7 @@ async function load(){
  try{
   const r=await C.api('ironcloud');C.data=r;C.error='';
  }catch(e){C.error='IronCloud requires the updated Cloudflare Worker: '+e.message;}
- finally{C.loading=false;html();}
+ finally{C.loading=false;if(root())html();}
 }
 function handleClick(e){
  const tab=e.target.closest('[data-ic-tab]')?.dataset.icTab;
@@ -178,15 +193,25 @@ async function submit(){
  }
 }
 async function submitAdjustment(){
- if(C.busy)return;
+ if(C.busy||C.loading||!C.data||C.error)return;
  const actor=C.actor();if(!actor)return;
- const reason=$('ic-adjust-reason')?.value?.trim()||'',amount=Number($('ic-adjust-amount')?.value);
- if(!reason||!Number.isSafeInteger(amount)||amount<=0){C.notify('Enter a reason and whole-number amount.','error');return;}
- if(!confirm('CREDIT '+fmt(amount)+' D to the existing IronCloud balance?\nReason: '+reason+
-  '\n\nThis is recorded as a manual RP adjustment.'))return;
- await call('ironcloud-checkout',{id:C.makeRef(),actor,kind:'deposit',amount,
-   title:reason,person:'IRONCLOUD OPENING BALANCE',notes:'Documented RP manual reconciliation'},
-   'Opening Delirium credited in the audit ledger.');
+ const reason=$('ic-adjust-reason').value.trim(),target=$('ic-adjust-amount').valueAsNumber;
+ const expected=C.data.balance,delta=target-expected;
+ if(!reason||!Number.isSafeInteger(target)||target<0||target>100000000||!delta){C.notify('Enter the actual whole balance and a reason for the correction.','error');return;}
+ if(!confirm('Correct family Delirium?\n'+fmt(expected)+' D → '+fmt(target)+' D ('+(delta>0?'+':'')+fmt(delta)+' D)\nSigned by '+actor+' · '+reason+'\nThis adjustment is recorded in IronCloud.'))return;
+ C.busy=true;
+ const requestId=C.makeRef();
+ try{
+  const fresh=await C.api('ironcloud');
+  if(fresh.balance!==expected){C.data=fresh;C.notify('Balance changed. Check the new total before correcting it.','error');if(root())html();return;}
+  const correction=fresh.exactDelirium?{kind:'correct',expected,target,title:reason}:
+    {kind:delta>0?'deposit':'adjustment',amount:Math.abs(delta),title:('Correction '+expected+' → '+target+' D · '+reason).slice(0,100),notes:reason};
+  const result=await C.api('ironcloud-checkout',{method:'POST',body:JSON.stringify({id:requestId,actor,...correction})});
+  const matches=result.balance===target;
+  C.notify((matches?'Balance corrected to '+fmt(target)+' D.':'Another entry changed the total. Review the balance before correcting again.')+(result.discordPosted===false?' Discord delivery failed.':''),matches?'success':'error');
+  C.tab='overview';if(root())await load();
+ }catch(e){C.notify('Check IronCloud history before retrying. '+e.message,'error');if(root())await load();}
+ finally{C.busy=false;}
 }
 async function pay(run){
  if(C.busy)return;

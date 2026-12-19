@@ -903,7 +903,7 @@ async function moIronList(env,origin){
   runId:c.run_id,person:c.person,amount:Number(c.amount),status:c.status,
   claimedBy:c.claimed_by,claimedAt:c.claimed_at,paidBy:c.paid_by,paidAt:c.paid_at
  }));
- return json({ok:true,balance:history.length?await moIronBalance(env):0,
+ return json({ok:true,exactDelirium:true,balance:history.length?await moIronBalance(env):0,
   wallets:members,events:history,claims:payouts,lastCollection:collection.results?.[0]||null,
   noUsdChange:true,noStockChange:true},200,origin);
 }
@@ -938,6 +938,24 @@ async function moIronMovement(env,body,origin){
   title=mo2Text(body.title,100,'Checkout item / adjustment reason',true),
   notes=mo2Text(body.notes??'',400,'Transaction notes'),
   person=mo2Text(body.person??'',70,'Recipient or merchant');
+ if(kind==='correct'){
+  const target=moIronUnits(body.target,'Corrected balance',true);
+  const expected=body.expected;
+  assert(Number.isSafeInteger(expected),'Refresh the current balance.');
+  await moIronEnsure(env);
+  const delta=target-expected;
+  assert(Number.isSafeInteger(delta)&&delta!==0,'The balance already matches.');
+  const success=async duplicate=>json({ok:true,recorded:true,alreadyProcessed:duplicate,balance:await moIronBalance(env),delta,noUsdChange:true,noStockChange:true},200,origin);
+  const result=await env.DB.prepare(`INSERT OR IGNORE INTO mo_iron_events
+    (id,source_id,kind,delta,person,title,actor,notes,created_at)
+    SELECT ?,?,'correction',?,'',?,?,?,?
+    WHERE (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)=?`)
+    .bind(id,'manual:'+id,delta,title,who,expected+' D → '+target+' D',new Date().toISOString(),expected).run();
+  if(result.meta.changes===1)return success(false);
+  const prior=await env.DB.prepare('SELECT kind,delta,actor,notes FROM mo_iron_events WHERE id=?').bind(id).first();
+  if(prior?.kind==='correction'&&prior.delta===delta&&prior.actor===who&&prior.notes===expected+' D → '+target+' D')return success(true);
+  fail('Delirium changed. Refresh the balance and review the correction again.',409);
+ }
  assert(['checkout','deposit','adjustment'].includes(kind),'Choose checkout, deposit or adjustment');
  const amount=moIronUnits(body.amount,'Delirium transaction amount');
  const delta=kind==='deposit'?amount:-amount;
@@ -2753,7 +2771,7 @@ async function deskNotice(env,route,b,result,origin){
   try{gear=(await env.DB.prepare('SELECT title FROM mo_armoury_items WHERE id=?').bind(itemId).first())?.title;}catch{}
  }
  const detail=[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
-  b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?b.kind+' '+b.amount+' D':'',
+  b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?(b.kind==='correct'?'Balance correction • '+b.expected+' D → '+b.target+' D':b.kind+' '+b.amount+' D'):'',
   route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
  ].filter(Boolean).join(' • ').slice(0,300);
  const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
