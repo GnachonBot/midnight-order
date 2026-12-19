@@ -50,7 +50,7 @@ function diMount(opt){
 function diLeave(){
   D.placing=false;
   if(D.map){try{D.map.remove();}catch{}}
-  D.map=null;D.tiles=null;D.markers=null;D.pickMarker=null;
+  D.map=null;D.tiles=null;D.markers=null;D.markerCache=null;D.pickMarker=null;
 }
 
 function diLoad(silent=false){
@@ -113,7 +113,7 @@ function diDraw(){
           '<div id="di-map" role="application" aria-label="GTA V map. Choose Place Pin, then select a position."></div>'+
           '<div id="di-map-fallback" class="di-map-fallback" hidden>Map tiles unavailable. Enter X/Y in Pin details.</div>'+
           '<div class="di-map-corner"><span class="di-live-dot"></span><span id="di-map-hint">CLICK PLACE PIN TO START</span></div></div>'+
-        '<div class="di-map-footer"><span>Use + / − or pinch to zoom • GTA V map tiles by viruxe</span>'+
+        '<div class="di-map-footer"><span>Scroll wheel, + / − or pinch to zoom • GTA V map tiles by viruxe</span>'+
           '<a href="https://viruxe.github.io/gtav-map-tiles/" target="_blank" rel="noopener noreferrer">Map source ↗</a></div>'+
       '</section>'+
       '<aside class="di-rail" aria-label="Intelligence records">'+
@@ -161,9 +161,9 @@ function diInitMap(){
   const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
   const bounds=[[0,0],[8192,8192]];
   const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:MAX_PIN_ZOOM,zoomControl:true,attributionControl:false,
-    scrollWheelZoom:false,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
+    scrollWheelZoom:true,wheelDebounceTime:80,wheelPxPerZoomLevel:100,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
   map.fitBounds(bounds);
-  D.map=map;D.markers=L.layerGroup().addTo(map);
+  D.map=map;D.markerCache=new Map();D.markers=L.layerGroup().addTo(map);
   diSetTiles(D.style);
   map.on("click",e=>{
     if(D.placing){
@@ -218,16 +218,31 @@ function diFilteredPeople(){
 
 function diUpdateMarkers(){
   if(!D.markers||!window.L)return;
-  D.markers.clearLayers();
   const L=window.L;
+  const cache=D.markerCache||(D.markerCache=new Map());
+  const visible=new Set();
   for(const pin of diFilteredPins()){
+    visible.add(pin.id);
     const selected=D.kind==="pin"&&D.id===pin.id;
-    const icon=L.divIcon({className:"di-leaflet-icon",html:diMarkerMarkup(pin,selected),
-      iconSize:[36,44],iconAnchor:[18,42]});
+    const html=diMarkerMarkup(pin,selected);
+    const old=cache.get(pin.id);
+    if(old&&old.title===pin.title&&old.x===pin.x&&old.y===pin.y){
+      if(old.html!==html){
+        old.marker.setIcon(L.divIcon({className:"di-leaflet-icon",html,iconSize:[36,44],iconAnchor:[18,42]}));
+        old.html=html;
+      }
+      continue;
+    }
+    if(old)D.markers.removeLayer(old.marker);
+    const icon=L.divIcon({className:"di-leaflet-icon",html,iconSize:[36,44],iconAnchor:[18,42]});
     const marker=L.marker([pin.y,pin.x],{icon,title:pin.title,keyboard:true});
     marker.bindTooltip(safe(pin.title),{direction:"top",offset:[0,-28],opacity:.95});
     marker.on("click",()=>diOpen("pin",pin.id,true));
     marker.addTo(D.markers);
+    cache.set(pin.id,{marker,html,title:pin.title,x:pin.x,y:pin.y});
+  }
+  for(const [id,entry] of cache){
+    if(!visible.has(id)){D.markers.removeLayer(entry.marker);cache.delete(id);}
   }
 }
 
@@ -274,7 +289,7 @@ function diUpdate(){
   place.textContent=D.placing?"◎ SELECT A POINT ON THE MAP":"⌖ PLACE PIN ON MAP";
   $("di-editor-modal").hidden=D.mode!=='edit';
   diStatus();diRenderList();diRenderDetail();diUpdateMarkers();
-  if(D.tab==='pins'&&D.map)requestAnimationFrame(()=>D.map?.invalidateSize());
+  if(D.tab==='pins'&&D.map){const map=D.map;requestAnimationFrame(()=>{if(D.map===map)map.invalidateSize({pan:false,debounceMoveend:true});});}
 }
 
 function diRenderList(){
