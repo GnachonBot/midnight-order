@@ -194,10 +194,10 @@
  * Main workspace stays within the viewport; long evidence is independently
  * scrollable in the dossier panel or editor, not down the website.
  */
-body:has(#david-intel-root){overflow:hidden}
+body:has(#david-intel-root){overflow-y:auto}
 body:has(#david-intel-root) #app{padding:0!important;margin:0!important;max-width:none!important;min-height:0!important}
 body:has(#david-intel-root) .footer{display:none!important}
-body:has(#david-intel-root) .main-col{min-width:0;overflow:hidden}
+body:has(#david-intel-root) .main-col{min-width:0;overflow:visible}
 .di-command{height:calc(100dvh - 86px);min-height:400px;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:0;background:#101820}
 .di-command .di-command-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #557b8585;background:linear-gradient(115deg,#131d2b,#19303a 58%,#201e30)}
 .di-command-title{min-width:150px;flex:1}
@@ -319,7 +319,7 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:hidden}
   .di-command .di-rail{grid-row:2}
   .di-directory-mode .di-workspace{display:block}
   .di-directory-mode .di-rail{grid-row:auto;grid-template-columns:minmax(170px,.38fr) minmax(0,1fr)}
-  .di-command .di-layer-panel{display:none}
+  .di-command .di-layer-panel:not([hidden]){display:grid}
   .di-command .di-mapbar .button{font-size:10px;min-height:30px;padding:5px 7px}
   .di-command .di-map-controls .form-select{height:29px}
   .di-command .di-mapbar{padding:5px 7px}
@@ -390,3 +390,35 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:hidden}
 .di-category-dialog .di-icon-choice>span:last-child{font-size:11px}
 .di-category-dialog p{font-size:13px;color:#d8cce9}
 .di-category-dialog footer{display:flex;justify-content:flex-end;gap:12px}
+
+/* Leave room for the estate header and let short screens scroll. */
+.di-command{min-height:720px}
+.di-command .di-rail{overflow-y:auto}
+.di-command .di-detail{overscroll-behavior-y:auto}
+.di-command .di-layer-list{max-height:145px}
+.di-editor-modal:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);overflow-y:auto}
+.di-editor-dialog{max-height:100%;min-height:0;min-width:0}
+.di-editor-content,.di-category-dialog{overflow-y:auto;scrollbar-gutter:stable;scroll-padding-block:16px 80px;scrollbar-color:#a886e5 #181122}
+.di-editor-content .di-editor,.di-editor-content .di-marker-editor{grid-template-columns:minmax(0,1fr);min-width:0}
+.di-editor-content .di-marker-editor[open]{display:block}
+.di-editor-content .di-colour-editor{margin-top:12px;flex-wrap:wrap}
+.di-editor-content .di-icon-picker,.di-category-dialog .di-icon-picker{grid-template-columns:repeat(auto-fit,minmax(min(92px,100%),1fr))}
+.di-editor-content .di-editor-actions,.di-category-dialog footer{position:sticky;bottom:0;z-index:2;background:#181225;padding:10px 4px;border-top:1px solid #b893fb70;flex-wrap:wrap}
+.di-category-dialog{max-height:90dvh;overscroll-behavior:contain;padding-bottom:0}
+.di-editor-content{padding-bottom:0}
+@media(max-width:900px){
+  .di-command{height:auto;min-height:0}
+  .di-command .di-workspace{height:auto;grid-template-rows:auto auto;overflow:visible}
+  .di-command .di-map-panel,.di-command .di-rail{height:auto;overflow:visible}
+  .di-command .di-map-wrap{flex:none;height:clamp(310px,52dvh,540px)}
+  .di-command .di-mapbar-primary,.di-directory-buttons{flex-wrap:wrap}
+  .di-command .di-record-list{flex:none;max-height:50dvh}
+  .di-command:not(.di-directory-mode) .di-rail:has(.di-file) .di-detail{flex:none;overflow:visible}
+  .di-directory-mode .di-rail{display:flex;flex-direction:column}
+  .di-directory-mode .di-detail{overflow:visible}
+  .di-command .di-layer-list{max-height:190px}
+  .di-command{padding-bottom:90px}
+}
+@media(max-height:420px){
+  .di-editor-content .di-editor-actions,.di-category-dialog footer{position:static}
+}

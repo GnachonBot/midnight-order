@@ -2858,7 +2858,7 @@ test("David's command screen exposes above-map pin actions and complete no-page-
     assert.ok(js.includes(text),'Missing David intel UI: '+text);
   }
   assert.match(css,/height:calc\(100dvh - 86px\)/);
-  assert.match(css,/body:has\(#david-intel-root\)\{overflow:hidden\}/);
+  assert.match(css,/body:has\(#david-intel-root\)\{overflow-y:auto\}/);
   assert.match(css,/\.di-directory-mode \.di-map-panel\{display:none\}/);
   assert.match(css,/\.di-editor-modal:not\(\[hidden\]\)/);
   assert.match(worker,/CREATE TABLE IF NOT EXISTS mo_david_categories/);
@@ -4105,4 +4105,20 @@ test("David's map shares category defaults and preserves pin overrides",async()=
   assert.equal(intel.categoryIcons,true);
   assert.equal(intel.categories.find(c=>c.id===id).defaultIcon,'eye');
   assert.equal(intel.pins.find(p=>p.id===pin.id).icon,'eye');
+});
+
+test("David's expanded symbol picker matches the Worker and allows scrolling",async()=>{
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../site/david-intel.css',import.meta.url),'utf8');
+  const icons=JSON.parse(js.match(/const ICONS=(.*);/)[1]);
+  const ids=icons.map(i=>i.id);
+  assert.equal(new Set(ids).size,28);
+  assert.deepEqual((await call('/api/v2/david-intel')).body.markerIcons,ids);
+  for(const id of ['medical','farming','guns','people','money','washing']){
+    assert.ok(ids.includes(id));
+    const saved=await call('/api/v2/david-category-save',{kind:'pin',name:'Test '+id,actor:'David RP',defaultIcon:id});
+    assert.equal(saved.body.category.defaultIcon,id);
+  }
+  assert.match(css,/\.di-editor-content,\.di-category-dialog\{overflow-y:auto/);
+  assert.match(js,/scrollWheelZoom:false/);
 });

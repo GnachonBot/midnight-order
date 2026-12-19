@@ -636,7 +636,8 @@ const MO_DAVID_CATEGORIES_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_categories 
 )`;
 const MO_DAVID_MARKER_ICONS=new Set([
   'pin','house','car','shop','cash','package','handshake','shield',
-  'flag','warehouse','star','skull','radio','eye'
+  'flag','warehouse','star','skull','radio','eye',
+  'medical','farming','guns','people','money','washing','bank','repair','fuel','docks','food','club','air','tools'
 ]);
 const MO_DAVID_CONFIDENCE=new Set(['reported','confirmed','outdated']);
 async function moDavidEnsure(env){
@@ -704,7 +705,7 @@ async function moDavidList(env,origin){
     env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all(),
     env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories ORDER BY name LIMIT 250').all()
   ]);
-  return json({ok:true,feature:'david-city-intelligence',categoryIcons:true,
+  return json({ok:true,feature:'david-city-intelligence',categoryIcons:true,markerIcons:[...MO_DAVID_MARKER_ICONS],
     pins:(pinRows.results||[]).map(moDavidParsePin),
     people:(peopleRows.results||[]).map(moDavidParsePerson),
     categories:categoryRows.results||[],

@@ -1,7 +1,7 @@
 (()=>{"use strict";
 const CATS=[{"id":"handoff","name":"Gang hand-off","short":"HAND-OFF","icon":"⇄"},{"id":"turf","name":"Gang turf","short":"TURF","icon":"◆"},{"id":"selling","name":"Selling area","short":"SELLING","icon":"＄"},{"id":"meeting","name":"Meet-up","short":"MEETING","icon":"◎"},{"id":"safehouse","name":"Safehouse","short":"SAFE","icon":"⌂"},{"id":"business","name":"Business","short":"BUSINESS","icon":"▣"},{"id":"other","name":"Other intel","short":"INTEL","icon":"✧"}];
 const STYLES={atlas:"Atlas",satelite:"Satellite",grid:"Grid"};
-const ICONS=[{"id":"pin","name":"Map pin","path":"<path d=\"M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/>"},{"id":"house","name":"House / safehouse","path":"<path d=\"m3 10 9-7 9 7\"/><path d=\"M5 9v12h14V9\"/><path d=\"M9 21v-7h6v7\"/>"},{"id":"car","name":"Car / vehicle","path":"<path d=\"m5 11 2-6h10l2 6\"/><rect x=\"3\" y=\"10\" width=\"18\" height=\"9\" rx=\"2\"/><path d=\"M7 19v2m10-2v2M5 14h2m10 0h2\"/>"},{"id":"shop","name":"Shop / seller","path":"<path d=\"M3 9h18l-2-6H5L3 9Z\"/><path d=\"M4 9v12h16V9M9 21v-8h6v8\"/>"},{"id":"cash","name":"Money / sale","path":"<rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M5 12h2m10 0h2\"/>"},{"id":"package","name":"Package / hand-off","path":"<path d=\"m12 2 9 5v10l-9 5-9-5V7l9-5Z\"/><path d=\"m3 7 9 5 9-5M12 12v10M7.5 4.5l9 5\"/>"},{"id":"handshake","name":"Meeting / contact","path":"<path d=\"m2 10 5-5 5 2 3-2 7 6-4 8-4-2-2 2-3-2-2 1-5-5Z\"/><path d=\"m9 11 3-2 6 6m-6-1 4 3\"/>"},{"id":"shield","name":"Gang / turf","path":"<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z\"/><path d=\"m9 12 2 2 4-4\"/>"},{"id":"flag","name":"Flag / territory","path":"<path d=\"M5 22V3m0 1c5-3 9 3 14 0v10c-5 3-9-3-14 0\"/>"},{"id":"warehouse","name":"Warehouse / storage","path":"<path d=\"m2 9 10-6 10 6v12H2V9Z\"/><path d=\"M7 21v-9h10v9M7 15h10\"/>"},{"id":"star","name":"Important spot","path":"<path d=\"m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7.1L12 18.2l-6.3 3.3 1.2-7.1-5.1-5 7.1-1L12 2Z\"/>"},{"id":"skull","name":"Danger / threat","path":"<path d=\"M12 2a9 9 0 0 0-9 9c0 4 2 6 5 7v4h8v-4c3-1 5-3 5-7a9 9 0 0 0-9-9Z\"/><circle cx=\"9\" cy=\"12\" r=\"1\"/><circle cx=\"15\" cy=\"12\" r=\"1\"/><path d=\"m12 14-1 2h2l-1-2ZM10 18v4m4-4v4\"/>"},{"id":"radio","name":"Radio / comms","path":"<rect x=\"5\" y=\"7\" width=\"14\" height=\"15\" rx=\"2\"/><path d=\"m7 7 9-5M9 11h6M9 16h2m4 0h1\"/>"},{"id":"eye","name":"Lookout / surveillance","path":"<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"}];
+const ICONS=[{"id":"pin","name":"Map pin","path":"<path d=\"M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/>"},{"id":"house","name":"House / safehouse","path":"<path d=\"m3 10 9-7 9 7\"/><path d=\"M5 9v12h14V9\"/><path d=\"M9 21v-7h6v7\"/>"},{"id":"car","name":"Car / vehicle","path":"<path d=\"m5 11 2-6h10l2 6\"/><rect x=\"3\" y=\"10\" width=\"18\" height=\"9\" rx=\"2\"/><path d=\"M7 19v2m10-2v2M5 14h2m10 0h2\"/>"},{"id":"shop","name":"Shop / seller","path":"<path d=\"M3 9h18l-2-6H5L3 9Z\"/><path d=\"M4 9v12h16V9M9 21v-8h6v8\"/>"},{"id":"cash","name":"Money / sale","path":"<rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M5 12h2m10 0h2\"/>"},{"id":"package","name":"Package / hand-off","path":"<path d=\"m12 2 9 5v10l-9 5-9-5V7l9-5Z\"/><path d=\"m3 7 9 5 9-5M12 12v10M7.5 4.5l9 5\"/>"},{"id":"handshake","name":"Meeting / contact","path":"<path d=\"m2 10 5-5 5 2 3-2 7 6-4 8-4-2-2 2-3-2-2 1-5-5Z\"/><path d=\"m9 11 3-2 6 6m-6-1 4 3\"/>"},{"id":"shield","name":"Gang / turf","path":"<path d=\"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z\"/><path d=\"m9 12 2 2 4-4\"/>"},{"id":"flag","name":"Flag / territory","path":"<path d=\"M5 22V3m0 1c5-3 9 3 14 0v10c-5 3-9-3-14 0\"/>"},{"id":"warehouse","name":"Warehouse / storage","path":"<path d=\"m2 9 10-6 10 6v12H2V9Z\"/><path d=\"M7 21v-9h10v9M7 15h10\"/>"},{"id":"star","name":"Important spot","path":"<path d=\"m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7.1L12 18.2l-6.3 3.3 1.2-7.1-5.1-5 7.1-1L12 2Z\"/>"},{"id":"skull","name":"Danger / threat","path":"<path d=\"M12 2a9 9 0 0 0-9 9c0 4 2 6 5 7v4h8v-4c3-1 5-3 5-7a9 9 0 0 0-9-9Z\"/><circle cx=\"9\" cy=\"12\" r=\"1\"/><circle cx=\"15\" cy=\"12\" r=\"1\"/><path d=\"m12 14-1 2h2l-1-2ZM10 18v4m4-4v4\"/>"},{"id":"radio","name":"Radio / comms","path":"<rect x=\"5\" y=\"7\" width=\"14\" height=\"15\" rx=\"2\"/><path d=\"m7 7 9-5M9 11h6M9 16h2m4 0h1\"/>"},{"id":"eye","name":"Lookout / surveillance","path":"<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"},{"id":"medical","name":"Medical","path":"<path d=\"M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z\"/>"},{"id":"farming","name":"Farming","path":"<path d=\"M12 21V11M12 14Q3 14 3 5Q12 5 12 14ZM12 11Q12 3 21 3Q21 11 12 11ZM5 21Q12 16 19 21\"/>"},{"id":"guns","name":"Guns","path":"<path d=\"M2 5h19v5H10L8 20H3l3-10H2ZM10 14h4l1-4M5 5V3\"/>"},{"id":"people","name":"People","path":"<path d=\"M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20a7 6 0 0 1 14 0M17 5a3 3 0 0 1 0 6M18 14q4 1 4 6\"/>"},{"id":"money","name":"Money bag","path":"<path d=\"M9 7 6 3h12l-3 4M8 7h8Q29 21 15 21H9Q-5 21 8 7ZM14 11h-3a1.5 1.5 0 0 0 0 3h2a1.5 1.5 0 0 1 0 3h-3M12 10v1m0 6v1\"/>"},{"id":"washing","name":"Washing","path":"<path d=\"M4 2h16v20H4ZM4 7h16M7 4.5h1m3 0h1M17 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM7 14q2-2 5 0t5 0\"/>"},{"id":"bank","name":"Bank","path":"<path d=\"M2 8l10-6 10 6H2ZM5 11v6m5-6v6m4-6v6m5-6v6M3 20h18\"/>"},{"id":"repair","name":"Mechanic","path":"<path d=\"M14 3a6 6 0 0 0-5 8L2 18l4 4 7-7a6 6 0 0 0 8-6l-4 3-5-5 3-4Z\"/>"},{"id":"fuel","name":"Fuel","path":"<path d=\"M3 21h12M5 21V3h9v18M5 10h9m0 3h2q2 0 2 2v2a2 2 0 0 0 4 0V8l-4-4m1 2v4h3\"/>"},{"id":"docks","name":"Docks","path":"<path d=\"M15 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM12 8v13M7 11h10M2 15q10 12 20 0M2 18v-4h4m12 0h4v4\"/>"},{"id":"food","name":"Food","path":"<path d=\"M4 3v6q3 4 6 0V3M7 3v18M19 3q-5 2-5 11h5M19 3v18\"/>"},{"id":"club","name":"Nightlife","path":"<path d=\"M2 4h20L12 14ZM7 9h10M12 14v7M7 21h10\"/>"},{"id":"air","name":"Airfield","path":"<path d=\"M10 9V4Q12 0 14 4v5l8 5v2l-8-2v4l3 3H7l3-3v-4l-8 2v-2Z\"/>"},{"id":"tools","name":"Workshop","path":"<path d=\"M3 8h18v13H3ZM8 8V4h8v4M3 13h18M8 12v3m8-3v3\"/>"}];
 const CATEGORY_STYLES={"handoff":{"icon":"package","color":"#e59f55"},"turf":{"icon":"shield","color":"#ca6475"},"selling":{"icon":"cash","color":"#4eb58f"},"meeting":{"icon":"handshake","color":"#62c4e2"},"safehouse":{"icon":"house","color":"#71b69c"},"business":{"icon":"shop","color":"#b68bd9"},"other":{"icon":"pin","color":"#6897d4"}};
 const COLOUR_SWATCHES=["#e59f55","#ca6475","#4eb58f","#62c4e2","#71b69c","#b68bd9","#6897d4","#f3ce71","#e68faf","#ffffff"];
 const MAX_PIN_ZOOM=6;
@@ -70,6 +70,7 @@ function diLoad(silent=false){
     const known=new Set([...CATS.map(c=>c.id),...D.categories.filter(c=>c.kind==='pin').map(c=>c.id)]);
     for(const c of nextCategories)if(c.kind==='pin'&&!known.has(c.id))D.visibleCategories.add(c.id);
     D.categories=nextCategories;D.categoryIcons=response.categoryIcons===true;
+    D.markerIcons=new Set(response.markerIcons||ICONS.slice(0,14).map(i=>i.id));
     D.supportsAdvanced=Array.isArray(response.categories);
     D.loaded=true;
     D.error=D.supportsAdvanced?'':
@@ -112,7 +113,7 @@ function diDraw(){
           '<div id="di-map" role="application" aria-label="GTA V map. Choose Place Pin, then select a position."></div>'+
           '<div id="di-map-fallback" class="di-map-fallback" hidden>Map tiles unavailable. Enter X/Y in Pin details.</div>'+
           '<div class="di-map-corner"><span class="di-live-dot"></span><span id="di-map-hint">CLICK PLACE PIN TO START</span></div></div>'+
-        '<div class="di-map-footer"><span>Fictional RP scouting • GTA V map tiles by viruxe</span>'+
+        '<div class="di-map-footer"><span>Use + / − or pinch to zoom • GTA V map tiles by viruxe</span>'+
           '<a href="https://viruxe.github.io/gtav-map-tiles/" target="_blank" rel="noopener noreferrer">Map source ↗</a></div>'+
       '</section>'+
       '<aside class="di-rail" aria-label="Intelligence records">'+
@@ -160,7 +161,7 @@ function diInitMap(){
   const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
   const bounds=[[0,0],[8192,8192]];
   const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:MAX_PIN_ZOOM,zoomControl:true,attributionControl:false,
-    scrollWheelZoom:true,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
+    scrollWheelZoom:false,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
   map.fitBounds(bounds);
   D.map=map;D.markers=L.layerGroup().addTo(map);
   diSetTiles(D.style);
@@ -549,6 +550,8 @@ async function diSave(){
   let body;
   try{
     body=diReadForm();
+    if(body.kind==='pin'&&D.markerIcons&&!D.markerIcons.has(body.icon))
+      throw Error('Update the Cloudflare Worker to save this new icon. Your pin is still here.');
     if(body.kind==='person'){
       const selected=[...($('di-photo-upload')?.files||[])];
       if(body.photos.length+selected.length>4)throw Error('Keep no more than four dossier photos.');
@@ -631,11 +634,21 @@ function diMapCategoryDialog(){
         '<label class="di-icon-choice"><input type="radio" name="symbol" value="'+safe(i.id)+'" '+(i.id==='pin'?'checked':'')+'>'+
         '<span class="di-icon-art">'+diSvg(i.id)+'</span><span>'+safe(i.name)+'</span></label>').join('')+
       '</div></fieldset><p>New pins start with this icon. You can change it on any pin.</p>'+
+      (D.markerIcons?.size<ICONS.length?'<p>New icons require the latest Cloudflare Worker.</p>':'')+
       (D.categoryIcons?'':'<p>Until the Worker is updated, the default is saved in this browser only.</p>')+
       '<footer><button type="button" class="button button-quiet">Cancel</button><button class="button" type="submit" value="save">Create category</button></footer></form>';
     document.body.append(box);
     const form=box.querySelector('form');
     box.querySelector('button[type=button]').onclick=()=>box.close();
+    form.onsubmit=e=>{
+      if(D.markerIcons&&!D.markerIcons.has(form.elements.symbol.value)){
+        e.preventDefault();
+        const warning=form.querySelector('p:last-of-type');
+        warning.textContent='Update the Cloudflare Worker to save this icon, or choose one of the first 14 icons.';
+        warning.setAttribute('role','alert');
+        warning.scrollIntoView({block:'center'});
+      }
+    };
     box.onclose=()=>{
       const value=box.returnValue==='save'?{title:form.elements.label.value,defaultIcon:form.elements.symbol.value}:null;
       box.remove();resolve(value);
