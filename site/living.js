@@ -22,7 +22,7 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
  document.body.append(panel,flash);
  const session=makeRef(),photos=Object.entries(DOSSIER_DEFAULT_PORTRAITS);
  let shared=false,online=false,ready=false,feed={people:[],messages:[],birthdays:[]},page='',revision=0,offset=0,last='',pending=false,queued=false,observed='',letterId='';
- const tabs={home:'My desk',chat:'Messages',people:'Presence',heists:'Heists',gear:'Loans',shop:'Allowances',badges:'Honours',photos:'Photos'};
+ const tabs={home:'My desk',chat:'Messages',people:'Presence',heists:'Heists',gear:'Loans',shop:'Shop limits',badges:'Honours',photos:'Photos'};
  const waiting='Shared features open after the Living Estate Worker is deployed.';
  const saved='Names are self-reported. Use character details only.';
  const sessionName=()=>canonical(who());
@@ -192,14 +192,11 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
    if(tab==='shop'){
     const r=await post('allowance',{buyer:who()});
     const goods=[{sku:'product:molly',name:'Molly Pills'},...CFG.medicalSupplies,...CFG.greenhouseJoints,...CFG.shopEquipment];
-    const pool='group:joints',pooled=pool in r.limits;
-    const left=k=>Math.max(0,r.limits[k]-(r.used[k]||0));
-    const summary=pooled?row('All joints combined',left(pool)+' of '+r.limits[pool]+' left'):'';
-    body.innerHTML=empty('Next reset · '+stamp(r.window.end))+summary+goods.map(g=>{
-     const limited=g.sku in r.limits;
-     if(pooled&&g.sku.startsWith('joint:'))return row(g.name,limited?Math.min(left(pool),left(g.sku))+' available · shared limit':'Shares joint limit');
-     return row(g.name,limited?left(g.sku)+' of '+r.limits[g.sku]+' left':'Unlimited');
-    }).join('')+btn('shop-room','Visit Family Shop');
+    if(my!==revision)return;
+    const L=window.MO_LIMITS;
+    body.innerHTML=L.header(r,who())+(L.pool in r.limits?row('All joints combined',L.summary(r,L.pool)):'')+
+     goods.map(g=>row(g.name,L.shelf(r,g.sku))).join('')+btn('shop-room','Visit Family Shop');
+    L.watch(body,r.window,()=>{if(my===revision)void phone('shop');});
    }
   }catch(e){if(my===revision)error(e.message);body.innerHTML=empty('Unable to load this section.');}
  }

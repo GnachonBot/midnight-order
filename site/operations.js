@@ -61,7 +61,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    <form id="op-clock"><small>03 / THE CLOCK</small><h2>Allowance reset</h2>${target}
     <label>Repeat every<select name="minutes">${options(Object.fromEntries([30,60,120,180,240,360,480,720,1440].map(n=>[n,n===30?'30 minutes':n/60+' hr'])),p.minutes)}</select></label>
     <label>Daily anchor · UTC<input type="time" name="resetAt" required value="${clock(p.reset)}"></label>
-    <p>Family reset · ${date(w.end)}. Changing the clock recounts purchases in the new cycle for the selected names.</p><button>Set clock</button>
+    <p>Next family reset in your time · ${esc(window.MO_LIMITS.local(w.end))}. Changing the clock recounts purchases in the new cycle for the selected names.</p><button>Set clock</button>
    </form>
   </div>
   <article><h2>The Donna’s correspondence</h2>

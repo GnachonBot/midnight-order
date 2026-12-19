@@ -65,3 +65,13 @@
 .fs-product.fs-free{border-color:#7cdbb2;box-shadow:inset 0 0 0 1px #7cdbb229,0 0 18px #62dca31a}
 .fs-product.fs-free .fs-price{color:#b9f6cf;letter-spacing:.06em}
 .fs-product.fs-free .fs-item-icon{color:#b9f6cf}
+
+.fs-limits{display:grid;grid-template-columns:minmax(160px,26%) 1fr;gap:18px;padding:18px;margin:16px 0;background:linear-gradient(120deg,#311853,#100c19);border:1px solid #8866bc;border-radius:12px;color:#f1eafa;overflow-wrap:anywhere}
+.fs-limits strong,.fs-limits small{display:block;margin-bottom:5px}
+.fs-limits strong{font-size:18px;color:white}
+.fs-limits p{margin:7px 0 0;font-size:14px}
+.fs-limits button,#shop-edit-buyer{border:1px solid #9169bc;background:#261439;color:white;padding:7px 10px;border-radius:6px;margin:6px 0;font-size:13px}
+.fs-limits [data-countdown],.lv-content [data-countdown]{display:inline-block;background:#572890;color:white;border-radius:5px;padding:2px 8px;margin:4px}
+.fs-shelf-limit,#shop-receipt-limit{font-size:13px;line-height:1.45;color:#f0defe;overflow-wrap:anywhere}
+.fs-shelf-limit:empty{display:none}
+@media(max-width:680px){.fs-limits{grid-template-columns:1fr;gap:7px;padding:12px}}

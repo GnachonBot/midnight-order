@@ -4023,3 +4023,35 @@ test('All joints combined pools five separate varieties, receipts, aliases and m
  await rule(null);
  assert.ok(!(pool in (await info(buyer)).limits));
 });
+
+test('Shop and phone show the same instant in the local time zone including DST and date changes',()=>{
+ const target={};
+ Function('window','esc',readFileSync(new URL('../site/limits.js',import.meta.url),'utf8'))(target,String);
+ const L=target.MO_LIMITS,old=process.env.TZ;
+ try{
+  const end='2026-07-01T00:00:00.000Z',w={start:'2026-06-30T00:00:00.000Z',end};
+  assert.equal(L.period(w),'Daily limits');
+  assert.equal(L.period({...w,start:'2026-06-30T20:00:00.000Z'}),'4-hour limits');
+  assert.equal(L.countdown(end,Date.parse(end)-4500000),'in 1 hr 15 min');
+  assert.equal(L.countdown(end,Date.parse(end)),'Reset due');
+  for(const [zone,day,hour] of [['Europe/London',1,1],['America/Los_Angeles',30,17],['Asia/Kolkata',1,5],['Australia/Sydney',1,10]]){
+   process.env.TZ=zone;
+   assert.equal(new Date(end).getDate(),day);
+   assert.equal(new Date(end).getHours(),hour);
+   const expected=new Intl.DateTimeFormat(undefined,{timeZone:zone,weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(end));
+   assert.ok(L.header({window:w},'Frost').includes(expected));
+  }
+  process.env.TZ='Europe/London';
+  assert.notEqual(L.local('2026-10-25T00:30:00Z'),L.local('2026-10-25T01:30:00Z'));
+ }finally{if(old===undefined)delete process.env.TZ;else process.env.TZ=old;}
+});
+test('Limit display distinguishes combined, individual, zero and unlimited allowances',()=>{
+ const target={};
+ Function('window',readFileSync(new URL('../site/limits.js',import.meta.url),'utf8'))(target);
+ const L=target.MO_LIMITS,a={limits:{[L.pool]:20,'joint:shake':4,'med:bandages':0},used:{[L.pool]:13,'joint:shake':1}};
+ assert.match(L.summary(a,L.pool,8),/Limit 20 · 13 bought · 7 left · 8 in basket · Remove 1/);
+ assert.match(L.shelf(a,'joint:shake'),/3 left.*7 left across all joints/);
+ assert.equal(L.shelf(a,'joint:gelato'),'7 left across all joints');
+ assert.match(L.shelf(a,'med:bandages'),/Limit 0/);
+ assert.equal(L.shelf(a,'gear:armour_plate'),'Unlimited');
+});
