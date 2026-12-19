@@ -161,7 +161,7 @@ function diInitMap(){
   const CRS=L.extend({},L.CRS.Simple,{transformation:new L.Transformation(1/32,0,1/32,0)});
   const bounds=[[0,0],[8192,8192]];
   const map=L.map(container,{crs:CRS,minZoom:0,maxZoom:MAX_PIN_ZOOM,zoomControl:true,attributionControl:false,
-    scrollWheelZoom:true,wheelDebounceTime:80,wheelPxPerZoomLevel:100,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
+    scrollWheelZoom:true,zoomSnap:0.25,zoomDelta:0.5,wheelDebounceTime:100,wheelPxPerZoomLevel:300,maxBounds:[[-350,-350],[8542,8542]],maxBoundsViscosity:1});
   map.fitBounds(bounds);
   D.map=map;D.markerCache=new Map();D.markers=L.layerGroup().addTo(map);
   diSetTiles(D.style);
