@@ -288,7 +288,7 @@ function diRenderList(){
         label=isPin?categoryLabel:(item.categories||[]).map(id=>fileCats().find(c=>c.id===id)?.name||id).join(' • ')||categoryLabel,
         meta=isPin?(item.district||item.faction||'Location'):(item.faction||'Independent');
       const firstPhoto=!isPin&&(item.photos||[])[0];
-      return '<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
+      const card='<button class="di-record-card'+(D.kind===item.kind&&D.id===item.id?' active':'')+
         '" data-di-open="'+safe(item.id)+'" data-di-kind="'+item.kind+'" type="button">'+
         (firstPhoto?'<img class="di-record-photo" src="'+safe(firstPhoto)+'" alt="">':
         '<span class="di-record-icon'+(isPin?' di-custom-record-icon':' di-pin-person')+'"'+
@@ -296,6 +296,9 @@ function diRenderList(){
         '<span class="di-record-main"><strong>'+safe(item.title)+'</strong>'+
         '<small>'+safe(label)+' • '+safe(meta)+'</small></span>'+
         '<span class="di-record-arrow">↗</span></button>';
+      if(!isPin)return card;
+      return '<div class="di-pin-entry">'+card+
+        '<button type="button" class="di-pin-edit" data-di-edit-pin="'+safe(item.id)+'" aria-label="Edit pin — '+safe(item.title)+'">✎ Edit pin</button></div>';
     }).join(''):'<div class="di-empty-list">Nothing recorded here yet. Use the Add button to create a file.</div>');
 }
 
@@ -406,7 +409,7 @@ function diRenderDetail(){
       '<span>UPDATED '+safe(item.updatedBy||'Unknown')+' • '+nowFmt(item.updatedAt)+'</span></div>'+
     '<div class="di-file-actions">'+
       (D.tab==='pins'?'<button class="button button-quiet" id="di-back-list" type="button">← All pins</button>':'')+
-      '<button class="button" id="di-edit" type="button">✎ Edit dossier</button>'+
+      '<button class="button" id="di-edit" type="button">✎ '+(isPin?'Edit pin':'Edit dossier')+'</button>'+
       '<button class="button button-quiet" id="di-delete" type="button">Delete</button>'+
       (isPin?'<button class="button button-quiet" id="di-focus" type="button">⌖ Locate</button>':'')+
     '</div></article>';
@@ -492,7 +495,7 @@ function diEditorMarkup(){
     '<h3>'+(people?"People, gangs & groups dossier":"Map pin intelligence")+'</h3>'+
     '<p>Sign your report. If someone got there first, read their changes before filing yours.</p></div>'+
     common+(people?personfields:pinfields)+
-    '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ Save intelligence</button>'+
+    '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ '+(!people&&r.id?'Save pin changes':'Save intelligence')+'</button>'+
       '<button class="button button-quiet" data-di-action="cancel" type="button">Cancel</button></div></form>';
 }
 
@@ -719,6 +722,12 @@ function diBind(){
     if(tab){
       D.tab=tab;D.mode="list";D.id="";D.kind="";D.draft=null;D.placing=false;
       diUpdate();return;
+    }
+    const editPin=e.target.closest('[data-di-edit-pin]');
+    if(editPin){
+      const pin=getRecord('pin',editPin.dataset.diEditPin);
+      if(pin)diOpenEditor('pin',pin);
+      return;
     }
     const card=e.target.closest("[data-di-open]");
     if(card){diOpen(card.dataset.diKind,card.dataset.diOpen,true);return;}

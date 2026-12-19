@@ -4122,3 +4122,18 @@ test("David's expanded symbol picker matches the Worker and allows scrolling",as
   assert.match(css,/\.di-editor-content,\.di-category-dialog\{overflow-y:auto/);
   assert.match(js,/scrollWheelZoom:false/);
 });
+
+test("David's pin registry opens the existing record for editing without changing dossier controls",()=>{
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const render=new Function('D','$','diFilteredPins','diFilteredPeople','cat','entityType','diSvg','markerIconId','markerColour','safe',
+    js.slice(js.indexOf('function diRenderList()'),js.indexOf('function diOpen('))+';diRenderList()');
+  const target={},item={kind:'pin',id:'MO-20261219-EYEAAA',title:'Lookout'};
+  const run=tab=>render({tab},()=>target,()=>[item],()=>[{...item,kind:'person'}],()=>({name:'Other'}),()=>'person',()=>'',()=>'',()=>'',String);
+  run('pins');
+  assert.ok(target.innerHTML.includes('data-di-edit-pin="'+item.id+'"'));
+  assert.ok(target.innerHTML.includes('Edit pin — Lookout'));
+  run('people');
+  assert.doesNotMatch(target.innerHTML,/data-di-edit-pin/);
+  assert.ok(js.includes("if(pin)diOpenEditor('pin',pin)"));
+  assert.ok(js.includes("isPin?'Edit pin':'Edit dossier'"));
+});

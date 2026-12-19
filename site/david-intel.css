@@ -422,3 +422,9 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:visible}
 @media(max-height:420px){
   .di-editor-content .di-editor-actions,.di-category-dialog footer{position:static}
 }
+
+.di-pin-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;margin-bottom:6px}
+.di-command .di-pin-entry .di-record-card{min-width:0;margin:0}
+.di-pin-entry .di-record-main{min-width:0;overflow-wrap:anywhere}
+.di-pin-edit{border:1px solid #aa8ae9;border-radius:8px;background:#3a215f;color:white;font-size:12px;font-weight:700;padding:8px;min-height:42px}
+.di-pin-edit:hover,.di-pin-edit:focus-visible{background:#6236a1}
