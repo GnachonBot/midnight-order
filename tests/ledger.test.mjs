@@ -3907,3 +3907,63 @@ test('Navigation destinations resolve and Tiff controls the exact shared shop ca
  assert.deepEqual(Object.keys(goods).sort(),['product:molly',...stock.map(i=>i.sku)].sort());
  for(const i of stock)assert.equal(goods[i.sku],i.name);
 });
+
+test('Living Estate • room sharing is optional, hides sessions and expires',async()=>{
+ const room=b=>call('/api/v2/estate',b),session='MO-20261219-VISITA',actor='Visitor';
+ const n=posted.length,before=await s();
+ assert.equal((await call('/api/health')).body.livingEstate,true);
+ assert.deepEqual((await room({action:'read'})).body.people,[]);
+ assert.equal((await room({action:'visit',session,actor,room:'fake'})).status,422);
+ const visit=await room({action:'visit',session,actor,room:'operations'});
+ assert.equal(visit.body.people[0].room,'private');
+ assert.ok(!JSON.stringify(visit.body).includes(session));
+ await room({action:'visit',session,actor,room:'garage'});
+ assert.equal((await room({action:'read'})).body.people[0].room,'garage');
+ await room({action:'leave',session});
+ assert.equal((await room({action:'read'})).body.people.length,0);
+ await room({action:'visit',session,actor,room:'david'});
+ db.prepare('UPDATE mo_presence SET seen=1').run();
+ assert.equal((await room({action:'read'})).body.people.length,0);
+ const after=await s();
+ assert.equal(posted.length,n);assert.deepEqual(after.bank,before.bank);assert.deepEqual(after.stock,before.stock);
+});
+test('Family phone • plain messages cannot forge the Donna seal or double-post',async()=>{
+ const b={id:'MO-20261219-LETTER',actor:'Tiff',message:'Family meeting @everyone',official:true};
+ const n=posted.length;
+ assert.equal((await call('/api/v2/letter',b)).body.discordPosted,true);
+ assert.equal((await call('/api/v2/letter',b)).body.alreadyProcessed,true);
+ assert.equal(posted.length,n+1);assert.deepEqual(posted.at(-1).allowed_mentions.parse,[]);
+ const admin=data=>call('/api/v2/operations',{password:env.TIFF_PASSWORD,...data});
+ assert.equal((await admin({...b,action:'bulletin',password:'no'})).status,403);
+ assert.equal((await admin({...b,id:'MO-20261219-NOTICE',action:'bulletin'})).status,200);
+ const feed=await call('/api/v2/estate',{action:'read'});
+ assert.deepEqual(feed.body.messages.map(m=>m.official),[1,0]);
+});
+test('Sealed records and birthday calendar require the office key. Sealed text never reaches Discord or public feeds',async()=>{
+ const admin=b=>call('/api/v2/operations',{password:env.TIFF_PASSWORD,...b});
+ const note='confidential-test-987';
+ for(const action of ['seal','unseal','trust','birthday'])assert.equal((await admin({action,password:'wrong'})).status,403);
+ assert.equal((await admin({action:'seal',note,version:0})).status,200);
+ assert.equal((await admin({action:'seal',note:'outdated',version:0})).status,409);
+ assert.equal((await admin({action:'unseal'})).body.note,note);
+ assert.equal((await admin({action:'birthday',member:'Ana',day:'02-31'})).status,422);
+ assert.equal((await admin({action:'birthday',member:'Ana',day:'02-29'})).status,200);
+ const feed=(await call('/api/v2/estate',{action:'read'})).body;
+ assert.equal(feed.birthdays[0].day,'02-29');
+ assert.ok(!JSON.stringify([posted,feed,await s(),(await admin({action:'read',days:1})).body]).includes(note));
+});
+test('Honours follow linked names and retain awards while standing follows current debt',async()=>{
+ const admin=b=>call('/api/v2/operations',{password:env.TIFF_PASSWORD,...b});
+ const read=async()=> (await call('/api/v2/honours',{member:'Roman Frost'})).body;
+ await admin({action:'trust',member:'Frost'});
+ const insert=db.prepare("INSERT INTO mo_events (id,kind,action,actor,bank_delta_cents,details_json,created_at,payment_status) VALUES (?,?,?,?,?,?,?,?)");
+ for(let i=0;i<25;i++)insert.run('honour'+i,'production','','Other',0,JSON.stringify({payee:'Frost'}),'2026-12-10T01:30:00.000Z','paid');
+ insert.run('gift','bank','deposit','Frost',1000000,'{}','2026-12-10T08:00:00.000Z','paid');
+ insert.run('goods','molly_buy','sale','Other',0,JSON.stringify({source:'Frost'}),'2026-12-10T08:00:00.000Z','paid');
+ for(let i=0;i<5;i++)db.prepare("INSERT INTO mo_d_collections (id,actor,collected_at,due_at) VALUES (?,'Frost','2026-11-01','2026-11-02')").run('collect'+i);
+ const a=await read();
+ for(const badge of ['trusted','collector','night','reliable','deep'])assert.ok(a.badges.includes(badge),JSON.stringify(a));
+ db.prepare("UPDATE mo_events SET payment_status='unpaid' WHERE id='goods'").run();
+ assert.ok(!(await read()).badges.includes('standing'));
+ assert.equal((await read()).badges.filter(b=>b==='trusted').length,1);
+});

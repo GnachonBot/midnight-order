@@ -146,10 +146,11 @@ function portrait(){
  if(!host)return '<div class="mo-speaking"><div><b>Family noticeboard</b><p aria-live="polite">'+esc(line)+'</p></div></div>';
  return '<div class="mo-speaking">'+owner(host)+'<div><b>'+esc(host)+(host==='Tiff'?' &nbsp; / &nbsp; The Donna':'')+'</b><p aria-live="polite">“'+esc(line)+'”</p></div></div>';
 }
+let life;
 function drawBar(){
  bar.innerHTML=quick?'<button data-house="mode">♜ &nbsp; Estate Mode</button>':
  '<button class="mo-home" data-house="hall">♜ &nbsp; Great Hall</button><div class="mo-options">'+settings()+'</div><button data-house="mode">Quick Mode</button>';
- sync();
+ sync();life?.marker();
 }
 function showWing(){
  const list=gate.querySelector('.mo-doors');
@@ -187,7 +188,7 @@ function hall(door=false){
  }else showWing();
  if(!gate.open)gate.showModal();
  gate.scrollTop=0;document.body.classList.add('mo-inside');sync();ambience();
- if(!door)gate.querySelector('[data-wing][aria-pressed=true]').focus({preventScroll:true});
+ if(!door){life?.marker();gate.querySelector('[data-life=explore], [data-wing][aria-pressed=true]')?.focus({preventScroll:true});}
  speak();
 }
 function sign(value){NAME.value=value;NAME.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -212,6 +213,7 @@ function room(view,force=false){
  const moving=!!scene&&!gate.open&&!quick;
  scene=view;host=places[view]?.[0]??null;line=places[view]?phrase(view):'';
  drawWelcome();
+ life?.changed();
  if(moving){sound();travel(view);if(view!=='dossiers')speak();else hush();}
 }
 function action(e){
@@ -233,7 +235,7 @@ function action(e){
  }else if(cmd==='hall')hall();
  else if(cmd==='guest'){sign('');arrive();}
  else if(cmd==='return'){exit();room(S.view,true);}
- else if(cmd==='talk'){line=phrase(scene);drawWelcome();speak();welcome.querySelector('button').focus({preventScroll:true});}
+ else if(cmd==='talk'){if(host&&life?.speakWith())return;line=phrase(scene);drawWelcome();speak();welcome.querySelector('button').focus({preventScroll:true});}
  else if(cmd==='voice'){voice=!voice;speak();}
  else if(cmd==='sound'){effects=!effects;ambience();if(effects&&!ctx){try{ctx=new AudioContext();}catch{effects=false;}}sound();}
  else if(cmd==='motion'){motion=!motion;set('motion',motion?'on':'off');}
@@ -244,7 +246,14 @@ gate.addEventListener('cancel',e=>{e.preventDefault();exit();room(S.view,true);}
 pref.addEventListener?.('change',sync);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hush();ambience();});
 setInterval(()=>{if(gate.open)gate.querySelector('time').textContent=clock();},15000);
-window.MidnightEstate={room,receipt(path,data){
+try{
+ life=window.mountLiving?.({gate,bar,welcome,roomName,reduced,sound,noise,effects:()=>effects,quick:()=>quick,hush,get,set,clock,
+  go:dest=>{if(gate.open)exit();if(dest===S.view)room(dest,true);else open(dest);APP.focus({preventScroll:true});},
+  say:message=>{line=message||phrase(scene);drawWelcome();speak();}
+ });
+}catch(e){console.warn('Estate extras unavailable',e);}
+window.MidnightEstate={room,ledger:()=>life?.ledger(),receipt(path,data,meta={}){
+ life?.receipt(path,data,meta);
  if(quick||gate.open||welcome.hidden||data.alreadyProcessed||data.unchanged)return;
  const reply={'shop-buy':'That’s in the book. Keep the receipt.','payment':'Receipt updated. Check the balance before you go.','megan-heist-save':'That one’s on the board. I’ve got the crew list.','armoury-checkout':'Signed out. I want it back in one piece.','armoury-checkin':'Back on the rack. We’re square.','david-save':'Filed. I’ll keep an eye on that one.','ana-garage-save':'I’ve marked it on my map.','stock':'Count updated. That’s one less shelf to worry about.','production':'Production report filed.'}[path];
  if(reply){line=reply;drawWelcome();speak();}

@@ -62,6 +62,13 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
     <p>Family reset · ${date(w.end)}. Changing the clock recounts purchases in the new cycle for the selected names.</p><button>Set clock</button>
    </form>
   </div>
+  <article><h2>The Donna’s correspondence</h2>
+  <div class="op-grid">
+   <form id="op-letter"><label>Official notice · family phone and Discord<textarea required maxlength="450" rows="3"></textarea></label><button>Post to family &amp; Discord</button></form>
+   <form id="op-trust"><label>Trusted by the Donna<input name="member" list="op-names" maxlength="80" required></label><button>Award insignia</button></form>
+   <form id="op-day"><label>Character name<input name="member" list="op-names" maxlength="80" required></label><label>Character birthday · MM-DD<input name="day" placeholder="05-27" maxlength="5"></label><p>Leave the date empty to remove it. Use fictional dates only.</p><button>Update calendar</button></form>
+  </div><button id="op-unseal">✦ Open sealed dossier</button>
+  <form id="op-seal" hidden><p>Visible to anyone with the office passphrase. Only the update notice goes to Discord.</p><textarea required maxlength="1800" rows="6" aria-label="Sealed dossier"></textarea><button>Save &amp; seal</button></form></article>
   <article><h2>Standing orders</h2>${rules||'<p>All shelves and jobs are open.</p>'}</article>
   <article><div class="op-row"><h2>Who’s been on shift?</h2><select id="op-days" aria-label="Activity period">${options({1:'Past 24 hours',7:'Past week',30:'Past 30 days',90:'Past 90 days'},days)}</select><button id="op-sync">Refresh</button></div>
    <p>Signed entries and credited work, including purchases. Active days use UTC. Room edits count from the day this office opened. ${a.failed} failed Discord deliveries. ${a.truncated?'Showing only the latest 5,001 records per register.':''}</p>
@@ -73,6 +80,21 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    <label>Reason<input name="reason" maxlength="100" required></label></div>
    <p>Hand over the cash first. This entry deducts it from the joint bank and sends a receipt to Discord.</p><button>Review bonus</button></form>`;
   find('close').onclick=lock;
+  const letter=makeRef();
+  find('letter').onsubmit=e=>{e.preventDefault();load({action:'bulletin',id:letter,message:e.target.querySelector('textarea').value});};
+  find('trust').onsubmit=e=>{e.preventDefault();const member=e.target.elements.member.value.trim();if(confirm('Award Trusted by the Donna to '+member+'?'))load({action:'trust',member});};
+  find('day').onsubmit=e=>{e.preventDefault();const f=e.target.elements;load({action:'birthday',member:f.member.value.trim(),day:f.day.value.trim()});};
+  find('unseal').onclick=async e=>{
+   const form=find('seal'),btn=e.target;
+   try{
+    btn.disabled=true;
+    const record=await request({action:'unseal'});
+    if(!form.isConnected||!password)return;
+    btn.hidden=true;form.hidden=false;
+    form.querySelector('textarea').value=record.note;
+    form.onsubmit=ev=>{ev.preventDefault();load({action:'seal',version:record.revision,note:form.querySelector('textarea').value});};
+   }catch(e){notify(e.message,'error');}finally{btn.disabled=false;}
+  };
   find('sync').onclick=()=>load();
   find('days').onchange=e=>{days=Number(e.target.value);load();};
   function show(m){

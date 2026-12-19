@@ -1006,7 +1006,7 @@ function renderDossierPage(){
     '<div class="dossier-game-grain" aria-hidden="true"></div>'+
     (window.MIDNIGHT_DOSSIER_PARTICLES?.archive()||'')+
     '<header class="dossier-game-top"><div class="dossier-game-mark"><span>MO</span><div>MIDNIGHT ORDER<small>THE FAMILY ARCHIVE • CLASSIFIED</small></div></div>'+
-    '<div class="dossier-game-actions"><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
+    '<div class="dossier-game-actions"><button class="dossier-game-btn" data-life="home">☏ PHONE</button><div class="dossier-game-volume"><label for="mo-dossier-volume">♫ VOLUME</label>'+
     '<input id="mo-dossier-volume" type="range" min="0" max="100" step="1" value="'+dossierVolume+'" aria-label="Dossier soundtrack volume"><small>'+dossierVolume+'%</small></div>'+
     '<button type="button" class="dossier-game-btn dossier-exit">✕ EXIT ARCHIVE</button></div></header>'+
     (person?
@@ -1019,7 +1019,7 @@ function renderDossierPage(){
       '<span class="dossier-game-photo-caption">SUBJECT '+String(members.indexOf(person)+1).padStart(2,'0')+' / RESTRICTED ACCESS</span></div>'+
       '<div class="dossier-game-details"><div class="dossier-game-person-heading"><span>THE MIDNIGHT ORDER • PERSONNEL RECORD</span><h1>'+esc(person.fullName||person.name)+'</h1><p>'+esc(person.role)+' <b>•</b> '+esc(person.level?'RANK 0'+person.level+' / '+(person.level===1?'THE DONNA':person.rank):person.rank)+'</p>'+(person.alias?'<p class="mo-dossier-alias">KNOWN AS '+esc(person.alias.toUpperCase())+'</p>':'')+'</div>'+
       '<nav class="dossier-game-tabs" aria-label="Dossier chapters">'+[['story','PROFILE'],['history','HISTORY'],['ledger','INTELLIGENCE'],['activity','ACTIVITY']].map(([key,label])=>'<button type="button" data-dossier-tab="'+key+'" class="'+(dossierPanel===key?'active':'')+'" aria-pressed="'+String(dossierPanel===key)+'">'+label+'</button>').join('')+'</nav>'+
-      '<div class="dossier-game-chapter" aria-live="polite">'+dossierPanelMarkup(person)+'</div>'+
+      '<div class="dossier-game-chapter" aria-live="polite"><button class="dossier-game-btn" data-life="badges:'+esc(person.name)+'">✦ REPUTATION &amp; HONOURS</button>'+dossierPanelMarkup(person)+'</div>'+
       '<div class="dossier-game-footer"><span>LOYALTY IS WRITTEN IN THE RECORD</span><span>LAST UPDATED: '+(person.updatedAt?esc(date(person.updatedAt)):'UNFILED')+'</span></div>'+
       '</div></div></section>'
     :
@@ -2671,14 +2671,14 @@ async function deleteReport(reportId){
   if(prompt(message)!=='DELETE'){notify('Delete cancelled. Nothing was changed.');return;}
   await send('delete',{reportId,reason:reason.trim(),confirm:'DELETE'},'delete-'+original);
 }
-async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{window.MidnightEstate?.receipt(path,d);}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
+async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(true);}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
 async function loadState(){
   // Share a pending state request so overlapping UI refreshes do not cause
   // two expensive D1 reads.
   if(stateRequest)return stateRequest;
   const request=api('state').then(r=>{
-    S.remote=r;
+    S.remote=r;try{window.MidnightEstate?.ledger();}catch{}
     lastStateRefresh=Date.now();
     return r;
   });

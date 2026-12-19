@@ -1,0 +1,90 @@
+/* The illustrated house remains navigable with keyboard, touch and reduced motion. */
+body{--sky:#1503314a;--window-light:#7541cd29}
+body[data-light=morning]{--sky:#dce6ff32;--window-light:#fff9ed42}
+body[data-light=afternoon]{--sky:#d6c1ff26;--window-light:#ffffff22}
+body[data-light=evening]{--sky:#6f10ce40;--window-light:#bd71ff33}
+body[data-light=small-hours]{--sky:#0303146b;--window-light:#697ac926}
+.mo-hall:before{box-shadow:inset 0 0 0 200vmax var(--sky)}
+.mo-map:has(.lv-exploring){padding-block:18px;gap:8px}
+.mo-map:has(.lv-exploring):before{filter:brightness(.45)}
+.mo-directory.lv-exploring{padding:0;margin:auto;width:min(100%,1220px)}
+.lv-exploring .mo-kicker,.lv-exploring .mo-speaking,.lv-exploring>h1{display:none}
+.lv-exploring .mo-wings{margin:4px auto 12px}
+.lv-exploring .mo-doors{display:block}
+.lv-map{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);position:relative;isolation:isolate;width:min(100%,max(710px,107vh));margin:auto;aspect-ratio:16/9;border-radius:10px;border:1px solid #9a84c0;background:#0b0811 url(assets/estate-house.webp) center/100% 100%;box-shadow:0 20px 60px #050209bd;overflow:hidden}
+.lv-map:before,.lv-map:after{position:absolute;inset:0;content:"";pointer-events:none;z-index:-1;background:linear-gradient(127deg,var(--window-light),transparent 56%),var(--sky)}
+.lv-map:after{background:radial-gradient(ellipse at 49% 14%,#ffffff4f,transparent 12%),radial-gradient(ellipse at 83% 48%,#9b59ff50,transparent 20%),radial-gradient(ellipse at 17% 48%,#ab6cff55,transparent 14%);animation:lvGlow 4s ease-in-out infinite alternate}
+@keyframes lvGlow{from{opacity:.13}to{opacity:.92}}
+.mo-house .lv-map button{max-width:none;min-width:0;justify-self:center;align-self:end;min-height:30px;height:auto;max-height:100%;padding:5px 12px;margin-bottom:5px;font:650 clamp(11px,1vw,14px) var(--fontbody);letter-spacing:.015em;background:#070411ed;border-color:#cab0fc9e;border-radius:6px;text-align:center;display:block}
+.mo-house .lv-map button:before{display:none}
+.mo-house .lv-map button:hover,.mo-house .lv-map button:focus-visible{background:#5f21b2;box-shadow:0 0 38px #c9aaff88}
+.mo-house .lv-map .lv-painting{position:absolute;top:6%;left:22%;color:white;padding:2px 8px;min-height:26px;background:#17052daa;border:none}
+.lv-shortcuts,.lv-replies,.lv-here:not(:empty){display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.mo-doors .lv-shortcuts button{flex:none;min-height:34px;height:auto;display:block;background:#12081de0;padding:8px}
+.lv-shortcuts button:before{display:none}
+.lv-replies{flex:1 0 100%;padding:0 12px 16px;justify-content:flex-start}
+.lv-here:not(:empty){margin:8px 18px;color:#dfccff;font-size:13px}
+.lv-here img{width:29px;height:29px;object-fit:cover;border-radius:50%}
+.lv-here span{color:#a3e4c7}
+.lv-birthday:not(:empty){padding:6px 12px;color:white;background:#6726b3;border-radius:8px;width:fit-content;margin:6px auto}
+.lv-time{text-transform:capitalize;letter-spacing:.08em}
+.lv-phone{padding:20px;color:white;position:fixed;width:min(435px,96vw);height:min(780px,94dvh);inset:0;margin:auto 16px auto auto;overflow:auto;background:radial-gradient(ellipse at top right,#3d1867,transparent 46%),#0c0912;border-radius:25px;border:2px solid #ac97d2;box-shadow:0 20px 65px #000c;overscroll-behavior:contain;overflow-wrap:anywhere}
+.lv-phone::backdrop{background:#05010999;backdrop-filter:blur(3px)}
+.lv-phone header,.lv-row{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #b997ff30;padding-block:10px}
+.lv-row span{text-align:right;color:#d7c6f4}
+.lv-phone header{letter-spacing:.16em;font-size:11px;padding-top:0}
+.lv-phone h2{font:normal 26px var(--mo-serif);margin:20px 0 8px}
+.lv-phone button{padding:10px;color:#f6efff;background:#1c1230;border:1px solid #825bc1;border-radius:7px;font-size:13px;min-height:38px}
+.lv-content>button{margin:5px 6px 5px 0}
+.lv-tabs,.lv-photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-block:11px}
+.lv-tabs button{font-size:12px;padding:6px 1px}
+.lv-phone :is(button[aria-pressed=true],button:hover,button:focus-visible,form button){background:#6625be;border-color:#c198ff}
+.lv-phone small,.lv-muted,.lv-badge small{color:#c4b5da;display:block}
+.lv-phone textarea,.orders textarea{border-radius:8px;background:#09070c;color:#fff;border:1px solid #8357b5;width:100%;padding:12px;resize:vertical;font-size:16px}
+.lv-phone article,.lv-badge{border:1px solid #6c5b804d;border-radius:10px;background:#17121f;padding:12px;margin-block:10px}
+.lv-phone article p{margin:5px 0;white-space:pre-wrap}
+.lv-phone article.lv-official,.lv-badge.won{background:linear-gradient(110deg,#461786,#190e2b);border-color:#b897ff}
+.lv-error{color:#ffcca9;position:sticky;bottom:0;background:#130920}
+.lv-photos{grid-template-columns:1fr 1fr}
+.lv-photos button{text-transform:capitalize}
+.lv-photo,.lv-photos img{width:100%;display:block;border-radius:6px}
+.lv-photos img{aspect-ratio:1;object-fit:cover;object-position:center 25%;margin-bottom:6px}
+.lv-secret{font-size:7em;text-shadow:0 0 35px #9a4aff;text-align:center}
+.lv-bell span:not(:empty){background:#742cda;color:#fff;padding:2px 6px;margin-left:6px;border-radius:10px}
+.lv-ringing{animation:lvRing 3.8s infinite}
+@keyframes lvRing{0%,9%,100%{box-shadow:0 0 13px #a364ff77}4%{box-shadow:0 0 26px #b57eff;transform:rotate(-2deg)}6%{transform:rotate(2deg)}}
+.lv-flash{display:none;pointer-events:none;position:fixed;z-index:15000;inset:0;margin:auto;width:fit-content;max-width:85vw;height:fit-content;color:#291149;background:#eee9ff;border:5px double #6a3391;padding:20px 34px;letter-spacing:.12em;text-align:center;font:700 25px var(--mo-serif);box-shadow:0 12px 65px #08050dbb}
+.lv-flash:not(:empty){display:block;animation:lvStamp 1.55s both}
+.lv-flash.lv-paper{animation-name:lvPrint;background:repeating-linear-gradient(#fff 0 22px,#e0dbff 22px 23px);border-style:dashed}
+.lv-flash.lv-ink{animation-name:lvWrite;font:italic 25px Georgia}
+.lv-flash.lv-envelope{background:linear-gradient(155deg,#3b0a74 49%,#6829bb 50%);color:white;animation-name:lvFold}
+.lv-flash.lv-folder{animation-name:lvFold;border-radius:0 22px 3px 3px}
+.lv-flash.lv-locker{animation-name:lvLock;color:#fff;background:linear-gradient(90deg,#21192c,#4a405a,#21192c)}
+@keyframes lvStamp{0%{transform:rotate(-10deg) scale(2);opacity:0}18%,75%{transform:rotate(-6deg);opacity:1}100%{opacity:0;visibility:hidden}}
+@keyframes lvPrint{0%{clip-path:inset(0 0 100%)}50%,75%{clip-path:inset(0);opacity:1}100%{transform:translateY(35px);opacity:0;visibility:hidden}}
+@keyframes lvWrite{0%{clip-path:inset(0 100% 0 0)}66%,80%{clip-path:inset(0);opacity:1}100%{opacity:0;visibility:hidden}}
+@keyframes lvFold{0%{transform:perspective(400px) rotateX(-87deg)}40%,76%{transform:none;opacity:1}100%{opacity:0;visibility:hidden}}
+@keyframes lvLock{0%{transform:perspective(500px) rotateY(85deg)}45%,78%{transform:none;opacity:1}100%{opacity:0;visibility:hidden}}
+body[data-season=winter] .mo-weather{background-image:radial-gradient(white 1px,transparent 2px),radial-gradient(#e0d2ff 1.5px,transparent 2.5px);background-size:64px 92px,122px 155px;animation-direction:reverse}
+body[data-season=halloween] .mo-hall:after{box-shadow:inset 0 0 14vw #2f055a}
+body[data-season=rose] .mo-hall:after{border-color:#cf8eff}
+.mo-still :is(.lv-ringing,.lv-map:after,.lv-flash){animation:none}
+.mo-still .lv-map:after{animation:none}
+@media(max-width:700px){
+ .lv-map{aspect-ratio:1.25;background-size:100% 100%}
+ .mo-house .lv-map button{font-size:10px;padding:4px 3px;max-width:96%;letter-spacing:0}
+ .mo-house .lv-map .lv-painting{top:2%;padding:2px 6px}
+ .mo-doors .lv-shortcuts button{flex:auto;font-size:11px}
+ .lv-phone{margin:auto;padding:15px}
+ .lv-tabs{grid-template-columns:repeat(3,1fr)}
+ .lv-time{display:none}
+ .lv-replies{padding:4px}
+ .lv-exploring .mo-wings{grid-template-columns:repeat(2,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.lv-map:after,.lv-ringing,.lv-flash{animation:none!important}.lv-flash{display:none!important}}
+.mo-directory .mo-doors .lv-shortcuts button:before{display:none}
+.mo-directory .mo-doors .lv-shortcuts button{min-height:34px;height:auto}
+.mo-hall:has(.lv-exploring) .mo-wings button{padding:9px 11px}
+.mo-house .lv-exploring .mo-doors{gap:0}
+.mo-still .lv-flash{display:none}
+@media(max-width:650px){.mo-doors .lv-map button:not(.mo-all button){height:auto}.mo-hall:has(.lv-exploring){padding-inline:12px}.mo-doors .lv-shortcuts button{max-width:100%}}
