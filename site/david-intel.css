@@ -428,3 +428,10 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:visible}
 .di-pin-entry .di-record-main{min-width:0;overflow-wrap:anywhere}
 .di-pin-edit{border:1px solid #aa8ae9;border-radius:8px;background:#3a215f;color:white;font-size:12px;font-weight:700;padding:8px;min-height:42px}
 .di-pin-edit:hover,.di-pin-edit:focus-visible{background:#6236a1}
+
+.di-layer-entry{display:flex;align-items:stretch;max-width:100%;gap:2px}
+.di-command .di-layer-entry .di-layer-item{min-width:0;flex:1 1 auto;border-radius:7px 0 0 7px}
+.di-command .di-layer-entry .di-layer-name{font-size:11px;overflow-wrap:anywhere}
+.di-layer-edit{border:1px solid #a984ea80;background:#352054;color:#f3ebff;border-radius:0 7px 7px 0;font-size:11px;font-weight:700;padding:5px 8px;min-height:34px}
+.di-layer-edit:is(:hover,:focus-visible){background:#682db2}
+.di-category-dialog p[role=status]{color:white;background:#412769;padding:9px;border-radius:6px}

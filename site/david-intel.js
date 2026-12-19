@@ -7,11 +7,11 @@ const COLOUR_SWATCHES=["#e59f55","#ca6475","#4eb58f","#62c4e2","#71b69c","#b68bd
 const MAX_PIN_ZOOM=6;
 const iconById=id=>ICONS.find(item=>item.id===id)||ICONS[0];
 function categoryStyle(id){
-  if(Object.hasOwn(CATEGORY_STYLES,id))return CATEGORY_STYLES[id];
+  const base=Object.hasOwn(CATEGORY_STYLES,id)?CATEGORY_STYLES[id]:CATEGORY_STYLES.other;
   const category=D.categories.find(c=>c.kind==='pin'&&c.id===id);
   let icon=category?.defaultIcon;
   if(!icon)try{icon=localStorage.getItem('mo-map-icon-'+id);}catch{}
-  return {...CATEGORY_STYLES.other,icon:iconById(icon).id};
+  return {...base,icon:iconById(icon||base.icon).id};
 }
 const markerIconId=item=>iconById(item.icon||categoryStyle(item.category).icon).id;
 const markerColour=item=>/^#[\da-fA-F]{6}$/.test(item?.color||'')?item.color:CATEGORY_STYLES[item?.category]?.color||'#6897d4';
@@ -34,8 +34,8 @@ const $=id=>document.getElementById(id);
 const root=()=>document.getElementById("david-intel-root");
 const safe=v=>D.esc(String(v??""));
 const nowFmt=raw=>{try{return new Date(raw).toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});}catch{return "—";}};
-const cat=id=>CATS.find(c=>c.id===id)||D.categories.find(c=>c.kind==='pin'&&c.id===id)||CATS.at(-1);
-const pinCats=()=>[...CATS,...D.categories.filter(c=>c.kind==='pin')];
+const cat=id=>D.categories.find(c=>c.kind==='pin'&&c.id===id)||CATS.find(c=>c.id===id)||CATS.at(-1);
+const pinCats=()=>[...CATS.map(c=>cat(c.id)),...D.categories.filter(c=>c.kind==='pin'&&!Object.hasOwn(CATEGORY_STYLES,c.id))];
 const fileCats=()=>D.categories.filter(c=>c.kind==='file');
 const entityType=item=>['person','gang','group'].includes(item?.entityType)?item.entityType:'person';
 const distinct=arr=>[...new Set(arr||[])];
@@ -69,7 +69,7 @@ function diLoad(silent=false){
     const nextCategories=Array.isArray(response.categories)?response.categories:[];
     const known=new Set([...CATS.map(c=>c.id),...D.categories.filter(c=>c.kind==='pin').map(c=>c.id)]);
     for(const c of nextCategories)if(c.kind==='pin'&&!known.has(c.id))D.visibleCategories.add(c.id);
-    D.categories=nextCategories;D.categoryIcons=response.categoryIcons===true;
+    D.categories=nextCategories;D.categoryIcons=response.categoryIcons===true;D.categoryEditing=response.categoryEditing===true;
     D.markerIcons=new Set(response.markerIcons||ICONS.slice(0,14).map(i=>i.id));
     D.supportsAdvanced=Array.isArray(response.categories);
     D.loaded=true;
@@ -243,11 +243,12 @@ function diRenderLayers(){
   const list=$("di-layer-list");if(!list)return;
   list.innerHTML=pinCats().map(c=>{
     const st=categoryStyle(c.id);
-    return '<label class="di-layer-item"><input type="checkbox" data-di-layer="'+safe(c.id)+'"'+
+    return '<div class="di-layer-entry"><label class="di-layer-item"><input type="checkbox" data-di-layer="'+safe(c.id)+'"'+
       (D.visibleCategories.has(c.id)?' checked':'')+'>'+
       '<span class="di-layer-icon" style="--di-pin-colour:'+st.color+'">'+diSvg(st.icon)+'</span>'+
       '<span class="di-layer-name">'+safe(c.name)+'</span>'+
-      '<small>'+D.pins.filter(p=>p.category===c.id).length+'</small></label>';
+      '<small>'+D.pins.filter(p=>p.category===c.id).length+'</small></label>'+
+      '<button type="button" class="di-layer-edit" data-di-edit-category="'+safe(c.id)+'" aria-label="Edit category — '+safe(c.name)+'">Edit</button></div>';
   }).join('');
   $("di-visible-layer-count").textContent=D.visibleCategories.size+' / '+pinCats().length+' ON';
 }
@@ -326,7 +327,7 @@ function diOpenEditor(kind,item,position){
   D.draft=item?JSON.parse(JSON.stringify(item)):
     kind==="pin"?{kind:"pin",title:"",category:"other",x:position?.x??4096,y:position?.y??4096,
       district:"",faction:"",details:"",sourceInfo:"",tags:[],confidence:"reported",revision:0,
-      icon:CATEGORY_STYLES.other.icon,color:CATEGORY_STYLES.other.color}:
+      icon:categoryStyle('other').icon,color:CATEGORY_STYLES.other.color}:
       {kind:"person",entityType:"person",title:"",alias:"",faction:"",description:"",details:"",lastSeen:"",
       categories:[],linkedPins:[],linkedRecords:[],photos:[],references:[],confidence:"reported",revision:0};
   D.editorCategory=D.draft.category||'other';
@@ -626,24 +627,37 @@ function diCategoryStyleChanged(nextCategory){
   diUpdateMarkerPreview();
 }
 
-function diMapCategoryDialog(){
+function diMapCategoryDialog(current=null){
+  const selected=current?categoryStyle(current.id).icon:'pin';
+  const blocked=current&&!D.categoryEditing;
   return new Promise(resolve=>{
     const box=document.createElement('dialog');
     box.className='di-category-dialog';
     box.setAttribute('aria-labelledby','di-category-heading');
-    box.innerHTML='<form method="dialog"><h2 id="di-category-heading">New map category</h2>'+
+    box.innerHTML='<form method="dialog"><h2 id="di-category-heading">'+(current?'Edit map category':'New map category')+'</h2>'+
       '<label>Category name<input name="label" class="form-input" maxlength="45" minlength="2" required autofocus placeholder="e.g. Lookout points"></label>'+
       '<fieldset><legend>Default icon</legend><div class="di-icon-picker">'+ICONS.map(i=>
-        '<label class="di-icon-choice"><input type="radio" name="symbol" value="'+safe(i.id)+'" '+(i.id==='pin'?'checked':'')+'>'+
+        '<label class="di-icon-choice"><input type="radio" name="symbol" value="'+safe(i.id)+'" '+(i.id===selected?'checked':'')+'>'+
         '<span class="di-icon-art">'+diSvg(i.id)+'</span><span>'+safe(i.name)+'</span></label>').join('')+
       '</div></fieldset><p>New pins start with this icon. You can change it on any pin.</p>'+
-      (D.markerIcons?.size<ICONS.length?'<p>New icons require the latest Cloudflare Worker.</p>':'')+
-      (D.categoryIcons?'':'<p>Until the Worker is updated, the default is saved in this browser only.</p>')+
-      '<footer><button type="button" class="button button-quiet">Cancel</button><button class="button" type="submit" value="save">Create category</button></footer></form>';
+      (current?'<p>Renaming updates the label on all linked pins. Saved pin icons stay the same.</p>':'')+
+      (blocked?'<p role="status">Update the Cloudflare Worker to enable category editing.</p>':'')+
+      (!current&&D.markerIcons?.size<ICONS.length?'<p>New icons require the latest Cloudflare Worker.</p>':'')+
+      (current||D.categoryIcons?'':'<p>Until the Worker is updated, the default is saved in this browser only.</p>')+
+      '<footer><button type="button" class="button button-quiet">Cancel</button><button class="button" type="submit" value="save" '+(blocked?'disabled':'')+'>'+(current?'Save category changes':'Create category')+'</button></footer></form>';
     document.body.append(box);
     const form=box.querySelector('form');
     box.querySelector('button[type=button]').onclick=()=>box.close();
+    if(current)form.elements.label.value=current.name;
+    form.elements.label.oninput=()=>form.elements.label.setCustomValidity('');
     form.onsubmit=e=>{
+      if(blocked){e.preventDefault();return;}
+      const label=form.elements.label,name=label.value.trim().replace(/\s+/g,' ');
+      if(name.length<2||pinCats().some(c=>c.id!==current?.id&&c.name.toLowerCase()===name.toLowerCase())){
+        e.preventDefault();
+        label.setCustomValidity(name.length<2?'Enter at least two characters.':'This map category already exists.');
+        label.reportValidity();return;
+      }
       if(D.markerIcons&&!D.markerIcons.has(form.elements.symbol.value)){
         e.preventDefault();
         const warning=form.querySelector('p:last-of-type');
@@ -658,6 +672,24 @@ function diMapCategoryDialog(){
     };
     box.showModal();
   });
+}
+async function diEditCategory(id){
+  const current=pinCats().find(c=>c.id===id);
+  if(!current||D.loading||D.mode==='edit')return;
+  const choice=await diMapCategoryDialog(current);
+  if(!choice||!D.categoryEditing)return;
+  const actor=D.actor();if(!actor)return;
+  const name=choice.title.trim().replace(/\s+/g,' ');
+  try{
+    const result=await D.api('david-category-save',{method:'POST',body:JSON.stringify({
+      kind:'pin-edit',id,actor,name,defaultIcon:choice.defaultIcon
+    })});
+    const c=result.category;
+    const existing=D.categories.find(x=>x.id===id);
+    if(existing)Object.assign(existing,c);else D.categories.push(c);
+    diUpdate();
+    D.notify('Map category updated · '+c.name,'success');
+  }catch(error){D.notify('Category not updated · '+error.message,'error');}
 }
 async function diAddCategory(kind){
   if(!D.connected||!D.supportsAdvanced){
@@ -714,6 +746,8 @@ function diBind(){
       if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
       diUpdate();return;
     }
+    const editCategory=e.target.closest('[data-di-edit-category]');
+    if(editCategory){void diEditCategory(editCategory.dataset.diEditCategory);return;}
     const layerAction=e.target.closest('[data-di-layer-action]')?.dataset.diLayerAction;
     if(layerAction){diSetVisibleCategories(layerAction==='all'?pinCats().map(c=>c.id):[]);return;}
     const swatch=e.target.closest('[data-di-swatch]')?.dataset.diSwatch;

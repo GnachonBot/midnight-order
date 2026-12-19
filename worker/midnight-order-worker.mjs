@@ -627,7 +627,37 @@ const MO_DAVID_PEOPLE_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_people (
   created_by TEXT NOT NULL,updated_by TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,updated_at TEXT NOT NULL
 )`;
-const MO_DAVID_PIN_CATEGORIES=new Set(['handoff','turf','selling','meeting','safehouse','business','other']);
+const MO_DAVID_DEFAULTS={
+  "handoff": {
+    "name": "Gang hand-off",
+    "defaultIcon": "package"
+  },
+  "turf": {
+    "name": "Gang turf",
+    "defaultIcon": "shield"
+  },
+  "selling": {
+    "name": "Selling area",
+    "defaultIcon": "cash"
+  },
+  "meeting": {
+    "name": "Meet-up",
+    "defaultIcon": "handshake"
+  },
+  "safehouse": {
+    "name": "Safehouse",
+    "defaultIcon": "house"
+  },
+  "business": {
+    "name": "Business",
+    "defaultIcon": "shop"
+  },
+  "other": {
+    "name": "Other intel",
+    "defaultIcon": "pin"
+  }
+};
+const MO_DAVID_PIN_CATEGORIES=new Set(Object.keys(MO_DAVID_DEFAULTS));
 const MO_DAVID_ENTITY_TYPES=new Set(['person','gang','group']);
 const MO_DAVID_CATEGORIES_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_categories (
   id TEXT PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,
@@ -703,9 +733,9 @@ async function moDavidList(env,origin){
   const [pinRows,peopleRows,categoryRows]=await Promise.all([
     env.DB.prepare('SELECT * FROM mo_david_pins ORDER BY updated_at DESC,id DESC LIMIT 500').all(),
     env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all(),
-    env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories ORDER BY name LIMIT 250').all()
+    env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories ORDER BY name').all()
   ]);
-  return json({ok:true,feature:'david-city-intelligence',categoryIcons:true,markerIcons:[...MO_DAVID_MARKER_ICONS],
+  return json({ok:true,feature:'david-city-intelligence',categoryIcons:true,categoryEditing:true,markerIcons:[...MO_DAVID_MARKER_ICONS],
     pins:(pinRows.results||[]).map(moDavidParsePin),
     people:(peopleRows.results||[]).map(moDavidParsePerson),
     categories:categoryRows.results||[],
@@ -723,7 +753,8 @@ function moDavidCoordinates(n,label){
   return Math.round(n*100)/100;
 }
 async function moDavidCategorySave(env,body,origin){
-  const actor=name(body.actor),kind=body.kind;
+  const editing=body.kind==='pin-edit';
+  const actor=name(body.actor),kind=editing?'pin':body.kind;
   assert(kind==='pin'||kind==='file','Choose a map or dossier category');
   const defaultIcon=kind==='pin'?(body.defaultIcon??'pin'):'pin';
   assert(MO_DAVID_MARKER_ICONS.has(defaultIcon),'Choose a registered map icon');
@@ -731,8 +762,27 @@ async function moDavidCategorySave(env,body,origin){
   const slug=label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
     .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
   assert(slug.length>=2&&slug.length<=42,'Use a category name with at least two letters or numbers');
-  const id=kind+'-'+slug;
+  let id=kind+'-'+slug;
   await moDavidEnsure(env);
+  if(kind==='pin'){
+    const saved=(await env.DB.prepare("SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories WHERE kind='pin'").all()).results||[];
+    const layers=new Map(Object.entries(MO_DAVID_DEFAULTS).map(([key,value])=>[key,{...value,id:key,kind:'pin'}]));
+    for(const row of saved)layers.set(row.id,row);
+    const match=[...layers.values()].find(c=>c.name.toLowerCase()===label.toLowerCase());
+    if(editing){
+      assert(layers.has(body.id),'Unknown map category');
+      assert(body.defaultIcon!==undefined,'Choose a default icon');
+      assert(!match||match.id===body.id,'This map category already exists',409);
+      id=body.id;
+      await env.DB.prepare(`INSERT INTO mo_david_categories(id,kind,name,created_by,created_at,default_icon)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,default_icon=excluded.default_icon
+        WHERE mo_david_categories.kind='pin'`).bind(id,kind,label,actor,new Date().toISOString(),defaultIcon).run();
+      return json({ok:true,updated:true,category:{id,kind,name:label,defaultIcon},noBankChange:true,noStockChange:true},200,origin);
+    }
+    if(match)return json({ok:true,category:match,alreadyProcessed:true,noBankChange:true,noStockChange:true},200,origin);
+    // A renamed layer keeps its original ID. Reusing its old name creates a separate layer.
+    for(let n=2;layers.has(id);n++)id='pin-'+slug+'-'+n;
+  }
   const inserted=await env.DB.prepare('INSERT OR IGNORE INTO mo_david_categories(id,kind,name,created_by,created_at,default_icon) VALUES(?,?,?,?,?,?)')
     .bind(id,kind,label,actor,new Date().toISOString(),defaultIcon).run();
   const record=await env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories WHERE id=?').bind(id).first();
@@ -774,9 +824,9 @@ async function moDavidSave(env,body,origin){
   if(kind==='pin'){
     const category=body.category;
     let allowed=MO_DAVID_PIN_CATEGORIES.has(category),defaultIcon='pin';
-    if(!allowed&&typeof category==='string'&&category.startsWith('pin-')){
+    if(allowed||(typeof category==='string'&&category.startsWith('pin-'))){
       const found=await env.DB.prepare("SELECT id,default_icon FROM mo_david_categories WHERE id=? AND kind='pin'").bind(category).first();
-      allowed=!!found;defaultIcon=found?.default_icon||'pin';
+      allowed=allowed||!!found;defaultIcon=found?.default_icon||MO_DAVID_DEFAULTS[category]?.defaultIcon||'pin';
     }
     assert(allowed,'Unknown city intelligence pin category');
     const x=moDavidCoordinates(body.x,'Map X'),y=moDavidCoordinates(body.y,'Map Y');
@@ -2772,7 +2822,7 @@ async function deskNotice(env,route,b,result,origin){
  if(!data.ok||data.alreadyProcessed)return result;
  const [room,color]=deskRooms[route.split('-')[0]];
  const verb=route.endsWith('delete')?'Removed':route.endsWith('save')||route==='armoury-item'?
-  (b.revision?'Updated':'Filed'):route.replace(/^[^-]+-?/,'').replaceAll('-',' ')||'Updated';
+  (b.revision||data.updated===true?'Updated':'Filed'):route.replace(/^[^-]+-?/,'').replaceAll('-',' ')||'Updated';
  const subject=route==='david-save'?(b.kind==='pin'?'Map pin':'Dossier'):route.includes('category')?'Category':route==='ana-garage-save'?'Map pin':'';
  const itemId=b.itemId||data.loan?.itemId||data.repair?.itemId;
  let gear;

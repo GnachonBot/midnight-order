@@ -4137,3 +4137,46 @@ test("David's pin registry opens the existing record for editing without changin
   assert.ok(js.includes("if(pin)diOpenEditor('pin',pin)"));
   assert.ok(js.includes("isPin?'Edit pin':'Edit dossier'"));
 });
+
+test("Shared map edits keep built-in and custom IDs, existing pins and individual icons",async()=>{
+  const actor='David RP',save=body=>call('/api/v2/david-category-save',{actor,kind:'pin-edit',...body});
+  const pin={kind:'pin',actor,revision:0,title:'Old location',category:'safehouse',x:1800,y:600,
+    district:'',faction:'',details:'',tags:[],confidence:'reported'};
+  const put=(id,extra)=>call('/api/v2/david-save',{...pin,id,...extra});
+  const old=await put('MO-20261219-OLDAAA',{icon:'star'});
+  assert.equal(old.status,200);
+  const edit={id:'safehouse',name:'Medical shelters',defaultIcon:'medical'};
+  const before=posted.length;
+  const response=await save(edit);
+  assert.equal(response.status,200,JSON.stringify(response.body));
+  assert.equal(response.body.category.id,'safehouse');
+  assert.equal(posted.length,before+1);
+  assert.equal((await save({...edit,id:'unknown'})).status,422);
+  assert.equal((await save({...edit,id:'file-reliable-contacts'})).status,422);
+  assert.equal((await save({...edit,defaultIcon:'invalid'})).status,422);
+  assert.equal((await save({...edit,name:'Gang turf'})).status,409);
+  const fresh=await put('MO-20261219-NEWAAA',{});
+  assert.equal(fresh.body.record.icon,'medical');
+  const custom=await save({kind:'pin',name:'First label',defaultIcon:'bank'});
+  const id=custom.body.category.id;
+  const renamed=await save({id,name:'Second label',defaultIcon:'farming'});
+  assert.equal(renamed.body.category.id,id);
+  const reuse=await save({kind:'pin',name:'First label',defaultIcon:'people'});
+  assert.notEqual(reuse.body.category.id,id);
+  const intel=(await call('/api/v2/david-intel')).body;
+  assert.equal(intel.categoryEditing,true);
+  assert.equal(intel.categories.find(c=>c.id===id).defaultIcon,'farming');
+  assert.equal(intel.categories.find(c=>c.id==='safehouse').name,edit.name);
+  const original=intel.pins.find(p=>p.id===old.body.record.id);
+  assert.equal(original.icon,'star');
+  assert.equal(original.category,'safehouse');
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const read=new Function('D',js.slice(js.indexOf('const CATS='),js.indexOf('const markerIconId='))+
+    js.slice(js.indexOf('const cat=id=>'),js.indexOf('const fileCats='))+
+    "return [pinCats().filter(c=>c.id==='safehouse'),categoryStyle('safehouse')]");
+  const [layers,style]=read(intel);
+  assert.equal(layers.length,1);
+  assert.equal(layers[0].name,edit.name);
+  assert.equal(style.icon,'medical');
+  assert.equal(style.color,'#71b69c');
+});
