@@ -19,8 +19,21 @@ function selected(){
 function total(){
  return selected().reduce((sum,p)=>sum+p.price*p.quantity,0);
 }
+function showAllowance(results){
+ const a=S.allowance,hint=$('shop-allowance');
+ if(!a||!hint)return;
+ const lines=S.items.filter(i=>i.sku in a.limits).map(i=>i.name+' '+Math.max(0,a.limits[i.sku]-(a.used[i.sku]||0))+' left');
+ const pool='group:joints';
+ if(pool in a.limits){
+  const left=Math.max(0,a.limits[pool]-(a.used[pool]||0));
+  const qty=results.filter(i=>i.group==='joints').reduce((n,i)=>n+i.quantity,0);
+  lines.unshift('All joints combined · '+left+' of '+a.limits[pool]+' left · '+qty+' in basket · '+(qty>left?'Remove '+(qty-left)+' to stay within the limit':(left-qty)+' after checkout'));
+ }
+ hint.textContent=lines.length?lines.join(' • ')+' · Resets '+new Date(a.window.end).toLocaleString():'No limits on this name.';
+}
 function update(){
  const results=selected(),amount=total();
+ showAllowance(results);
  $('shop-lines').innerHTML=results.length?results.map(row=>
   '<div class="fs-basket-row"><span>'+safe(row.name)+' × '+fmt(row.quantity)+'</span><strong>'+money(row.price*row.quantity)+'</strong></div>').join(''):
   '<p class="fs-empty">Add stock from the shop shelves to build a receipt.</p>';
@@ -86,18 +99,19 @@ function render(){
  });
  $('shop-submit').addEventListener('click',()=>void submit());
  const input=$('shop-buyer'),hint=document.createElement('p');
- hint.setAttribute('aria-live','polite');input.parentElement.after(hint);
+ S.allowance=null;hint.id='shop-allowance';hint.setAttribute('aria-live','polite');input.parentElement.after(hint);
  let timer;
  input.oninput=()=>{
-  clearTimeout(timer);hint.textContent='';
+  clearTimeout(timer);S.allowance=null;hint.textContent='';
   const buyer=input.value.trim();if(!buyer||!S.allowances)return;
   timer=setTimeout(async()=>{
    try{
     const a=await S.api('allowance',{method:'POST',body:JSON.stringify({buyer})});
-    if(input.value.trim()!==buyer)return;
-    const lines=S.items.filter(i=>i.sku in a.limits).map(i=>i.name+' '+Math.max(0,a.limits[i.sku]-(a.used[i.sku]||0))+' left');
-    hint.textContent=lines.length?lines.join(' • ')+' · Resets '+new Date(a.window.end).toLocaleString():'No limits on this name.';
-   }catch{hint.textContent='Allowances will be checked at the counter.';}
+    if(!input.isConnected||input.value.trim()!==buyer)return;
+    S.allowance=a;showAllowance(selected());
+    const delay=Date.parse(a.window.end)-Date.now();
+    if(delay>0)timer=setTimeout(()=>{if(input.isConnected)input.oninput();},delay+500);
+   }catch{if(input.value.trim()===buyer)hint.textContent='Allowances will be checked at the counter.';}
   },350);
  };
  $('shop-seller').value=document.getElementById('rp-name')?.value||'';

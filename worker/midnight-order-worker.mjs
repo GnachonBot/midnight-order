@@ -198,6 +198,8 @@ const MO2_GREENHOUSE_JOINTS = Object.freeze({
   'joint:purple_haze':'Purple Haze Joint'
 });
 const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
+// This rule is never a product. Only real varieties can be sold or stocked.
+const JOINT_POOL='group:joints',JOINT_LABEL='All joints combined';
 const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
 const MO2_SHOP_EQUIPMENT=Object.freeze({'gear:armour_plate':'Armour Plates'});
 const MO2_SHOP_EQUIPMENT_SKUS=new Set(Object.keys(MO2_SHOP_EQUIPMENT));
@@ -2709,8 +2711,8 @@ async function deskAllowance(env,buyer,items=[]){
  const limits={},used={};
  const args=[p.revision];
  let guard='(SELECT revision FROM mo_orders WHERE id=1)=?';
- if(p.rules.some(r=>Object.hasOwn(MO_SHOP_PRICES,r.key))){
-  for(const sku of Object.keys(MO_SHOP_PRICES)){
+ if(p.rules.some(r=>r.key===JOINT_POOL||Object.hasOwn(MO_SHOP_PRICES,r.key))){
+  for(const sku of [JOINT_POOL,...Object.keys(MO_SHOP_PRICES)]){
    const n=deskValue(p,map,buyer,sku);
    if(Number.isInteger(n))limits[sku]=n;
   }
@@ -2724,6 +2726,12 @@ async function deskAllowance(env,buyer,items=[]){
    guard+=' AND (SELECT count(*) FROM mo_events WHERE '+where+')=? AND (SELECT coalesce(max(rowid),0) FROM mo_events WHERE '+where+')=?';
    args.push(window.start,window.end,rows.length,window.start,window.end,rows[0]?.seq||0);
   }
+ }
+ if(Number.isInteger(limits[JOINT_POOL])){
+  used[JOINT_POOL]=[...MO2_GREENHOUSE_JOINT_SKUS].reduce((sum,k)=>sum+(used[k]||0),0);
+  const requested=items.reduce((sum,i)=>sum+(MO2_GREENHOUSE_JOINT_SKUS.has(i.sku)?i.quantity:0),0);
+  const left=Math.max(0,limits[JOINT_POOL]-used[JOINT_POOL]);
+  assert(requested<=left,JOINT_LABEL+' • '+left+' left for '+buyer+' until '+window.end+'. Basket contains '+requested+'.',409);
  }
  for(const i of items){
   const left=limits[i.sku]-(used[i.sku]||0);
@@ -2951,7 +2959,7 @@ async function deskAdmin(env,b,origin){
  }
  if(b.action==='read'){
   assert([1,7,30,90].includes(b.days),'Choose an activity period');
-  return json({ok:true,policy:p,window:deskWindow(p),jobs:deskJobs,
+  return json({ok:true,policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
    goods:Object.fromEntries(Object.keys(MO_SHOP_PRICES).map(k=>[k,MO_SKU_LABELS[k]])),
    activity:await deskActivity(env,b.days,map)},200,origin);
  }
@@ -2966,12 +2974,12 @@ async function deskAdmin(env,b,origin){
   summary=(member||'Family')+' • Allowances reset every '+p.minutes+' minutes from '+String(Math.floor(p.reset/60)).padStart(2,'0')+':'+String(p.reset%60).padStart(2,'0')+' UTC';
  }else{
   const key=b.key,job=Object.hasOwn(deskJobs,key);
-  assert(b.action==='rule'&&(job||Object.hasOwn(MO_SHOP_PRICES,key)||(key==='clock'&&b.value===null)),'Unknown item or job');
+  assert(b.action==='rule'&&(job||key===JOINT_POOL||Object.hasOwn(MO_SHOP_PRICES,key)||(key==='clock'&&b.value===null)),'Unknown item or job');
   const value=b.value;
   assert(value===null||(job?typeof value==='boolean':value==='unlimited'||Number.isSafeInteger(value)&&value>=0&&value<=1000000),'Check the order value');
   p.rules=p.rules.filter(r=>r.key!==key||(member?!r.member||deskKey(r.member,map)!==deskKey(member,map):!!r.member));
   if(value!==null)p.rules.push({key,member,value});
-  summary=(member||'Whole family')+' • '+(deskJobs[key]||MO_SKU_LABELS[key]||'Reset clock')+' • '+(value===null?'rule lifted':job?value?'open':'paused':String(value));
+  summary=(member||'Whole family')+' • '+(key===JOINT_POOL?JOINT_LABEL:deskJobs[key]||MO_SKU_LABELS[key]||'Reset clock')+' • '+(value===null?'rule lifted':job?value?'open':'paused':String(value));
  }
  const {revision,...policy}=p;
  const write=await env.DB.prepare('UPDATE mo_orders SET policy=?,revision=revision+1 WHERE id=1 AND revision=?').bind(JSON.stringify(policy),revision).run();
@@ -2984,7 +2992,7 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
@@ -2998,7 +3006,7 @@ export default {
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);

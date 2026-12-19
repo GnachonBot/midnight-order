@@ -37,17 +37,19 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
   }catch(e){alert.textContent=e.message==='Route not found'?'The office is waiting for the new Worker.':e.message;}
   finally{busy=false;}
  }
- function draw({jobs,goods,policy:p,activity:a,window:w}){
+ function draw({jobs,goods,groups={},policy:p,activity:a,window:w}){
+  const allowances={...goods,...groups};
   const names=Object.fromEntries(a.members.map(m=>[m.name,m.name]));
   const target='<label>Applies to<select name="scope"><option value="family">Everyone · per person</option><option value="one">One member</option></select></label><label hidden>Member<input name="member" list="op-names" maxlength="80" disabled></label>';
-  const rules=p.rules.map((r,i)=>'<div class="op-row"><div><strong>'+esc(r.member||'Everyone')+'</strong> · '+esc(jobs[r.key]||goods[r.key]||'Clock')+' · '+esc(String(r.key==='clock'?r.value.minutes+' min from '+clock(r.value.reset)+' UTC':r.value===true?'Open':r.value===false?'Paused':r.value))+'</div><button data-lift="'+i+'">Lift</button></div>').join('');
+  const rules=p.rules.map((r,i)=>'<div class="op-row"><div><strong>'+esc(r.member||'Everyone')+'</strong> · '+esc(jobs[r.key]||allowances[r.key]||'Clock')+' · '+esc(String(r.key==='clock'?r.value.minutes+' min from '+clock(r.value.reset)+' UTC':r.value===true?'Open':r.value===false?'Paused':r.value))+'</div><button data-lift="'+i+'">Lift</button></div>').join('');
   root.innerHTML=header+`
   <div class="op-row"><p>My word stands until I lift it. A personal order takes priority over a family rule. — Tiff</p><button id="op-close">Lock room</button></div>
   <p role="alert"></p>
   <datalist id="op-names">${options(names)}</datalist>
   <div class="op-grid">
    <form id="op-stock"><small>01 / THE COUNTER</small><h2>Shop allowances</h2>${target}
-    <label>Item<select name="key">${options(goods)}</select></label>
+    <label>Item or group<select name="key">${groups['group:joints']?'<optgroup label="Shared allowance">'+options(groups)+'</optgroup>':''}<optgroup label="Individual items">${options(goods)}</optgroup></select></label>
+    <p>${groups['group:joints']?'All joints combined gives each buyer one limit across all five varieties. Individual limits still apply within it.':'Deploy the latest Worker to set one limit across all joints.'}</p>
     <label>Units per person per cycle · 0 closes the shelf<input name="cap" type="number" min="0" max="1000000" required></label>
     <label><input type="checkbox" name="free"> Unlimited</label><button>Set allowance</button>
    </form>

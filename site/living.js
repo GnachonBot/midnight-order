@@ -192,7 +192,14 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
    if(tab==='shop'){
     const r=await post('allowance',{buyer:who()});
     const goods=[{sku:'product:molly',name:'Molly Pills'},...CFG.medicalSupplies,...CFG.greenhouseJoints,...CFG.shopEquipment];
-    body.innerHTML=empty('Next reset · '+stamp(r.window.end))+goods.map(g=>row(g.name,g.sku in r.limits?Math.max(0,r.limits[g.sku]-(r.used[g.sku]||0))+' of '+r.limits[g.sku]+' left':'Unlimited')).join('')+btn('shop-room','Visit Family Shop');
+    const pool='group:joints',pooled=pool in r.limits;
+    const left=k=>Math.max(0,r.limits[k]-(r.used[k]||0));
+    const summary=pooled?row('All joints combined',left(pool)+' of '+r.limits[pool]+' left'):'';
+    body.innerHTML=empty('Next reset · '+stamp(r.window.end))+summary+goods.map(g=>{
+     const limited=g.sku in r.limits;
+     if(pooled&&g.sku.startsWith('joint:'))return row(g.name,limited?Math.min(left(pool),left(g.sku))+' available · shared limit':'Shares joint limit');
+     return row(g.name,limited?left(g.sku)+' of '+r.limits[g.sku]+' left':'Unlimited');
+    }).join('')+btn('shop-room','Visit Family Shop');
    }
   }catch(e){if(my===revision)error(e.message);body.innerHTML=empty('Unable to load this section.');}
  }

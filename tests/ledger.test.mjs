@@ -3967,3 +3967,59 @@ test('Honours follow linked names and retain awards while standing follows curre
  assert.ok(!(await read()).badges.includes('standing'));
  assert.equal((await read()).badges.filter(b=>b==='trusted').length,1);
 });
+
+test('All joints combined pools five separate varieties, receipts, aliases and mixed baskets',async()=>{
+ const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+ const desk=(await admin({action:'read',days:1})).body;
+ const pool='group:joints',buyer='Joint Tester',actor='Sales Clerk';
+ assert.equal(desk.groups[pool],'All joints combined');
+ assert.ok(!(pool in desk.goods));
+ let revision=desk.policy.revision;
+ const rule=async(value,member='',key=pool)=>{
+  const r=await admin({action:'rule',key,member,value,revision:revision++});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+ };
+ const varieties=Object.keys(desk.goods).filter(k=>k.startsWith('joint:'));
+ assert.equal(varieties.length,5);
+ const codes='ABCDEFGHJKLMNPQRSTUVWXYZ';
+ let index=0;
+ const token=()=> 'MO-20261219-JNTPA'+codes[index++];
+ for(const sku of varieties){
+  const r=await call('/api/v2/stock',{id:token(),actor,sku,delta:30,reason:'Test delivery'});
+  assert.equal(r.status,200);
+ }
+ const sale=(counts,person=buyer,status='paid')=>call('/api/v2/shop-buy',{id:token(),actor,buyer:person,paymentStatus:status,
+  items:counts.map((quantity,i)=>({sku:varieties[i],quantity})).filter(i=>i.quantity)});
+ const info=async person=>(await call('/api/v2/allowance',{buyer:person})).body;
+ await rule(10);
+ const before=await s();
+ assert.equal((await sale([3,2],buyer,'unpaid')).status,200);
+ assert.equal((await sale([0,0,1,1,3],' joint  TESTER ')).status,200);
+ assert.equal((await info(buyer)).used[pool],10);
+ const after=await s();
+ for(const [i,qty] of [3,2,1,1,3].entries())assert.equal(after.stock[varieties[i]],before.stock[varieties[i]]-qty);
+ assert.equal(after.bank.balanceCents-before.bank.balanceCents,5000);
+ const denied=await sale([0,0,0,0,1]);
+ assert.equal(denied.status,409);assert.match(denied.body.error,/All joints combined.*0 left/);
+ assert.equal((await sale([6,5],'Second Tester')).status,409);
+ assert.deepEqual((await s()).stock,after.stock);
+ assert.deepEqual((await s()).bank,after.bank);
+ assert.equal((await sale([1,1],'Second Tester')).status,200);
+ await rule(3,'Tink');
+ assert.equal((await sale([2],'Tinkerbell Dexter')).status,200);
+ assert.equal((await sale([0,2],'Tink')).status,409);
+ assert.equal((await info('Tink')).used[pool],2);
+ await rule(1,'Tink',varieties[0]);
+ assert.equal((await sale([1],'Tink')).status,409);
+ assert.equal((await sale([0,1],'Tink')).status,200);
+ await rule(0,'Second Tester');
+ assert.equal((await sale([1],'Second Tester')).status,409);
+ await rule('unlimited','Second Tester');
+ assert.equal((await sale([11],'Second Tester')).status,200);
+ await rule(null,'Second Tester');
+ assert.equal((await info('Second Tester')).used[pool],13);
+ db.prepare("UPDATE mo_events SET created_at='2000-01-01T00:00:00Z' WHERE id LIKE 'MO-20261219-JNTPA%' AND kind='molly_buy'").run();
+ assert.equal((await info(buyer)).used[pool],0);
+ await rule(null);
+ assert.ok(!(pool in (await info(buyer)).limits));
+});
