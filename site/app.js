@@ -55,6 +55,10 @@ const GREENHOUSE_SUPPLIES=[
 ].map(x=>({sku:x.sku,name:String(x.name||x.sku),cost:Number(x.cost)||0}));
 GREENHOUSE_JOINTS.forEach(i=>skuMap.set(i.sku,i));
 GREENHOUSE_SUPPLIES.forEach(i=>skuMap.set(i.sku,i));
+const SHOP_EQUIPMENT=(Array.isArray(CFG.shopEquipment)?CFG.shopEquipment:[])
+  .filter(x=>x&&typeof x.sku==='string'&&x.sku.startsWith('gear:'))
+  .map(x=>({sku:x.sku,name:String(x.name||x.sku),cost:0}));
+SHOP_EQUIPMENT.forEach(i=>skuMap.set(i.sku,i));
 function listSkus(){return [...skuMap.entries()].map(([sku,i])=>({sku,name:i.name,cost:i.cost}));}
 function persist(){try{localStorage.setItem(localKey,JSON.stringify({name:S.name,refs:S.refs}))}catch{}}
 function notify(text,type=''){let t=$('toast');t.textContent=text;t.className='toast show '+type;clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),6500);}
@@ -2460,6 +2464,7 @@ function stockPage(){
   const all=listSkus(),productRows=all.filter(x=>x.sku.startsWith('product:')),
     ingredientRows=all.filter(x=>x.sku.startsWith('ing:')),
     medicalRows=all.filter(x=>x.sku.startsWith('med:')),
+    shopEquipmentRows=all.filter(x=>x.sku.startsWith('gear:')),
     jointRows=all.filter(x=>x.sku.startsWith('joint:')),
     greenhouseSupplyRows=all.filter(x=>['ing:rolling_paper','ing:water','ing:plant_nutrition'].includes(x.sku)),c=cokeEstimateInfo();
   const table=items=>`<div class="history-table-wrap"><table class="history-table stock-items-table">
@@ -2471,6 +2476,12 @@ function stockPage(){
 <section class="card card-pad"><h3 class="panel-title">Finished products</h3>${table(productRows)}</section>
 <section class="card card-pad"><h3 class="panel-title">Ingredients and supplies</h3>${table(ingredientRows)}</section>
 </div>
+<section class="card card-pad" style="margin-top:19px">
+  <div class="history-tools"><h3 class="panel-title">⛨ FAMILY SHOP • ARMOUR PLATES STOCK</h3>
+    <button type="button" class="button button-quiet" data-go="shop">Open Family Shop →</button></div>
+  <p class="panel-desc">Armour Plates sell for $900 each. Set or add whole-number stock here before a sale. Shop plates are separate from the Iron Armoury clock-out ledger.</p>
+  ${table(shopEquipmentRows)}
+</section>
 <section class="card card-pad medical-stock-page">
   <div class="history-tools"><h3 class="panel-title">✚ TINK'S MEDICAL BAY • CURRENT STOCK</h3>
     <button type="button" class="button button-quiet" data-go="medical">Open Medical Bay →</button></div>
