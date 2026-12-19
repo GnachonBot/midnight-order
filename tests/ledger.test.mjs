@@ -1479,7 +1479,7 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
   assert.match(html,/dossier-world\.js\?v=megan-dossier-v1-20261215/);
-  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
   assert.match(html,/dossier-particles\.js\?v=dossier-particles-v5-20261214/);
   assert.match(html,/dossier-particles\.css\?v=dossier-particles-v5-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
@@ -2219,7 +2219,7 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.ok(profile.history.length<4000);
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
   assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
@@ -2343,7 +2343,7 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-file-body \.dossier-game-room-stage:has\(\.mo-room-portrait\)/);
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
-  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
   assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
 });
 
@@ -2419,7 +2419,7 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
   assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
-  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
 
@@ -3666,8 +3666,8 @@ test('Rick classified dossier fits the family editor and preserves distinct Hobo
  assert.ok(r.unabridged.includes('A Hobo husband.'));
  assert.ok(r.unabridged.includes('And his Hobo wife to come home to.'));
  assert.match(r.unabridged,/THE SILENCE HAS NOT BEEN BROKEN/);
- assert.match(html,/rick-dossier\.js\?v=armour-plates-900-v1-20261219/);
- assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+ assert.match(html,/rick-dossier\.js\?v=rick-archive-v1-20261218/);
+ assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
 });
 test('Rick supplied dossier overrides older D1 stories while respecting later family edits and custom HD photos',()=>{
  const src=readFileSync(new URL('../site/rick-dossier.js',import.meta.url),'utf8');
