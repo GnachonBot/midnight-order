@@ -223,7 +223,7 @@ test('History offers report Delete buttons without enabling deletion of audit re
   assert.match(app,/data-delete-id/);assert.match(app,/function deleteReport/);
   assert.match(app,/action==="deleted"/);assert.match(app,/Delete cancelled/);
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
 });
 
 test('Named supply reimbursement is NOT PAID until $ is actually sent, with explicit payee',async()=>{
@@ -1479,7 +1479,7 @@ test('Immersive dossiers render eight career-themed rooms with click-only chapte
   const world=readFileSync(new URL('../site/dossier-world.js',import.meta.url),'utf8');
   assert.match(html,/data-view="dossiers"/);
   assert.match(html,/dossier-world\.js\?v=megan-dossier-v1-20261215/);
-  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
+  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
   assert.match(html,/dossier-particles\.js\?v=dossier-particles-v5-20261214/);
   assert.match(html,/dossier-particles\.css\?v=dossier-particles-v5-20261214/);
   assert.match(app,/return \['tiff','rick','megan',\.\.\.other\]/);
@@ -1660,7 +1660,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   }
   assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">6<\/span>/);
   assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.match(html,/config\.js\?v=medical-six-v2-20261215/);
+  assert.match(html,/config\.js\?v=armour-plates-900-v1-20261219/);
 });
 
 test("Medical Bay paid receipts update stock, joint bank and payment ledger together",async()=>{
@@ -1738,7 +1738,7 @@ test("Medical Bay UI prices, reports, bank timeline and Tink dossier share one l
   assert.match(app,/ENTER THE MEDICAL BAY/);
   assert.match(css,/medical-buy-price/);
   assert.match(css,/medical-line-total/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
 });
 
 test("Bandages cost $10 and Medical Bay Discord colours match regular purchase receipts",async()=>{
@@ -2063,7 +2063,7 @@ test("Glitch Logistics frontend includes responsive job board, accessible glitch
   const css=readFileSync(new URL('../site/logistics.css',import.meta.url),'utf8');
   assert.match(html,/data-view="logistics"/);
   assert.match(html,/logistics\.css\?v=logistics-v1-20261215/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
   assert.match(app,/function logisticsPage\(/);
   assert.match(app,/function logisticsDossierMarkup/);
   assert.match(app,/function logisticsSaveJob/);
@@ -2157,7 +2157,7 @@ test("Tiff's Alchemist Chamber replaces the Molly navigation but preserves RP pr
   assert.match(index,/data-view="molly"/);
   assert.match(index,/Tiff’s Alchemist Chamber/);
   assert.match(index,/alchemist-chamber\.css\?v=alchemist-v1-20261215/);
-  assert.match(index,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(index,/app\.js\?v=armour-plates-900-v1-20261219/);
   assert.match(app,/molly:"Tiff's Alchemist Chamber"/);
   assert.match(app,/function alchemistHeroMarkup\(\)/);
   assert.match(app,/function production\(product,enteringAlchemy=false\)/);
@@ -2219,8 +2219,8 @@ test("Megan Dexter's complete RP dossier is separated into biography and pre-fam
   assert.ok(profile.history.length<4000);
   assert.match(profile.photo,/assets\/megan-dexter-portrait-hd\.webp$/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
-  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
   assert.match(app,/function dossierPagedText/);
   assert.match(css,/white-space:pre-line/);
   assert.match(app,/maxlength="1600"/);
@@ -2276,7 +2276,7 @@ test("Tiff's supplied photo is bundled as a real WebP portrait for her Rank 01 d
   assert.equal(image.subarray(0,4).toString(),'RIFF');
   assert.equal(image.subarray(8,12).toString(),'WEBP');
   assert.match(app,/tiff:'https:\/\/gnachonbot\.github\.io\/midnight-order\/assets\/tiff-portrait-hd\.webp'/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
 });
 test("Tiff's official portrait appears by default but an existing custom D1 picture takes priority",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
@@ -2343,8 +2343,8 @@ test("All dossier room portraits have a substantially larger image on desktop an
   assert.match(css,/\.dossier-game-file-body \.dossier-game-room-stage:has\(\.mo-room-portrait\)/);
   assert.match(css,/\.dossier-game-room-stage \.mo-room-portrait img/);
   assert.match(css,/object-position:center 27%/);
-  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
 });
 
 test("Six uploaded full-resolution personnel portraits preserve their original image sizes",()=>{
@@ -2369,7 +2369,7 @@ test("Six uploaded full-resolution personnel portraits preserve their original i
 test("Tink, David and updated Ana get their own HD dossier portraits without erasing custom photos",()=>{
   const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
-  assert.ok(html.includes('app.js?v=rick-archive-v1-20261218'));
+  assert.ok(html.includes('app.js?v=armour-plates-900-v1-20261219'));
   const official={
     tink:'https://gnachonbot.github.io/midnight-order/assets/tink-portrait-hd.webp',
     david:'https://gnachonbot.github.io/midnight-order/assets/david-portrait-hd.webp',
@@ -2418,8 +2418,8 @@ test("Dossier uses HD files for every supplied photo and preserves custom D1 ima
   assert.match(app,/fetchpriority="high"/);
   assert.match(css,/image-rendering:auto/);
   assert.match(css,/filter:none/);
-  assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
-  assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
+  assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
+  assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
   assert.match(html,/megan-dossier\.js\?v=hd-portraits-v4-20261215/);
 });
 
@@ -2720,7 +2720,7 @@ test("Ana Dexter's Knightmare file preserves every chapter and fits the dossier 
   assert.ok(ana.description.includes('\n\n')&&ana.history.includes('\n\n'),'Keep paragraphs for dossier paging');
   assert.ok(ana.description.length<=1600&&ana.history.length<=4000,'Respect existing Cloudflare save limits');
   assert.ok(html.includes('ana-dossier.js?v=ana-story-v1-20261216'));
-  assert.ok(html.includes('app.js?v=rick-archive-v1-20261218'));
+  assert.ok(html.includes('app.js?v=armour-plates-900-v1-20261219'));
   assert.match(app,/function dossierPagedText/);
 });
 test("Ana's official story supersedes older D1 drafts, not newer edits or personal portrait uploads",()=>{
@@ -3210,7 +3210,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  const iron=readFileSync(new URL('../site/ironcloud.js',import.meta.url),'utf8');
  const worker=readFileSync(new URL('../worker/midnight-order-worker.mjs',import.meta.url),'utf8');
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
- assert.match(html,/family-shop\.js\?v=molly-100-v1-20261217/);
+ assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
  assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
  assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
@@ -3300,14 +3300,14 @@ test('Free bandages stay zero cost in both client catalogue and authoritative Wo
 test('Free-bandage checkout uses a server-authoritative price handshake to prevent old Worker overcharges',async()=>{
  const response=await call('/api/v2/shop-catalog');
  assert.equal(response.status,200,JSON.stringify(response.body));
- assert.equal(response.body.priceRulesVersion,'molly-100-v1');
+ assert.equal(response.body.priceRulesVersion,'armour-plates-900-v1');
  assert.equal(response.body.prices['med:bandages'],0);
  assert.equal(response.body.prices['product:molly'],10000);
  assert.equal(response.body.prices['med:morphine'],5000);
  assert.equal(response.body.prices['joint:og_kush'],1000);
  const client=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
  assert.ok(client.includes("S.api('shop-catalog')"));
- assert.ok(client.includes("v.priceRulesVersion==='molly-100-v1'"));
+ assert.ok(client.includes("v.priceRulesVersion==='armour-plates-900-v1'"));
  assert.ok(client.includes("S.items.every(item=>v.prices?.[item.sku]===item.price*100)"));
  assert.ok(client.includes("!S.ready"),'Do not permit checkout before Worker confirms all prices');
  assert.doesNotThrow(()=>new Function(client));
@@ -3315,7 +3315,7 @@ test('Free-bandage checkout uses a server-authoritative price handshake to preve
 
 test('Molly $100 receipts preserve bank arithmetic and reject the old price handshake',async()=>{
  const catalogue=(await call('/api/v2/shop-catalog')).body;
- assert.equal(catalogue.priceRulesVersion,'molly-100-v1');
+ assert.equal(catalogue.priceRulesVersion,'armour-plates-900-v1');
  assert.equal(catalogue.prices['product:molly'],10000);
  assert.equal(catalogue.prices['med:bandages'],0);
  assert.equal(catalogue.prices['med:morphine'],5000);
@@ -3324,8 +3324,8 @@ test('Molly $100 receipts preserve bank arithmetic and reject the old price hand
  const page=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
  assert.ok(client.includes("name:'Molly Pills',group:'molly',price:100"));
  assert.ok(client.includes('MOLLY <b>$100 EACH</b>'));
- assert.ok(client.includes("v.priceRulesVersion==='molly-100-v1'"));
- assert.match(page,/family-shop\.js\?v=molly-100-v1-20261217/);
+ assert.ok(client.includes("v.priceRulesVersion==='armour-plates-900-v1'"));
+ assert.match(page,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
 });
 
 test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command Centre navigation',()=>{
@@ -3666,8 +3666,8 @@ test('Rick classified dossier fits the family editor and preserves distinct Hobo
  assert.ok(r.unabridged.includes('A Hobo husband.'));
  assert.ok(r.unabridged.includes('And his Hobo wife to come home to.'));
  assert.match(r.unabridged,/THE SILENCE HAS NOT BEEN BROKEN/);
- assert.match(html,/rick-dossier\.js\?v=rick-archive-v1-20261218/);
- assert.match(html,/dossier-world\.css\?v=rick-archive-v1-20261218/);
+ assert.match(html,/rick-dossier\.js\?v=armour-plates-900-v1-20261219/);
+ assert.match(html,/dossier-world\.css\?v=armour-plates-900-v1-20261219/);
 });
 test('Rick supplied dossier overrides older D1 stories while respecting later family edits and custom HD photos',()=>{
  const src=readFileSync(new URL('../site/rick-dossier.js',import.meta.url),'utf8');
@@ -3705,6 +3705,6 @@ test('Unabridged Rick story opens inside existing dossier History without changi
  assert.match(app,/BACK TO FAMILY HISTORY/);
  assert.match(app,/dossierPagedText\(full\?archive:p\.history/);
  assert.match(css,/\.dossier-game-archive-switch/);
- assert.match(html,/app\.js\?v=rick-archive-v1-20261218/);
+ assert.match(html,/app\.js\?v=armour-plates-900-v1-20261219/);
  assert.doesNotThrow(()=>new Function(app));
 });
