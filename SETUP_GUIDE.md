@@ -1,6 +1,16 @@
 # Midnight Order RP — Molly Sales, Coke Pay & D Collection Reminders
 
 
+## 19 December 2026 — Family Shop Armour Plates ($900 each)
+
+**Armour Plates** are now available in **Family Shop → ARMOUR** at **$900 each** (fixed server-side price, 90,000 cents). Other prices remain unchanged: Molly $100, joints $10, other medical supplies $50, bandages free.
+
+Their shared shop stock is tracked as `gear:armour_plate`, separate from the **Iron Armoury custody and repair ledger**. Before the first sale, open **Stock inventory → Family Shop • Armour Plates Stock** and add or set the correct number of plates on hand. Each completed shop sale removes the chosen quantity in one transaction. A paid sale credits the dollar joint bank, while unpaid/pending sales stay on Payments as amounts owed to the group. A free bandage in the same cart does not increase the total. Overselling and duplicate sale requests are rejected.
+
+The updated shop checks `/api/v2/shop-catalog` for `priceRulesVersion: armour-plates-900-v1` and verifies all server-side prices before enabling checkout. **Deploy the latest [Cloudflare Worker](worker/midnight-order-worker.mjs)** to the existing Worker; GitHub Pages alone only publishes the new interface. Retain the `DB` binding and existing secrets and cron. No D1 schema reset, new database or migration is required for this additional stock SKU.
+
+
+
 ## 18 December 2026 — Family heist shares and Rick's Iron Armoury
 
 **Megan's heists now start with a separate 20% family cut of cash and
