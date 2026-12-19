@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS mo_david_people (
 -- Existing installs create this table lazily; no database reset is needed.
 CREATE TABLE IF NOT EXISTS mo_david_categories (
   id TEXT PRIMARY KEY,
+  default_icon TEXT NOT NULL DEFAULT 'pin',
   kind TEXT NOT NULL,
   name TEXT NOT NULL,
   created_by TEXT NOT NULL,

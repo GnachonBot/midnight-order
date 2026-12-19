@@ -631,6 +631,7 @@ const MO_DAVID_PIN_CATEGORIES=new Set(['handoff','turf','selling','meeting','saf
 const MO_DAVID_ENTITY_TYPES=new Set(['person','gang','group']);
 const MO_DAVID_CATEGORIES_TABLE=`CREATE TABLE IF NOT EXISTS mo_david_categories (
   id TEXT PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,
+  default_icon TEXT NOT NULL DEFAULT 'pin',
   created_by TEXT NOT NULL,created_at TEXT NOT NULL
 )`;
 const MO_DAVID_MARKER_ICONS=new Set([
@@ -642,6 +643,11 @@ async function moDavidEnsure(env){
   await env.DB.prepare(MO_DAVID_PINS_TABLE).run();
   await env.DB.prepare(MO_DAVID_PEOPLE_TABLE).run();
   await env.DB.prepare(MO_DAVID_CATEGORIES_TABLE).run();
+  const categoryCols=(await env.DB.prepare('PRAGMA table_info(mo_david_categories)').all()).results||[];
+  if(!categoryCols.some(c=>c.name==='default_icon')){
+    try{await env.DB.prepare("ALTER TABLE mo_david_categories ADD COLUMN default_icon TEXT NOT NULL DEFAULT 'pin'").run();}
+    catch(e){if(!/duplicate column name/i.test(String(e)))throw e;}
+  }
   // Existing production databases already have the original table.
   // Add only the new optional style columns; never drop/rebuild RP records.
   const columns=(await env.DB.prepare('PRAGMA table_info(mo_david_pins)').all()).results||[];
@@ -696,9 +702,9 @@ async function moDavidList(env,origin){
   const [pinRows,peopleRows,categoryRows]=await Promise.all([
     env.DB.prepare('SELECT * FROM mo_david_pins ORDER BY updated_at DESC,id DESC LIMIT 500').all(),
     env.DB.prepare('SELECT * FROM mo_david_people ORDER BY updated_at DESC,id DESC LIMIT 300').all(),
-    env.DB.prepare('SELECT id,kind,name FROM mo_david_categories ORDER BY name LIMIT 250').all()
+    env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories ORDER BY name LIMIT 250').all()
   ]);
-  return json({ok:true,feature:'david-city-intelligence',
+  return json({ok:true,feature:'david-city-intelligence',categoryIcons:true,
     pins:(pinRows.results||[]).map(moDavidParsePin),
     people:(peopleRows.results||[]).map(moDavidParsePerson),
     categories:categoryRows.results||[],
@@ -718,16 +724,18 @@ function moDavidCoordinates(n,label){
 async function moDavidCategorySave(env,body,origin){
   const actor=name(body.actor),kind=body.kind;
   assert(kind==='pin'||kind==='file','Choose a map or dossier category');
+  const defaultIcon=kind==='pin'?(body.defaultIcon??'pin'):'pin';
+  assert(MO_DAVID_MARKER_ICONS.has(defaultIcon),'Choose a registered map icon');
   const label=mo2Text(body.name,45,'Category name',true);
   const slug=label.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
     .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
   assert(slug.length>=2&&slug.length<=42,'Use a category name with at least two letters or numbers');
   const id=kind+'-'+slug;
   await moDavidEnsure(env);
-  await env.DB.prepare('INSERT OR IGNORE INTO mo_david_categories(id,kind,name,created_by,created_at) VALUES(?,?,?,?,?)')
-    .bind(id,kind,label,actor,new Date().toISOString()).run();
-  const record=await env.DB.prepare('SELECT id,kind,name FROM mo_david_categories WHERE id=?').bind(id).first();
-  return json({ok:true,category:record,noBankChange:true,noStockChange:true},200,origin);
+  const inserted=await env.DB.prepare('INSERT OR IGNORE INTO mo_david_categories(id,kind,name,created_by,created_at,default_icon) VALUES(?,?,?,?,?,?)')
+    .bind(id,kind,label,actor,new Date().toISOString(),defaultIcon).run();
+  const record=await env.DB.prepare('SELECT id,kind,name,default_icon AS defaultIcon FROM mo_david_categories WHERE id=?').bind(id).first();
+  return json({ok:true,category:record,alreadyProcessed:!inserted.meta.changes,noBankChange:true,noStockChange:true},200,origin);
 }
 function moDavidImage(raw){
   assert(typeof raw==='string','Use a valid dossier picture');
@@ -764,10 +772,10 @@ async function moDavidSave(env,body,origin){
   let params,columns,values,updates,table;
   if(kind==='pin'){
     const category=body.category;
-    let allowed=MO_DAVID_PIN_CATEGORIES.has(category);
+    let allowed=MO_DAVID_PIN_CATEGORIES.has(category),defaultIcon='pin';
     if(!allowed&&typeof category==='string'&&category.startsWith('pin-')){
-      const found=await env.DB.prepare("SELECT id FROM mo_david_categories WHERE id=? AND kind='pin'").bind(category).first();
-      allowed=!!found;
+      const found=await env.DB.prepare("SELECT id,default_icon FROM mo_david_categories WHERE id=? AND kind='pin'").bind(category).first();
+      allowed=!!found;defaultIcon=found?.default_icon||'pin';
     }
     assert(allowed,'Unknown city intelligence pin category');
     const x=moDavidCoordinates(body.x,'Map X'),y=moDavidCoordinates(body.y,'Map Y');
@@ -776,7 +784,7 @@ async function moDavidSave(env,body,origin){
     const details=mo2Text(body.details??'',3500,'Pin intelligence');
     const sourceInfo=mo2Text(body.sourceInfo??old?.source_info??'',1200,'How you found the information');
     const tags=moDavidArray(body.tags,'search tags',12,45);
-    const icon=body.icon??'pin',color=body.color??'#4c9cad';
+    const icon=body.icon??(old?.category===category?old.marker_icon:defaultIcon),color=body.color??old?.marker_color??'#4c9cad';
     assert(typeof icon==='string'&&MO_DAVID_MARKER_ICONS.has(icon),
       'Choose a registered map pin symbol');
     assert(typeof color==='string'&&/^#[0-9a-fA-F]{6}$/.test(color),

@@ -4080,3 +4080,29 @@ test('Correct Delirium to an exact count, preserving history, money, stock and o
  assert.deepEqual(current.bank,ledger.bank);
  assert.deepEqual(current.stock,ledger.stock);
 });
+
+test("David's map shares category defaults and preserves pin overrides",async()=>{
+  const category={kind:'pin',name:'Rooftop Watches',actor:'David RP',defaultIcon:'eye'};
+  const create=body=>call('/api/v2/david-category-save',body);
+  assert.equal((await create({...category,defaultIcon:'unknown'})).status,422);
+  const saved=await create(category);
+  assert.equal(saved.status,200);
+  const id=saved.body.category.id;
+  const duplicate=await create({...category,defaultIcon:'radio'});
+  assert.equal(duplicate.body.category.defaultIcon,'eye');
+  assert.equal(duplicate.body.alreadyProcessed,true);
+  const pin={id:'MO-20261219-EYEAAA',kind:'pin',title:'Lookout',category:id,x:4300,y:5900,
+    district:'Los Santos',faction:'',sourceInfo:'',details:'Scout report.',tags:[],
+    confidence:'reported',actor:'David RP',revision:0,color:'#112233'};
+  const save=body=>call('/api/v2/david-save',body);
+  assert.equal((await save(pin)).body.record.icon,'eye');
+  const override={...pin,id:'MO-20261219-EYEBBB'};
+  const custom=await save({...override,icon:'star'});
+  assert.equal(custom.body.record.icon,'star');
+  const edit=await save({...override,title:'Updated lookout',revision:custom.body.record.revision});
+  assert.equal(edit.body.record.icon,'star');
+  const intel=(await call('/api/v2/david-intel')).body;
+  assert.equal(intel.categoryIcons,true);
+  assert.equal(intel.categories.find(c=>c.id===id).defaultIcon,'eye');
+  assert.equal(intel.pins.find(p=>p.id===pin.id).icon,'eye');
+});
