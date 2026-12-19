@@ -83,7 +83,7 @@ function diDraw(){
       '<header class="di-command-head"><div class="di-command-title">'+
         '<span class="di-kicker">MIDNIGHT ORDER / DAVID // SCOUT ARCHIVE</span>'+
         '<h2>CITY <em>INTELLIGENCE</em></h2>'+
-        '<p>Shared GTA V field records • Everyone in the family can contribute</p></div>'+
+        '<p>Put a pin where you saw it. Give me a name, a source and the details you’d trust your life to. — David</p></div>'+
         '<nav class="di-main-tabs" aria-label="Intelligence workspace">'+
           '<button class="di-main-tab" data-di-tab="pins" type="button">⌖ LIVE MAP</button>'+
           '<button class="di-main-tab" data-di-tab="people" type="button">♙ PEOPLE / GANGS / GROUPS</button>'+
@@ -481,7 +481,7 @@ function diEditorMarkup(){
   return '<form class="di-editor" id="di-editor-form"><div class="di-editor-title">'+
     '<span class="di-kicker">DAVID // '+(r.revision?"UPDATE INTELLIGENCE":"NEW CLASSIFIED ENTRY")+'</span>'+
     '<h3>'+(people?"People, gangs & groups dossier":"Map pin intelligence")+'</h3>'+
-    '<p>Shared RP records. Your name is credited; existing records are revision-protected.</p></div>'+
+    '<p>Sign your report. If someone got there first, read their changes before filing yours.</p></div>'+
     common+(people?personfields:pinfields)+
     '<div class="di-editor-actions"><button class="button" id="di-save" type="submit">✓ Save intelligence</button>'+
       '<button class="button button-quiet" data-di-action="cancel" type="button">Cancel</button></div></form>';

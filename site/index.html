@@ -31,13 +31,15 @@
   <script src="ana-dossier.js?v=ana-story-v1-20261216" defer></script>
   <script src="dossier-particles.js?v=dossier-particles-v5-20261214" defer></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-  <script src="david-intel.js?v=david-directory-v5-20261216" defer></script>
-  <script src="megan-heists.js?v=family-cut-v1-20261218" defer></script>
-  <script src="iron-armoury.js?v=iron-armoury-v1-20261218" defer></script>
-  <script src="ironcloud.js?v=family-only-v1-20261218" defer></script>
-  <script src="family-shop.js?v=armour-plates-900-v1-20261219" defer></script>
-  <script src="ana-garage.js?v=heist-garage-v3-20261217" defer></script>
-  <script src="app.js?v=armour-plates-900-v1-20261219" defer></script>
+  <script src="david-intel.js?v=david-directory-v5-20261216&amp;office=1" defer></script>
+  <script src="megan-heists.js?v=family-cut-v1-20261218&amp;office=1" defer></script>
+  <script src="iron-armoury.js?v=iron-armoury-v1-20261218&amp;office=1" defer></script>
+  <script src="ironcloud.js?v=family-only-v1-20261218&amp;office=1" defer></script>
+  <script src="family-shop.js?v=armour-plates-900-v1-20261219&amp;office=1" defer></script>
+  <script src="ana-garage.js?v=heist-garage-v3-20261217&amp;office=1" defer></script>
+  <link rel="stylesheet" href="operations.css?v=office1" />
+  <script src="operations.js?v=office1" defer></script>
+  <script src="app.js?v=armour-plates-900-v1-20261219&amp;office=1" defer></script>
 </head>
 <body>
   <div class="layout">
@@ -45,10 +47,11 @@
       <div class="brand-block">
         <img src="assets/midnight-order-logo.webp" alt="Midnight Order clock and wordmark" class="sidebar-logo" />
         <div class="brand-rule"></div>
-        <div class="brand-small">THE OPERATIONS DESK <span>•</span> ROLEPLAY</div>
+        <div class="brand-small">THE OPERATIONS DESK <span>•</span> FAMILY ONLY</div>
       </div>
       <nav class="nav" id="nav">
         <div class="nav-label">COMMAND CENTRE</div>
+        <button class="nav-item" data-view="operations" type="button"><span class="nav-icon">♜</span><span>Tiff’s Operation Room</span><span class="nav-tag">LOCK</span></button>
         <button class="nav-item selected" data-view="dashboard" type="button"><span class="nav-icon">◈</span><span>Overview</span></button>
         <button class="nav-item" data-view="logistics" type="button"><span class="nav-icon">⌁</span><span>Glitch's Logistics</span><span class="nav-tag">OPS</span></button>
         <button class="nav-item" data-view="david" type="button"><span class="nav-icon">⌖</span><span>David’s City Intelligence</span><span class="nav-tag">MAP</span></button>
@@ -90,13 +93,13 @@
         <div class="topbar-right">
           <button id="refresh-now" class="manual-refresh" type="button" title="Refresh stock and bank now (automatic updates run every 5 minutes)" aria-label="Refresh stock and bank now">↻ <span>Refresh</span></button>
           <div class="connection-status" id="connection-status"><span class="status-light"></span><span>Checking Discord link</span></div>
-          <label class="identity-field" for="rp-name"><span>YOUR RP NAME</span><input id="rp-name" maxlength="50" placeholder="Type your name" autocomplete="nickname" aria-label="Your roleplay name for Discord reports" /></label>
+          <label class="identity-field" for="rp-name"><span>SIGN YOUR NAME</span><input id="rp-name" maxlength="50" placeholder="Type your name" autocomplete="nickname" aria-label="Your roleplay name for Discord reports" /></label>
         </div>
       </header>
       <main id="app" tabindex="-1" aria-live="off">
         <div class="loading"><div class="loading-ring"></div>Opening the operations desk…</div>
       </main>
-      <footer class="footer"><span>MIDNIGHT ORDER</span><span>✦</span><span>ROLEPLAY OPERATIONS</span><span class="footer-right">Entries use the name typed above · no login required</span></footer>
+      <footer class="footer"><span>MIDNIGHT ORDER</span><span>✦</span><span>ROLEPLAY OPERATIONS</span><span class="footer-right">Sign each entry in your own name · private office by invitation</span></footer>
     </div>
   </div>
   <div class="mobile-shade" id="mobile-shade" hidden></div>

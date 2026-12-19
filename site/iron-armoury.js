@@ -39,8 +39,8 @@ function render(){
  app.innerHTML='<main id="iron-armoury-root" class="ia-root">'+
   '<header class="ia-head"><div><span class="ia-kicker">MIDNIGHT ORDER // RICK / IRONKEEPER</span>'+
    '<h1>THE <em>IRON</em> ARMOURY</h1>'+
-   '<p>VIRTUAL VAULT ACCESS // INVENTORY • EQUIPMENT CUSTODY • REPAIR WORKSHOP</p></div>'+
-   '<div class="ia-security"><span>⌬</span><strong>IRONKEEPER</strong><small>VAULT LOG // GTA RP</small></div></header>'+
+   '<p>My rule’s simple. If you walk out with it, I want your name on it. Bring it back broken and we’ll talk. — Rick</p></div>'+
+   '<div class="ia-security"><span>⌬</span><strong>IRONKEEPER</strong><small>VAULT LOG // SIGNED</small></div></header>'+
   '<section class="ia-metrics" aria-label="Armoury inventory totals">'+
   [['LOCKER INVENTORY',stored,'▣'],['READY TO ISSUE',available,'✧'],
    ['CLOCKED OUT',outstanding,'⇢'],['UNDER REPAIR',repairs,'⚒']].map((x,i)=>
@@ -51,7 +51,7 @@ function render(){
    '<button type="button" class="ia-button" id="ia-category-add">◇ CUSTOM CATEGORY</button>'+
    '<button type="button" class="ia-button" id="ia-sync">↻ RELOAD VAULT</button></div>'+
    '<div class="ia-status"><span class="ia-led"></span>'+(A.ready?'D1 VAULT SYNCED':'ARCHIVE NOT CONNECTED')+
-   '<small>Fictional GTA V RP equipment only</small></div></div>'+
+   '<small>Loan gear only • buy plates at the Family Shop</small></div></div>'+
   '<nav class="ia-tabs" aria-label="Armoury sections">'+
    [['vault','▣ THE VAULT'],['issued','⇢ OUT ON LOAN'],['repairs','⚒ REPAIR BAY'],
     ['history','☷ VAULT AUDIT']].map(([id,label])=>
@@ -224,7 +224,7 @@ function showModal(){
      [['ready','Ready'],['used','Used'],['damaged','Damaged']].map(([v,l])=>option(v,l,d.condition)).join('')+'</select></label>'+
      field('ia-location','LOCKER / STORAGE LOCATION',d.location,'text','maxlength="100"')+'</div>'+
    field('ia-attachments','ATTACHMENTS / MODS (COMMA SEPARATED)',(d.attachments||[]).join(', '),'text','maxlength="1300"')+
-   area('ia-notes','RP EQUIPMENT NOTES',d.notes,1200)+
+   area('ia-notes','EQUIPMENT NOTES',d.notes,1200)+
    (m.record?'<label class="ia-check"><input type="checkbox" id="ia-active"'+(d.active?' checked':'')+'> ACTIVE EQUIPMENT FILE</label>':
     field('ia-opening','INITIAL STOCK (WHOLE ITEMS)','0','number','min="0" max="1000000" step="1"'));
  }else if(m.mode==='stock'){
@@ -235,9 +235,9 @@ function showModal(){
      area('ia-reason','WHY IS THE STOCK CHANGING? *','',350);
  }else if(m.mode==='checkout'){
    html+='<p class="ia-form-note">'+num(item.available)+' items available to issue.</p>'+
-    field('ia-person','ISSUED TO / RP CHARACTER','', 'text','maxlength="70" required')+
+    field('ia-person','ISSUED TO / MEMBER','', 'text','maxlength="70" required')+
     field('ia-quantity','QUANTITY TO CLOCK OUT',1,'number','min="1" max="'+item.available+'" step="1"')+
-    area('ia-purpose','RP REASON / ASSIGNMENT','',400);
+    area('ia-purpose','REASON / ASSIGNMENT','',400);
  }else if(m.mode==='checkin'){
    html+='<p class="ia-form-note">Currently held by '+esc(m.record.person)+'. '+num(m.record.remaining)+' left to return.</p>'+
      field('ia-quantity','QUANTITY COMING BACK',m.record.remaining,'number','min="1" max="'+m.record.remaining+'" step="1"')+

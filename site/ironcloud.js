@@ -22,9 +22,9 @@ function html(){
   '<div class="ic-scanlines" aria-hidden="true"></div>'+
   '<header class="ic-head"><div><span class="ic-eyebrow">MIDNIGHT_ORDER://IRONKEEPER/RICK</span>'+
    '<h1>IRON<span>CLOUD</span><small> v.DLR</small></h1>'+
-   '<p>INTERNAL DELIRIUM NETWORK // ENCRYPTED RP TREASURY ARCHIVE</p></div>'+
+   '<p>I count the family’s D here. Keep your own cut in your pocket. — Rick</p></div>'+
    '<div class="ic-head-status"><span class="ic-led"></span> '+(C.error?'LINK FAILURE':'SYSTEM READY')+
-   '<small>DEFICTIONALISED RP TERMINAL • NO REAL WALLETS</small></div></header>'+
+   '<small>FAMILY RESERVE • DELIRIUM ONLY</small></div></header>'+
   '<section class="ic-overview">'+
    '<article class="ic-balance"><div><span>SHARED DELIRIUM VAULT</span><small>LIVE RECONCILED D1 LEDGER</small></div>'+
     '<strong>'+fmt(d.balance)+' <em>D</em></strong><small>AVAILABLE • '+fmt(Math.max(0,d.balance-pending))+
@@ -49,7 +49,7 @@ function html(){
      '</small><small>'+when(e.createdAt)+' • '+safe(e.sourceId)+'</small></div></article>').join(''):
      '<p class="ic-empty">No Delirium transactions recorded. The ledger starts at 0 D.</p>')+
     '</div></aside></div>'+
-  '<footer class="ic-foot">[ IRONCLOUD :: RP NAMES ARE SELF-REPORTED ] &nbsp; // &nbsp; NO DOLLAR BANK TRANSFERS &nbsp; // &nbsp; NEVER ENTER REAL CRYPTO KEYS</footer></div>';
+  '<footer class="ic-foot">[ IRONCLOUD :: SIGN EVERY MOVEMENT ] &nbsp; // &nbsp; NO DOLLAR BANK TRANSFERS &nbsp; // &nbsp; NEVER ENTER REAL CRYPTO KEYS</footer></div>';
  root().addEventListener('click',handleClick);
  root().addEventListener('submit',e=>{if(e.target.id==='ic-form'){e.preventDefault();void submit();}});
  panel();
@@ -85,7 +85,7 @@ function panel(){
     '<p class="ic-empty">No wallets registered yet.</p>')+'</section>';
  }else if(C.tab==='collect'){
   box.innerHTML='<div class="ic-panel-head"><span>SYS.COLLECTION/5H</span><h2>DELIRIUM COLLECTION</h2>'+
-   '<p>The existing Collect D timer, Discord notice and five-hour reminder are preserved.</p></div>'+
+   '<p>Log the collection and I’ll send word when the next five hours are up.</p></div>'+
    '<div class="ic-timer">'+safe(countdown())+'</div>'+
    '<form id="ic-form" data-action="collect" class="ic-form">'+
     '<label>DELIRIUM RECEIVED <small>WHOLE D UNITS</small><input id="ic-collect-amount" type="number" min="0" max="100000000" step="1" value="0" required></label>'+

@@ -45,7 +45,7 @@ function render(){
  app.innerHTML='<div class="fs-root" id="family-shop-root">'+
    '<header class="fs-hero"><div><span class="fs-overline">THE MIDNIGHT ORDER / FAMILY STOREFRONT</span>'+
    '<h1>FAMILY <em>SHOP</em></h1>'+
-   '<p>One shared checkout for Tiff’s Molly, Tink’s Medical Bay supplies, Armour Plates and the Greenhouse’s finished joints.</p>'+
+   '<p>Tell me who’s buying. I’ll check their allowance and put the whole order on one receipt. — Tiff</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>⚗ MOLLY <b>$100 EACH</b></span>'+
     '<span>⛨ ARMOUR PLATES <b>$900 EACH</b></span>'+ 
@@ -61,7 +61,7 @@ function render(){
    '<aside class="fs-receipt"><span class="fs-receipt-subtitle">CLASSIFIED / CHECKOUT 001</span><h2>FAMILY RECEIPT</h2>'+
     '<div class="fs-basket" id="shop-lines"></div>'+
     '<div class="fs-total"><span>ORDER TOTAL</span><strong id="shop-total">$0.00</strong></div>'+
-    '<label class="fs-field">BUYING RP MEMBER<input type="text" maxlength="80" id="shop-buyer" placeholder="Who is buying?" required></label>'+
+    '<label class="fs-field">BUYER<input type="text" maxlength="80" id="shop-buyer" placeholder="Who is buying?" required></label>'+
     '<label class="fs-field">SELLING RP MEMBER<input type="text" maxlength="80" id="shop-seller" placeholder="Who made the sale?"></label>'+
     '<fieldset class="fs-payment"><legend>HAS THE GROUP RECEIVED PAYMENT?</legend>'+
       '<label class="fs-unpaid"><input name="shop-status" type="radio" value="unpaid" checked> <span>✕ NOT PAID • OWES THE GROUP</span></label>'+
@@ -85,6 +85,21 @@ function render(){
   }
  });
  $('shop-submit').addEventListener('click',()=>void submit());
+ const input=$('shop-buyer'),hint=document.createElement('p');
+ hint.setAttribute('aria-live','polite');input.parentElement.after(hint);
+ let timer;
+ input.oninput=()=>{
+  clearTimeout(timer);hint.textContent='';
+  const buyer=input.value.trim();if(!buyer||!S.allowances)return;
+  timer=setTimeout(async()=>{
+   try{
+    const a=await S.api('allowance',{method:'POST',body:JSON.stringify({buyer})});
+    if(input.value.trim()!==buyer)return;
+    const lines=S.items.filter(i=>i.sku in a.limits).map(i=>i.name+' '+Math.max(0,a.limits[i.sku]-(a.used[i.sku]||0))+' left');
+    hint.textContent=lines.length?lines.join(' • ')+' · Resets '+new Date(a.window.end).toLocaleString():'No limits on this name.';
+   }catch{hint.textContent='Allowances will be checked at the counter.';}
+  },350);
+ };
  $('shop-seller').value=document.getElementById('rp-name')?.value||'';
  products();update();
 }
@@ -106,12 +121,13 @@ async function verify(){
  if(!S.connected){S.error='Cloudflare is disconnected; shop checkout cannot save.';}
  else try{
    const v=await S.api('shop-catalog');
+   S.allowances=v.allowances===true;if($('shop-buyer')?.value)$('shop-buyer').oninput();
    S.ready=v.priceRulesVersion==='armour-plates-900-v1'&&
      S.items.every(item=>v.prices?.[item.sku]===item.price*100);
    S.error=S.ready?'':'The Cloudflare Worker has outdated Family Shop prices. Checkout is disabled until Armour Plates are $900, Molly $100 and bandages free on the server.';
  }catch(e){S.error='The updated Family Shop Worker has not been deployed. Checkout is disabled to prevent an incorrect charge: '+e.message;}
  const banner=$('shop-backend-status');
- if(banner){banner.textContent=S.error||(S.ready?'✓ Shared shop backend confirmed. Stock and bank receipts will save normally.':'');banner.classList.toggle('fs-backend-ok',S.ready);}
+ if(banner){banner.textContent=S.error||(S.ready?'✓ Prices checked • the shelves and books are open.':'');banner.classList.toggle('fs-backend-ok',S.ready);}
  update();
 }
 function click(e){

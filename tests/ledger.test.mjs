@@ -1389,7 +1389,7 @@ test('Family dossier roster names The Donna Tiff first, then underboss Rick and 
   assert.equal(r.body.profiles.find(p=>p.id==='tink').role,'Apothecary');
   assert.ok(Array.isArray(r.body.spending));
 });
-test('RP dossiers persist editable descriptions, histories and photos without touching stock, money or Discord',async()=>{
+test('RP dossiers persist editable descriptions, histories and photos with archive notices and no stock or money movement',async()=>{
   const before=await s(),n=posted.length,profileId='tiff';
   const r=await call('/api/v2/dossier',{
     actor:'Family Archivist',id:profileId,
@@ -1411,7 +1411,7 @@ test('RP dossiers persist editable descriptions, histories and photos without to
   const after=await s();
   assert.deepEqual(after.stock,before.stock);
   assert.deepEqual(after.bank,before.bank);
-  assert.equal(posted.length,n,'Editing a dossier must not spam financial Discord receipts');
+  assert.equal(posted.length,n+1);assert.ok(posted.slice(n).every(m=>m.embeds[0].color===0xd3ab69));
   const cleared=await call('/api/v2/dossier',{
     actor:'Family Archivist',id:profileId,
     description:'New description',history:'New history',photo:''
@@ -1985,7 +1985,7 @@ test("Glitch creates clickable job dossier with places, tools, storage backpack 
   const list=await call('/api/v2/logistics');
   assert.equal(list.status,200,JSON.stringify(list.body));
   assert.equal(list.body.jobs.find(x=>x.id===id).backpacks[0].storage,'Locker A3');
-  assert.equal(posted.length,posts,'Planning jobs must not send finance/stock Discord receipts');
+  assert.equal(posted.length,posts+1);assert.ok(posted.slice(posts).every(m=>m.embeds[0].color===0x02e1e6));
   const after=await s();
   assert.deepEqual(after.stock,before.stock);
   assert.deepEqual(after.bank,before.bank);
@@ -2479,7 +2479,7 @@ test("Any crew RP character can add searchable map pins and edit with safe revis
   assert.equal(state.pins.find(p=>p.id===examples[0].id).title,'East LS hand-off (rechecked)');
   assert.deepEqual((await s()).bank,before.bank);
   assert.deepEqual((await s()).stock,before.stock);
-  assert.equal(posted.length,n);
+  assert.equal(posted.length,n+4);assert.ok(posted.slice(n).every(m=>m.embeds[0].color===0x4285ff));
 });
 test("David's people dossiers link to map intel and retain other characters' edits",async()=>{
   const before=await s();
@@ -2608,7 +2608,7 @@ test("David's pins save individually selected SVG symbols and hex colours with r
   assert.equal((await call('/api/v2/david-save',{...data,revision:1})).status,409);
   assert.deepEqual((await s()).bank,initial.bank);
   assert.deepEqual((await s()).stock,initial.stock);
-  assert.equal(posted.length,numPosts);
+  assert.equal(posted.length,numPosts+2);assert.ok(posted.slice(numPosts).every(m=>m.embeds[0].color===0x4285ff));
 });
 test("David's marker symbol and colour fields reject unsupported or unsafe values",async()=>{
   const base={id:'MO-20261215-DAVPBA',kind:'pin',actor:'Ana RP',revision:0,
@@ -2778,7 +2778,7 @@ test("David's custom map categories and information sources persist with no bank
   assert.ok(intel.categories.some(c=>c.id==='pin-rival-hideouts'&&c.kind==='pin'));
   assert.deepEqual((await s()).bank,before.bank);
   assert.deepEqual((await s()).stock,before.stock);
-  assert.equal(posted.length,discordBefore);
+  assert.equal(posted.length,discordBefore+2);assert.ok(posted.slice(discordBefore).every(m=>m.embeds[0].color===0x4285ff));
 });
 test("David has interconnected person, gang and group dossiers with multiple categories and pictures",async()=>{
   const before=await s();
@@ -2915,7 +2915,7 @@ test("Megan heist plans support any named crew up to the server limit and exact 
  assert.equal((await call('/api/v2/megan-heist-delete',{id,revision:3,actor:'Megan RP'})).status,409);
  assert.deepEqual((await s()).bank,before.bank,'Split calculations never transfer bank funds');
  assert.deepEqual((await s()).stock,before.stock,'Heists never touch inventory');
- assert.equal(posted.length,postedBefore,'Heist plans do not send financial receipts');
+  assert.equal(posted.length,postedBefore+3);assert.ok(posted.slice(postedBefore).every(m=>m.embeds[0].color===0xf15491));
 });
 test("Megan heist payout validation rejects overallocated, duplicate or fractional cuts",async()=>{
  const base={id:'MO-20261217-HSTBAD',heistType:'fleeca',title:'Fleeca',
@@ -2987,7 +2987,7 @@ test("Ana's Garage saves custom purple drop and jump locations with safe revisio
  assert.equal((await call('/api/v2/ana-garage')).body.pins.some(p=>p.id==='MO-20261217-GARJMP'),false);
  assert.deepEqual((await s()).bank,initial.bank);
  assert.deepEqual((await s()).stock,initial.stock);
- assert.equal(posted.length,postedBefore);
+  assert.equal(posted.length,postedBefore+6);assert.ok(posted.slice(postedBefore).every(m=>m.embeds[0].color===0xb467fa));
 });
 test("Ana garage map rejects unsafe categories, invalid coordinates, and duplicate tags",async()=>{
  const base={id:'MO-20261217-GARBAD',revision:0,actor:'Ana RP',title:'RP test spot',
@@ -3799,4 +3799,111 @@ test('A free bandage bundled with a $900 Armour Plate creates a single $900 paid
  assert.equal(after.bank.balanceCents,before.bank.balanceCents+90000);
  assert.equal(after.stock['gear:armour_plate'],before.stock['gear:armour_plate']-1);
  assert.equal(after.stock['med:bandages'],before.stock['med:bandages']-1);
+});
+
+test('Donna credentials stay server-side, individual job orders override default, including payees',async()=>{
+ const path='/api/v2/operations';
+ assert.equal((await call(path,{action:'read',days:1})).status,503);
+ env.TIFF_PASSWORD='unit-test-secret';
+ assert.equal((await call(path,{password:'wrong',action:'read',days:1})).status,403);
+ const admin=b=>call(path,{...b,password:env.TIFF_PASSWORD});
+ const read=await admin({action:'read',days:7});
+ assert.equal(read.status,200,JSON.stringify(read.body).slice(0,150));
+ assert.deepEqual(Object.keys(read.body.goods),Object.keys((await call('/api/v2/shop-catalog')).body.prices));
+ assert.equal((await admin({action:'rule',key:'coke',member:'Test Member',value:false,revision:0})).status,200);
+ const report={id:'MO-20261219-JOBABC',actor:'Other',payee:' test  MEMBER ',product:'coke',batches:1,made:0,bricksHandedIn:1,ingredients:[]};
+ for(const url of ['/api/production','/api/v2/production'])assert.equal((await call(url,report)).status,403);
+ assert.equal((await admin({action:'rule',key:'coke',value:false,revision:0})).status,409);
+ assert.equal((await admin({action:'rule',key:'coke',value:false,revision:1})).status,200);
+ assert.equal((await admin({action:'rule',key:'coke',member:'Test Member',value:true,revision:2})).status,200);
+ assert.equal((await call('/api/v2/production',{...report,actor:'Test Member'})).status,200);
+ assert.equal((await call('/api/v2/production',{...report,id:'MO-20261219-JOBABD'})).status,403);
+ assert.ok(!JSON.stringify(posted).includes(env.TIFF_PASSWORD));
+});
+test('Allowances count paid, unpaid and free goods, protect mixed carts, and follow linked names',async()=>{
+ const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+ let rev=(await admin({action:'read',days:1})).body.policy.revision;
+ const set=async(key,value,member='')=>assert.equal((await admin({action:'rule',key,value,member,revision:rev++})).status,200);
+ const sku='gear:armour_plate',buyer='Test Buyer';
+ const sale=(id,items,who=buyer)=>call('/api/v2/shop-buy',{id:'MO-20261219-'+id,actor:'Seller',buyer:who,items,paymentStatus:'unpaid'});
+ await set(sku,1);
+ await set('med:bandages',0);
+ await set('product:molly',0);
+ const before=await s();
+ assert.equal((await sale('ORDABC',[{sku,quantity:1},{sku:'med:bandages',quantity:1}])).status,409);
+ assert.equal((await s()).stock[sku],before.stock[sku]);
+ assert.equal((await sale('ORDABD',[{sku,quantity:1}])).status,200);
+ assert.equal((await sale('ORDABE',[{sku,quantity:1}],' test   BUYER ')).status,409);
+ assert.equal((await call('/api/v2/molly-buy',{id:'MO-20261219-ORDABF',actor:who,quantity:1,source:buyer,paymentStatus:'paid'})).status,409);
+ await set(sku,2,buyer);
+ const info=(await call('/api/v2/allowance',{buyer})).body;
+ assert.equal(info.limits[sku],2);assert.equal(info.used[sku],1);
+ assert.equal((await admin({action:'clock',revision:rev++,minutes:240,reset:75})).status,200);
+ const {window}= (await admin({action:'read',days:7})).body;
+ assert.equal(Date.parse(window.end)-Date.parse(window.start),14400000);
+ assert.equal(new Date(window.end).getUTCMinutes(),15);
+ await set(sku,null,buyer);
+ assert.equal((await call('/api/v2/allowance',{buyer})).body.limits[sku],1);
+});
+test('Paid bonuses debit once, appear under recipient, send only one gold message',async()=>{
+ const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+ const bonus={action:'bonus',id:'MO-20261219-BNSABC',member:'Test Member',amount:345.67,reason:'Helped everyone'};
+ assert.equal((await admin(bonus)).status,422);
+ const before=await s(),n=posted.length;
+ assert.equal((await admin({...bonus,confirmed:true})).status,200);
+ assert.equal((await admin({...bonus,confirmed:true})).body.alreadyProcessed,true);
+ assert.equal((await s()).bank.balanceCents,before.bank.balanceCents-34567);
+ assert.equal(posted.length,n+1);assert.equal(posted.at(-1).embeds[0].color,0xffcc55);
+ const m=(await admin({action:'read',days:30})).body.activity.members.find(m=>m.name==='Test Member');
+ assert.equal(m.bonus,34567);assert.equal(m.runs,1);
+});
+test('Personal clocks override the family reset, including aliases, and can be lifted',async()=>{
+ const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+ let revision=(await admin({action:'read',days:1})).body.policy.revision;
+ const allowance=async buyer=>(await call('/api/v2/allowance',{buyer})).body;
+ assert.equal((await admin({action:'clock',member:'Frost',minutes:60,reset:23,revision:revision++})).status,200);
+ assert.equal(new Date((await allowance('Roman Frost')).window.end).getUTCMinutes(),23);
+ assert.equal(new Date((await allowance('Other')).window.end).getUTCMinutes(),15);
+ assert.equal((await admin({action:'rule',member:'Roman Frost',key:'clock',value:null,revision:revision++})).status,200);
+ assert.equal(new Date((await allowance('Frost')).window.end).getUTCMinutes(),15);
+});
+test('All catalogue SKUs support a personal zero allowance, including free goods',async()=>{
+ const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+ let revision=(await admin({action:'read',days:1})).body.policy.revision;
+ const {prices}=(await call('/api/v2/shop-catalog')).body;
+ for(const key of Object.keys(prices)){
+  const set=await admin({action:'rule',key,value:0,member:'Frost',revision:revision++});
+  assert.equal(set.status,200);
+  const denied=await call('/api/v2/shop-buy',{id:'MO-20261219-ZERABC',actor:'Seller',buyer:'Roman Frost',items:[{sku:key,quantity:1}],paymentStatus:'paid'});
+  assert.equal(denied.status,409);assert.match(denied.body.error,/0 left/);
+ }
+});
+test('A declined webhook leaves the successful room edit on file and visible to the Donna',async()=>{
+ const previous=globalThis.fetch;
+ try{
+  globalThis.fetch=async()=>new Response('mock offline',{status:503});
+  const admin=b=>call('/api/v2/operations',{...b,password:env.TIFF_PASSWORD});
+  const read=await admin({action:'read',days:1});
+  const result=await admin({action:'rule',key:'supplies',value:false,revision:read.body.policy.revision});
+  assert.equal(result.body.discordPosted,false);
+  const next=await admin({action:'read',days:1});
+  assert.equal(next.body.activity.failed,read.body.activity.failed+1);
+  assert.ok(next.body.policy.rules.some(r=>r.key==='supplies'&&r.value===false));
+ }finally{globalThis.fetch=previous;}
+});
+test('Navigation destinations resolve and Tiff controls the exact shared shop catalogue',async()=>{
+ const source=file=>readFileSync(new URL('../site/'+file,import.meta.url),'utf8');
+ const window={};
+ Function('window',source('config.js'))(window);
+ const cfg=window.MIDNIGHT_CONFIG,app=source('app.js'),html=source('index.html');
+ const names=[...html.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]);
+ assert.equal(names.length,new Set(names).size);
+ for(const name of names)assert.match(app.split('const LABELS=')[1].split('\n')[0],new RegExp('\\b'+name+':'));
+ for(const f of ['app.js','family-shop.js','ironcloud.js','iron-armoury.js','megan-heists.js','david-intel.js','ana-garage.js']){
+  for(const [,link] of source(f).matchAll(/data-go="([a-z]+)"/g))assert.ok(names.includes(link)||['mollybuy','dcollect','weed'].includes(link),link);
+ }
+ const stock=[...cfg.medicalSupplies,...cfg.greenhouseJoints,...cfg.shopEquipment];
+ const goods=(await call('/api/v2/operations',{action:'read',days:1,password:env.TIFF_PASSWORD})).body.goods;
+ assert.deepEqual(Object.keys(goods).sort(),['product:molly',...stock.map(i=>i.sku)].sort());
+ for(const i of stock)assert.equal(goods[i.sku],i.name);
 });

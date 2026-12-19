@@ -78,7 +78,7 @@ function render(){
  app.innerHTML='<div class="ag-shell" id="ana-garage-root">'+
    '<header class="ag-header"><div><span class="ag-overline">THE MIDNIGHT ORDER • ANA DEXTER / THE KNIGHTMARE</span>'+
      '<h1>THE <em>GARAGE</em> ATLAS</h1>'+
-     '<p>A purple-lit GTA V map for vehicle drops, pickups, jumps and danger spots. Everyone can add RP scouting files.</p></div>'+
+     '<p>If I’m driving blind, you’d better have marked the landing. Leave me the car, the pickup and a way out. — Ana</p></div>'+
      '<div class="ag-head-badge" aria-hidden="true"><span>🏁</span><small>OUTRIDER / GARAGE</small></div></header>'+
    '<div class="ag-toolbar"><div class="ag-tool-left">'+
      '<button type="button" class="ag-btn primary" id="ag-place">⌖ PLACE A PIN</button>'+

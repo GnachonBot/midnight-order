@@ -27,7 +27,7 @@ function ref(raw,prefix="MO"){
   assert(ID_PATTERN.test(v)&&v.startsWith(prefix+"-"),`Invalid ${prefix} report reference`);
   return v;
 }
-function product(raw,allowMeth=true){assert(Object.prototype.hasOwnProperty.call(INGREDIENT_COUNT,raw) && (allowMeth||raw!=="meth"),"Choose a valid RP product");return raw;}
+function product(raw,allowMeth=true){assert(Object.prototype.hasOwnProperty.call(INGREDIENT_COUNT,raw) && (allowMeth||raw!=="meth"),"Choose a valid product");return raw;}
 function integer(raw,label){assert(typeof raw==="number"&&Number.isInteger(raw)&&raw>=1&&raw<=MAX_QUANTITY,`${label} must be a whole number between 1 and ${MAX_QUANTITY}`);return raw;}
 function amount(raw,label){assert(typeof raw==="number"&&Number.isFinite(raw)&&raw>=0&&raw<=MAX_QUANTITY,`Invalid ${label}`);assert(Math.abs(raw*1000-Math.round(raw*1000))<.0001,`${label} accepts up to three decimal places`);return raw;}
 function unitPrice(raw){assert(typeof raw==="number"&&Number.isFinite(raw)&&raw>=0&&raw<=MAX_UNIT_PRICE,"Unit cost is out of range");assert(Math.abs(raw*100-Math.round(raw*100))<.0001,"Unit cost must have no more than two decimal places");return raw;}
@@ -92,12 +92,12 @@ function validatePayment(body){
 }
 async function postDiscord(env,embed){
   if(!env.DISCORD_WEBHOOK_URL)return false;
-  const body={username:"Midnight Order • RP Reports",allowed_mentions:{parse:[]},embeds:[embed]};
+  const body={username:"Midnight Order • Dispatch",allowed_mentions:{parse:[]},embeds:[embed]};
   try{const response=await fetch(env.DISCORD_WEBHOOK_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});if(!response.ok)console.error('Discord webhook returned HTTP',response.status,(await response.text()).slice(0,300));return response.ok;}
   catch(error){console.error("Discord delivery error",String(error));return false;}
 }
 function baseEmbed(title,color,fields,description=""){
-  return {title,description:description.slice(0,3900),color,fields:fields.slice(0,25),timestamp:new Date().toISOString(),footer:{text:"MIDNIGHT ORDER • RP ONLY • Self-reported records"}};
+  return {title,description:description.slice(0,3900),color,fields:fields.slice(0,25),timestamp:new Date().toISOString(),footer:{text:"MIDNIGHT ORDER • FAMILY RECORDS"}};
 }
 const F=(name,value,inline=false)=>({name,value:String(value||"—").slice(0,1024),inline});
 function productionEmbed(d){
@@ -268,7 +268,8 @@ function mo2Receipt(title,d,summary,stock='',details=''){
   if(stock)fields.push(F('Stock change',stock));
   if(d.relatedId)fields.push(F('Related report',d.relatedId));
   if(d.notes)fields.push(F('Notes',md(d.notes)));
-  return baseEmbed('🌙 MIDNIGHT ORDER • '+title,color,fields,details);
+  const tint=/GREENHOUSE/i.test(title)?0x5ea35a:/MEDICAL BAY/i.test(title)?0xe095c7:/STOCK •/.test(title)?0x568aa1:color;
+  return baseEmbed('🌙 MIDNIGHT ORDER • '+title,hasPayment?color:tint,fields,details);
 }
 function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.quantity} × ${mo2Money(x.unitCents)} = **${mo2Money(x.lineCents)}**`).join('\n').slice(0,3800);}
 function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||MO2_GREENHOUSE_JOINTS[x.sku]||MO2_SHOP_EQUIPMENT[x.sku]||MO_SKU_LABELS[x.sku]||x.sku.replace(/^(ing|product|joint):/,'')}`).join(' • ').slice(0,1024);}
@@ -479,10 +480,10 @@ async function moCheckInventoryAlerts(env){
   }
 }
 
-async function mo2Commit(env,d,moves,embed,origin){
+async function mo2Commit(env,d,moves,embed,origin,check=null){
   const old=await mo2Existing(env,d.id);if(old)return mo2Duplicate(old,d.id,origin);
-  const insert=env.DB.prepare(MO2_EVENT_INSERT).bind(d.id,d.kind,d.product||'',d.actor,d.action||'',d.quantity||0,d.amountCents||0,d.bankDelta||0,d.status||'na',d.relatedId||null,JSON.stringify(d));
-  const stmts=[insert,...moves.filter(x=>x.delta!==0).map(x=>env.DB.prepare(MO2_STOCK_INSERT).bind(d.id,x.sku,x.delta))];
+  const insert=env.DB.prepare(check?MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)','SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE '+check.guard):MO2_EVENT_INSERT).bind(d.id,d.kind,d.product||'',d.actor,d.action||'',d.quantity||0,d.amountCents||0,d.bankDelta||0,d.status||'na',d.relatedId||null,JSON.stringify(d),...(check?.args||[]));
+  const stmts=[insert,...moves.filter(x=>x.delta!==0).map(x=>check?env.DB.prepare('INSERT INTO mo_stock_moves(event_id,sku,delta) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM mo_events WHERE id=?)').bind(d.id,x.sku,x.delta,d.id):env.DB.prepare(MO2_STOCK_INSERT).bind(d.id,x.sku,x.delta))];
   if(d.deliriumRequested){
     await moIronEnsure(env);
     stmts.push(env.DB.prepare(`INSERT INTO mo_iron_claims
@@ -490,7 +491,7 @@ async function mo2Commit(env,d,moves,embed,origin){
       VALUES(?,?,800,'pending',?,?)`)
       .bind(d.id,d.payee,d.actor,new Date().toISOString()));
   }
-  try{await env.DB.batch(stmts);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
+  try{const result=await env.DB.batch(stmts);if(check)assert(result[0].meta.changes===1,'Orders changed. Try the sale again.',409);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
   if(moves.some(x=>Number(x.delta)!==0))try{await moCheckInventoryAlerts(env);}catch(e){console.error('Stock alert check failed',String(e));}
   const sent=await postDiscord(env,embed);
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
@@ -1792,8 +1793,8 @@ async function moShopBuy(env,body,origin){
  // Mixed carts still follow the selected paid/pending/unpaid status.
  const status=total===0?'na':mo2Status(body.paymentStatus);
  const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',
-  actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'RP seller',true),
-  source:mo2Text(body.buyer,80,'Buyer RP name',true),items,
+  actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'Seller',true),
+  source:mo2Text(body.buyer,80,'Buyer name',true),items,
   quantity:items.reduce((sum,item)=>sum+item.quantity,0),
   amountCents:total,bankDelta:status==='paid'?total:0,status,
   notes:mo2Text(body.notes??'',400,'Shop notes')};
@@ -1801,12 +1802,13 @@ async function moShopBuy(env,body,origin){
  if(old)return mo2Duplicate(old,d.id,origin);
  // The transaction only inserts a shop receipt if EVERY SKU has enough
  // inventory. Stock moves and original payment receipt are one D1 batch.
- const conditions=items.map(()=>'(SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku=?)>=?').join(' AND ');
+ const check=await deskAllowance(env,d.source,items);
+ const conditions=check.guard+' AND '+items.map(()=>'(SELECT COALESCE(SUM(delta),0) FROM mo_stock_moves WHERE sku=?)>=?').join(' AND ');
  const guardArgs=items.flatMap(item=>[item.sku,item.quantity]);
  const insert=env.DB.prepare(MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)',
   'SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE '+conditions))
    .bind(d.id,d.kind,d.product,d.actor,d.action,d.quantity,d.amountCents,
-     d.bankDelta,d.status,null,JSON.stringify(d),...guardArgs);
+     d.bankDelta,d.status,null,JSON.stringify(d),...check.args,...guardArgs);
  const moves=items.map(item=>env.DB.prepare(`INSERT INTO mo_stock_moves(event_id,sku,delta)
   SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM mo_events WHERE id=? AND kind='molly_buy' AND product='shop')`)
    .bind(d.id,item.sku,-item.quantity,d.id));
@@ -1833,9 +1835,10 @@ async function mo2MollyBuy(env,body,origin){
   const total=quantity*MO2_MOLLY_BUY_CENTS;
   assert(total<=MO2_MAX_COST,'Molly sale value too large');
   const d={id:mo2NewId(body.id),kind:'molly_buy',actor:name(body.actor),product:'molly',action:'sale',quantity,unitCents:MO2_MOLLY_BUY_CENTS,amountCents:total,bankDelta:status==='paid'?total:0,status,source:mo2Text(body.source,80,'Member buying Molly',true),seller:mo2Text(body.seller||body.actor,80,'Member who made the sale',true),notes:mo2Text(body.notes,400,'Notes')};
+  const check=await deskAllowance(env,d.source,[{sku:'product:molly',quantity}]);
   const moves=[{sku:'product:molly',delta:-quantity}];
   const desc=`**${quantity} Molly pills × $100 = ${mo2Money(total)}**\nSold FROM shared group stock to a member.\n**Sale recorded for:** ${md(d.seller)}\n${d.source?'**Member buying:** '+md(d.source):''}\n${status==='paid'?'**Payment received and added to the joint bank.**':'**Payment still owed to the group.**'}`;
-  return mo2Commit(env,d,moves,mo2Receipt('MOLLY SOLD TO MEMBER • $100 EACH',d,status.toUpperCase()+' '+(d.bankDelta?mo2Signed(d.bankDelta):'• money owed TO group'),mo2StockDescription(moves),desc),origin);
+  return mo2Commit(env,d,moves,mo2Receipt('MOLLY SOLD TO MEMBER • $100 EACH',d,status.toUpperCase()+' '+(d.bankDelta?mo2Signed(d.bankDelta):'• money owed TO group'),mo2StockDescription(moves),desc),origin,check);
 }
 async function mo2Withdrawal(env,body,origin){
   const p=mo2Product(body.product),action=body.action;
@@ -1847,7 +1850,7 @@ async function mo2Withdrawal(env,body,origin){
   const status=action==='sell'?mo2Status(body.paymentStatus):'na';
   const d={id:mo2NewId(body.id),kind:'withdrawal',actor:name(body.actor),product:p,action,quantity,unitCents,amountCents:total,bankDelta:status==='paid'?total:0,status,recipient:mo2Text(body.recipient,80,'Recipient'),notes:mo2Text(body.notes,400,'Notes')};
   const moves=[{sku:'product:'+p,delta:-quantity}];
-  return mo2Commit(env,d,moves,mo2Receipt(`${MO2_PRODUCTS[p].toUpperCase()} TAKEN TO ${action==='sell'?'SELL':'USE'}`,d,action==='use'?'No bank movement':`${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• awaiting sale money'}`,mo2StockDescription(moves),`${quantity} ${MO2_PRODUCTS[p]} • ${action==='sell'?'Expected sale '+mo2Money(total):'RP use / no payment'}${d.recipient?'\n**Recipient:** '+md(d.recipient):''}`),origin);
+  return mo2Commit(env,d,moves,mo2Receipt(`${MO2_PRODUCTS[p].toUpperCase()} TAKEN TO ${action==='sell'?'SELL':'USE'}`,d,action==='use'?'No bank movement':`${status.toUpperCase()} ${d.bankDelta?mo2Signed(d.bankDelta):'• awaiting sale money'}`,mo2StockDescription(moves),`${quantity} ${MO2_PRODUCTS[p]} • ${action==='sell'?'Expected sale '+mo2Money(total):'Family use / no payment'}${d.recipient?'\n**Recipient:** '+md(d.recipient):''}`),origin);
 }
 async function mo2Bank(env,body,origin){
   const action=body.action;
@@ -2640,15 +2643,235 @@ async function mo3SendDueReminders(env){
   }
 }
 
+// The Donna's desk. No credentials are sent to Pages, D1 or Discord.
+const deskJobs={
+ coke:'Coke runs',meth:'Meth batches',molly:'Molly batches',weed:'Weed batches',
+ 'greenhouse-grow':'Greenhouse grows','greenhouse-roll':'Rolling joints',
+ supplies:'Supply runs','d-collect':'D collections',withdrawal:'Stock withdrawals',
+ 'megan-heist-save':'Heist entries','logistics-save':'Logistics jobs',
+ 'armoury-checkout':'Armoury loans','armoury-repair-start':'Workshop repairs',
+ 'ironcloud-checkout':'IronCloud movements','david-save':'Scout reports','ana-garage-save':'Garage reports'
+};
+const deskRooms={
+ 'dossier':['Family archive',0xd3ab69],
+ 'logistics':['Glitch • Logistics',0x02e1e6],
+ 'david':['David • City Intelligence',0x4285ff],
+ 'ana':['Ana • Garage Atlas',0xb467fa],
+ 'megan':['Megan • Heist Ledger',0xf15491],
+ 'ironcloud':['Rick • IronCloud',0x14bc98],
+ 'armoury':['Rick • Iron Armoury',0xee7724],
+ 'operations':['Tiff • Orders',0xaf244c]
+};
+const deskTables=[
+ "CREATE TABLE IF NOT EXISTS mo_orders(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,policy TEXT NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS mo_room_log(id INTEGER PRIMARY KEY,actor TEXT,summary TEXT,delivery INTEGER,stamp TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))",
+ "CREATE INDEX IF NOT EXISTS mo_room_time ON mo_room_log(stamp)"
+];
+async function deskLoad(env){
+ let row;
+ try{row=await env.DB.prepare('SELECT * FROM mo_orders WHERE id=1').first();}
+ catch(e){if(!/no such table/i.test(String(e)))throw e;}
+ if(!row){
+  await env.DB.batch([...deskTables.map(sql=>env.DB.prepare(sql)),
+   env.DB.prepare('INSERT OR IGNORE INTO mo_orders VALUES(1,0,?)').bind(JSON.stringify({minutes:1440,reset:0,rules:[]}))]);
+  row=await env.DB.prepare('SELECT * FROM mo_orders WHERE id=1').first();
+ }
+ return {...JSON.parse(row.policy),revision:row.revision};
+}
+function deskWindow(p,now=Date.now()){
+ const span=p.minutes*60000,anchor=p.reset*60000;
+ const start=Math.floor((now-anchor)/span)*span+anchor;
+ return {start:new Date(start).toISOString(),end:new Date(start+span).toISOString()};
+}
+const deskKey=(s,map)=>moNameKey(moAliasDisplay(s,map));
+function deskValue(p,map,who,key){
+ const rule=person=>p.rules.findLast(r=>r.key===key&&(person?r.member&&deskKey(r.member,map)===deskKey(person,map):!r.member));
+ return (who&&rule(who)||rule(''))?.value;
+}
+async function deskJob(env,route,body){
+ const key=route==='production'?body.product:route;
+ if(!Object.hasOwn(deskJobs,key))return;
+ const policy=await deskLoad(env);
+ if(!policy.rules.some(r=>r.key===key))return;
+ const map=await moMemberAliasMap(env);
+ const participants=route==='megan-heist-save'&&Array.isArray(body.participants)?body.participants.map(p=>p?.name):[];
+ for(const who of [body.actor,body.payee,body.person,body.member,...participants].filter(Boolean)){
+  assert(deskValue(policy,map,who,key)!==false,'Tiff has paused '+deskJobs[key]+' for '+String(who).slice(0,80)+'.',403);
+ }
+}
+// Compare the sales snapshot again inside the stock transaction. Even two
+// simultaneous checkouts for different carts cannot spend the same allowance.
+async function deskAllowance(env,buyer,items=[]){
+ const p=await deskLoad(env),map=await moMemberAliasMap(env);
+ const window=deskWindow(deskValue(p,map,buyer,'clock')||p);
+ const where="kind='molly_buy' AND created_at>=? AND created_at<?";
+ const limits={},used={};
+ const args=[p.revision];
+ let guard='(SELECT revision FROM mo_orders WHERE id=1)=?';
+ if(p.rules.some(r=>Object.hasOwn(MO_SHOP_PRICES,r.key))){
+  for(const sku of Object.keys(MO_SHOP_PRICES)){
+   const n=deskValue(p,map,buyer,sku);
+   if(Number.isInteger(n))limits[sku]=n;
+  }
+  if(Object.keys(limits).length){
+   const rows=(await env.DB.prepare('SELECT rowid AS seq,details_json FROM mo_events WHERE '+where+' ORDER BY rowid DESC').bind(window.start,window.end).all()).results;
+   for(const r of rows){
+    const d=JSON.parse(r.details_json);
+    if(deskKey(d.source,map)!==deskKey(buyer,map))continue;
+    for(const i of d.items||[{sku:'product:molly',quantity:d.quantity}])used[i.sku]=(used[i.sku]||0)+i.quantity;
+   }
+   guard+=' AND (SELECT count(*) FROM mo_events WHERE '+where+')=? AND (SELECT coalesce(max(rowid),0) FROM mo_events WHERE '+where+')=?';
+   args.push(window.start,window.end,rows.length,window.start,window.end,rows[0]?.seq||0);
+  }
+ }
+ for(const i of items){
+  const left=limits[i.sku]-(used[i.sku]||0);
+  assert(!(left<i.quantity),'Tiff’s limit • '+MO_SKU_LABELS[i.sku]+': '+Math.max(0,left)+' left for '+buyer+' until '+window.end,409);
+ }
+ return {limits,used,window,guard,args};
+}
+async function deskNotice(env,route,b,result,origin){
+ if(!result.ok)return result;
+ const data=await result.clone().json();
+ if(!data.ok||data.alreadyProcessed)return result;
+ const [room,color]=deskRooms[route.split('-')[0]];
+ const verb=route.endsWith('delete')?'Removed':route.endsWith('save')||route==='armoury-item'?
+  (b.revision?'Updated':'Filed'):route.replace(/^[^-]+-?/,'').replaceAll('-',' ')||'Updated';
+ const subject=route==='david-save'?(b.kind==='pin'?'Map pin':'Dossier'):route.includes('category')?'Category':route==='ana-garage-save'?'Map pin':'';
+ const itemId=b.itemId||data.loan?.itemId||data.repair?.itemId;
+ let gear;
+ if(itemId&&route.startsWith('armoury-')){
+  try{gear=(await env.DB.prepare('SELECT title FROM mo_armoury_items WHERE id=?').bind(itemId).first())?.title;}catch{}
+ }
+ const detail=[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
+  b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?b.kind+' '+b.amount+' D':'',
+  route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
+ ].filter(Boolean).join(' • ').slice(0,300);
+ const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
+ const sent=await postDiscord(env,baseEmbed(room+' • '+verb+' '+subject,color,[F('Signed by',md(b.actor),true)],md(detail||'Entry revised')));
+ try{
+  await deskLoad(env);
+  await env.DB.prepare('INSERT INTO mo_room_log(actor,summary,delivery) VALUES(?,?,?)').bind(b.actor,summary,+sent).run();
+ }catch(e){console.error('Room activity log unavailable',String(e));}
+ return json({...data,discordPosted:sent},200,origin);
+}
+async function deskActivity(env,days,map){
+ const since=new Date(Date.now()-86400000*days).toISOString();
+ await moHeistEnsure(env);
+ const [ledger,rooms,heists,collections]=await Promise.all([
+  env.DB.prepare('SELECT actor,kind,action,product,amount_cents,bank_delta_cents,quantity,created_at,details_json,discord_status FROM mo_events WHERE created_at>=? ORDER BY created_at DESC LIMIT 5001').bind(since).all(),
+  env.DB.prepare('SELECT * FROM mo_room_log WHERE stamp>=? ORDER BY stamp DESC LIMIT 5001').bind(since).all(),
+  env.DB.prepare("SELECT * FROM mo_megan_heists WHERE status='completed' AND completed_at>=? ORDER BY completed_at DESC LIMIT 5001").bind(since).all(),
+  env.DB.prepare("SELECT actor,collected_at,discord_status FROM mo_d_collections WHERE collected_at>=? ORDER BY collected_at DESC LIMIT 5001").bind(since).all()
+ ]);
+ const members=new Map();
+ function member(who){
+  const key=deskKey(who,map);
+  if(!members.has(key))members.set(key,{name:moAliasDisplay(who,map),signed:0,heists:0,cuts:0,delirium:0,runs:0,batches:0,spent:0,bonus:0,bank:0,items:{},counts:{},recent:[],dates:new Set()});
+  return members.get(key);
+ }
+ function record(who,time,category,line,signed=true){
+  const m=member(who);
+  if(signed)m.signed++;
+  m.dates.add(time.slice(0,10));
+  m.counts[category]=(m.counts[category]||0)+1;
+  if(m.recent.length<30||time>m.recent.at(-1).time){
+   m.recent.push({time,line});
+   m.recent.sort((a,b)=>b.time.localeCompare(a.time));m.recent.length=Math.min(30,m.recent.length);
+  }
+  return m;
+ }
+ let failed=0;
+ for(const r of ledger.results){
+  const d=JSON.parse(r.details_json),t=r.created_at;
+  const cat=d.bonusFor?'Bonus':r.kind==='molly_buy'?'Shop':r.action||r.kind;
+  const line=[cat,r.product,r.quantity?'× '+r.quantity:'',d.reason,d.source,d.payee,r.amount_cents?mo2Money(r.amount_cents):''].filter(Boolean).join(' · ');
+  const actor=record(r.actor,t,cat,line);
+  actor.bank+=r.bank_delta_cents;
+  if(r.discord_status==='failed')failed++;
+  function credit(who){return !who||deskKey(who,map)===deskKey(r.actor,map)?actor:record(who,t,cat,line,false);}
+  if(r.kind==='production'&&r.action!=='reconciled'){
+   const m=credit(d.payee);
+   if(r.product==='coke')m.runs++;else m.batches+=d.batches||0;
+  }
+  if(r.kind==='molly_buy'){
+   const m=credit(d.source);m.spent+=r.amount_cents;
+   for(const i of d.items||[{sku:'product:molly',quantity:r.quantity}])m.items[i.sku]=(m.items[i.sku]||0)+i.quantity;
+  }
+  if(d.bonusFor)credit(d.bonusFor).bonus+=r.amount_cents;
+ }
+ for(const r of heists.results){
+  const h=moHeistParse(r);
+  h.payouts.forEach((p,i)=>{
+   const d=h.deliriumPayouts[i].amount;
+   const m=record(p.name,r.completed_at,'Crew cuts',h.title+' · '+mo2Money(p.amountCents)+' / '+d+' D',false);
+   m.heists++;m.cuts+=p.amountCents;m.delirium+=d;
+  });
+ }
+ for(const r of collections.results){
+  record(r.actor,r.collected_at,'D collections','Collected Delirium');
+  if(r.discord_status==='failed')failed++;
+ }
+ for(const r of rooms.results){
+  record(r.actor,r.stamp,r.summary.split(' · ')[0],r.summary);
+  if(!r.delivery)failed++;
+ }
+ return {failed,truncated:[ledger,rooms,heists,collections].some(x=>x.results.length>5000),
+  members:[...members.values()].map(({dates,...m})=>({...m,days:dates.size})).sort((a,b)=>b.signed-a.signed)};
+}
+async function deskAdmin(env,b,origin){
+ assert(env.TIFF_PASSWORD,'The Donna’s key has not been set in Cloudflare.',503);
+ assert(typeof b.password==='string'&&b.password===env.TIFF_PASSWORD,'The door stays shut. Check your password.',403);
+ const p=await deskLoad(env),map=await moMemberAliasMap(env);
+ const member=b.member?moAliasDisplay(mo2Text(b.member,80,'Member',true),map):'';
+ if(b.action==='bonus'){
+  assert(member&&b.confirmed===true,'Confirm the member has received the cash.');
+  const amount=mo2Cents(b.amount,'Bonus');assert(amount>0,'Enter a positive bonus');
+  const reason=mo2Text(b.reason,100,'Bonus reason',true);
+  const d={id:mo2NewId(b.id),actor:'Tiff',kind:'bank',product:'',action:'withdraw',status:'paid',bonusFor:member,
+   reason:'Bonus • '+member+' • '+reason,amountCents:amount,bankDelta:-amount};
+  const embed=baseEmbed('Tiff • Family bonus paid',0xffcc55,[F('Recipient',md(member)),F('Joint bank',mo2Signed(-amount))],md(reason));
+  return mo2Mutation(env,()=>mo2Commit(env,d,[],embed,origin));
+ }
+ if(b.action==='read'){
+  assert([1,7,30,90].includes(b.days),'Choose an activity period');
+  return json({ok:true,policy:p,window:deskWindow(p),jobs:deskJobs,
+   goods:Object.fromEntries(Object.keys(MO_SHOP_PRICES).map(k=>[k,MO_SKU_LABELS[k]])),
+   activity:await deskActivity(env,b.days,map)},200,origin);
+ }
+ assert(b.revision===p.revision,'Orders changed. Refresh before filing.',409);
+ let summary;
+ if(b.action==='clock'){
+  assert([30,60,120,180,240,360,480,720,1440].includes(b.minutes)&&Number.isInteger(b.reset)&&b.reset>=0&&b.reset<1440,'Check the interval and reset time');
+  if(member){
+   p.rules=p.rules.filter(r=>r.key!=='clock'||deskKey(r.member,map)!==deskKey(member,map));
+   p.rules.push({key:'clock',member,value:{minutes:b.minutes,reset:b.reset}});
+  }else{p.minutes=b.minutes;p.reset=b.reset;}
+  summary=(member||'Family')+' • Allowances reset every '+p.minutes+' minutes from '+String(Math.floor(p.reset/60)).padStart(2,'0')+':'+String(p.reset%60).padStart(2,'0')+' UTC';
+ }else{
+  const key=b.key,job=Object.hasOwn(deskJobs,key);
+  assert(b.action==='rule'&&(job||Object.hasOwn(MO_SHOP_PRICES,key)||(key==='clock'&&b.value===null)),'Unknown item or job');
+  const value=b.value;
+  assert(value===null||(job?typeof value==='boolean':value==='unlimited'||Number.isSafeInteger(value)&&value>=0&&value<=1000000),'Check the order value');
+  p.rules=p.rules.filter(r=>r.key!==key||(member?!r.member||deskKey(r.member,map)!==deskKey(member,map):!!r.member));
+  if(value!==null)p.rules.push({key,member,value});
+  summary=(member||'Whole family')+' • '+(deskJobs[key]||MO_SKU_LABELS[key]||'Reset clock')+' • '+(value===null?'rule lifted':job?value?'open':'paused':String(value));
+ }
+ const {revision,...policy}=p;
+ const write=await env.DB.prepare('UPDATE mo_orders SET policy=?,revision=revision+1 WHERE id=1 AND revision=?').bind(JSON.stringify(policy),revision).run();
+ assert(write.meta.changes===1,'Orders changed. Refresh before filing.',409);
+ return deskNotice(env,'operations',{actor:'Tiff',summary},json({ok:true},200,origin),origin);
+}
+
 export default {
   async fetch(request,env){
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
-    const routes={"/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
+    const routes={"/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/shop-buy":"POST","/api/v2/shop-catalog":"GET","/api/v2/ironcloud":"GET",
       "/api/v2/ironcloud-wallet":"POST","/api/v2/ironcloud-checkout":"POST",
       "/api/v2/ironcloud-pay":"POST","/api/v2/armoury":"GET",
@@ -2659,7 +2882,7 @@ export default {
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
@@ -2673,51 +2896,65 @@ export default {
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
-        ok:true,priceRulesVersion:'armour-plates-900-v1',prices:MO_SHOP_PRICES
+        ok:true,priceRulesVersion:'armour-plates-900-v1',allowances:true,prices:MO_SHOP_PRICES
       },200,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
 
-      // Personnel edits are independent of Discord and do not touch the ledger.
+      if(path==='/api/v2/operations')return await deskAdmin(env,await parseBody(request,3000),origin);
+      if(path==='/api/v2/allowance'){
+        const {buyer}=await parseBody(request,1000);
+        const {limits,used,window}=await deskAllowance(env,mo2Text(buyer,80,'Buyer',true));
+        return json({ok:true,limits,used,window},200,origin);
+      }
+      const route=path.split('/').at(-1);
+      const max=route==='dossier'?130000:route.startsWith('logistics-')?18000:
+        route==='david-category-save'?2400:route.startsWith('david-')?320000:
+        route.startsWith('megan-')?18000:route.startsWith('ana-')?15000:
+        route.startsWith('ironcloud-')?12000:route.startsWith('armoury-')?17000:MAX_BODY;
+      const body=await parseBody(request,max);
+      await deskJob(env,route,body);
+      const dispatch=async()=>{
+
       if(path==="/api/v2/dossier"){
-        const body=await parseBody(request,130000);
+        
         return await moDossierSave(env,body,origin);
       }
       if(path==="/api/v2/logistics-save"||path==="/api/v2/logistics-delete"){
-        const body=await parseBody(request,18000);
+        
         return path==="/api/v2/logistics-save"
           ?await moLogisticsSave(env,body,origin):await moLogisticsDelete(env,body,origin);
       }
       if(path==="/api/v2/david-category-save"){
-        const body=await parseBody(request,2400);
+        
         return await moDavidCategorySave(env,body,origin);
       }
       if(path==="/api/v2/david-save"||path==="/api/v2/david-delete"){
-        const body=await parseBody(request,320000);
+        
         return path==="/api/v2/david-save"
           ?await moDavidSave(env,body,origin):await moDavidDelete(env,body,origin);
       }
       if(path==="/api/v2/megan-heist-save"||path==="/api/v2/megan-heist-delete"){
-        const body=await parseBody(request,18000);
+        
         return path.endsWith('-save')?await moHeistSave(env,body,origin):
           await moHeistDelete(env,body,origin);
       }
       if(path==="/api/v2/ana-garage-save"||path==="/api/v2/ana-garage-delete"||
          path==="/api/v2/ana-garage-category"){
-        const body=await parseBody(request,15000);
+        
         return path.endsWith('-save')?await moAnaSave(env,body,origin):
           path.endsWith('-delete')?await moAnaDelete(env,body,origin):
           await moAnaCategorySave(env,body,origin);
       }
       if(path==="/api/v2/ironcloud-wallet"||path==="/api/v2/ironcloud-checkout"||
          path==="/api/v2/ironcloud-pay"){
-        const body=await parseBody(request,12000);
+        
         return path.endsWith('wallet')?await moIronWalletSave(env,body,origin):
           path.endsWith('checkout')?await moIronMovement(env,body,origin):
           await moIronPayClaim(env,body,origin);
       }
       if(path.startsWith('/api/v2/armoury-')){
-        const body=await parseBody(request,17000);
+        
         if(path.endsWith('-category'))return await moArmCategory(env,body,origin);
         if(path.endsWith('-item'))return await moArmItemSave(env,body,origin);
         if(path.endsWith('-stock'))return await moArmStock(env,body,origin);
@@ -2727,7 +2964,7 @@ export default {
         if(path.endsWith('-repair-finish'))return await moArmRepairFinish(env,body,origin);
       }
       if(!env.DISCORD_WEBHOOK_URL)return json({ok:false,error:"Set DISCORD_WEBHOOK_URL in the Worker secrets first."},503,origin);
-      const body=await parseBody(request);
+      
       if(path==="/api/v2/production")return await mo2Mutation(env,()=>mo2Production(env,body,origin));
       if(path==="/api/v2/supplies")return await mo2Mutation(env,()=>mo2Supplies(env,body,origin));
       if(path==="/api/v2/molly-buy")return await mo2Mutation(env,()=>mo2MollyBuy(env,body,origin));
@@ -2749,6 +2986,10 @@ export default {
       if(path==="/api/withdrawal")return await mo2Mutation(env,()=>handleWithdrawal(env,body,origin));
       if(path==="/api/payment")return await mo2Mutation(env,()=>handlePayment(env,body,origin));
       return json({ok:false,error:"Unknown route"},404,origin);
+      };
+      const result=await dispatch();
+      if(Object.hasOwn(deskRooms,route.split('-')[0]))return await deskNotice(env,route,body,result,origin);
+      return result;
     }catch(error){
       const message=String(error.message||error);
       if(/no such table|D1_ERROR|SQLITE_ERROR/i.test(message))return json({ok:false,error:"Database setup incomplete. Run worker/schema.sql in Cloudflare D1."},503,origin);

@@ -5,7 +5,7 @@ const TYPES=[
  ["pacific_standard","The Pacific Standard Job"],["doomsday","The Doomsday Heist"],
  ["diamond_casino","The Diamond Casino Heist"],["cayo_perico","The Cayo Perico Heist"],
  ["union_depository","The Union Depository"],["auto_shop","Auto Shop Contract"],
- ["salvage_yard","Salvage Yard Robbery"],["custom","Custom RP Heist"]
+ ["salvage_yard","Salvage Yard Robbery"],["custom","Custom Heist"]
 ];
 const H={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,
   rows:[],selected:"",draft:null,busy:false,error:"",loaded:false,ready:false};
@@ -50,7 +50,7 @@ function render(){
   app.innerHTML='<div id="megan-heists-root" class="mh-shell">'+
     '<header class="mh-hero"><div class="mh-hero-copy"><span class="mh-overline">MIDNIGHT ORDER • MEGAN DEXTER / THE GLITCH</span>'+
     '<h1>THE <em>HEIST</em> LEDGER</h1>'+
-    '<p>The Family receives 20% of cash and Delirium by default. Allocate the remaining 80% to the crew; even a $0 / 0 D job can be closed.</p>'+
+    '<p>I put 20% of cash and Delirium aside for the family. Split the rest between the crew. Came back empty? I still want it in the book. — Megan</p>'+
     '<div class="mh-rules"><span>✦ FAMILY SHARE • DEFAULT 20%</span><span>✦ CASH & DELIRIUM SPLITS</span><span>✦ ZERO-TAKE HEISTS ALLOWED</span></div></div>'+
     '<div class="mh-seal" aria-hidden="true"><span>MO</span><small>THE GLITCH</small></div></header>'+
     (H.error?'<div class="mh-warning">'+safe(H.error)+'</div>':'')+
@@ -64,7 +64,7 @@ function render(){
         '</small></span></button>').join(''):
         '<p class="mh-blank">No heists recorded yet. Create the first plan.</p>')+'</aside>'+
     '<main id="mh-editor" class="mh-editor"></main></div>'+
-    '<p class="mh-disclaimer">GTA V RP only. Only the Family’s Delirium allocation credits Rick’s IronCloud once; individual crew Delirium stays outside the family vault. Dollar payouts are statements, not automatic bank transfers. Previous sealed heists remain unchanged.</p>'+
+    '<p class="mh-disclaimer">Only the Family’s Delirium allocation credits Rick’s IronCloud once; individual crew Delirium stays outside the family vault. Dollar payouts are statements, not automatic bank transfers. Previous sealed heists remain unchanged.</p>'+
     '</div>';
   root().addEventListener('click',onClick);
   renderEditor();
@@ -101,7 +101,7 @@ function renderEditor(){
    '<div class="mh-crew-table" id="mh-crew">'+
    (names.length?names.map((p,i)=>'<div class="mh-crew-row" data-mh-row="'+i+'">'+
      '<div class="mh-crew-identity"><span class="mh-number">'+String(i+1).padStart(2,'0')+'</span>'+
-       '<input class="mh-input mh-crew-name" aria-label="Crew member name" maxlength="70" placeholder="RP character name" value="'+safe(p.name||'')+'"'+readOnly+'></div>'+
+       '<input class="mh-input mh-crew-name" aria-label="Crew member name" maxlength="70" placeholder="Crew name" value="'+safe(p.name||'')+'"'+readOnly+'></div>'+
      '<div class="mh-dual-cut">'+
        '<div class="mh-cut-line"><small>$ DOLLAR CUT</small><div class="mh-cut-control"><input type="range" class="mh-cut-slider" min="0" max="100" step="1" value="'+p.percent+'"'+readOnly+' aria-label="Dollar cut percent">'+
          '<div class="mh-percent-field"><input class="mh-cut-input" type="number" min="0" max="100" step="1" value="'+p.percent+'"'+readOnly+' aria-label="Dollar percentage"><span>%</span></div></div></div>'+
@@ -130,7 +130,7 @@ function renderEditor(){
      '<button type="button" class="mh-btn" id="mh-complete">✓ Complete & split</button>'+
      (d.id?'<button type="button" class="mh-btn danger" id="mh-delete">Delete plan</button>':''))+
    '</div><p class="mh-footnote">'+(sealed?'Completed '+formatDate(d.completedAt)+' • Recorded by '+safe(d.updatedBy):
-     'Every heist entry is shared between family characters. Your RP name appears on every edit.')+'</p></section>';
+     'I keep the name of whoever last touched the plan.')+'</p></section>';
  pane.addEventListener('input',onInput);
  pane.addEventListener('change',onInput);
  refreshCuts();
