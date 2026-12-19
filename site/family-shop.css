@@ -20,6 +20,9 @@
 .fs-product{display:grid;gap:8px;padding:15px;min-height:205px;background:linear-gradient(140deg,#30243f,#1c1b2b);border:1px solid #93749f94;border-radius:10px;position:relative;overflow:hidden}
 .fs-product.joints{background:linear-gradient(140deg,#26382d,#1b2932);border-color:#6caa8488}
 .fs-product.medical{background:linear-gradient(140deg,#1d3d35,#19262d);border-color:#65a68f88}
+.fs-product.gear{background:linear-gradient(140deg,#423326,#1c1e2c);border-color:#c6a06d9c}
+.fs-product.gear .fs-item-icon{color:#f3c58b}
+.fs-product.gear .fs-price{color:#ffe4af}
 .fs-product-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .fs-item-icon{font-size:27px;color:#dcb6f2}.fs-product.medical .fs-item-icon,.fs-product.joints .fs-item-icon{color:#b5e6b9}
 .fs-item-group{font-size:8px;letter-spacing:.06em;color:#b9a4c7}
