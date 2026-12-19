@@ -199,11 +199,14 @@ const MO2_GREENHOUSE_JOINTS = Object.freeze({
 });
 const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
 const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
-const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS]);
+const MO2_SHOP_EQUIPMENT=Object.freeze({'gear:armour_plate':'Armour Plates'});
+const MO2_SHOP_EQUIPMENT_SKUS=new Set(Object.keys(MO2_SHOP_EQUIPMENT));
+const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS,...MO2_SHOP_EQUIPMENT_SKUS]);
 const MO_SHOP_PRICES=Object.freeze({
   'product:molly':10000,
   ...Object.fromEntries([...MO2_MEDICAL_SKUS].map(sku=>[sku,5000])),
   'med:bandages':0, // Bandages are free to members at the Family Shop.
+  'gear:armour_plate':90000, // GTA RP Armour Plates are $900 each.
   ...Object.fromEntries([...MO2_GREENHOUSE_JOINT_SKUS].map(sku=>[sku,1000]))
 });
 const MO2_EVENT_INSERT = `INSERT INTO mo_events(id,kind,product,actor,action,quantity,amount_cents,bank_delta_cents,payment_status,related_id,details_json)
@@ -234,7 +237,7 @@ function mo2Rows(raw,skus=null){
     assert(!seen.has(sku),'An item appears twice');seen.add(sku);
     const name=mo2Text(o.name,55,'item name',true);
     const quantity=mo2Count(o.quantity,'Item quantity');
-    if(MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||sku==='ing:rolling_paper')assert(Number.isInteger(quantity),'Medical and greenhouse stock items require whole item counts');
+    if(MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||MO2_SHOP_EQUIPMENT_SKUS.has(sku)||sku==='ing:rolling_paper')assert(Number.isInteger(quantity),'Medical and greenhouse stock items require whole item counts');
     const unitCents=mo2Cents(o.unitCost,'Unit cost');
     const lineCents=Math.round(quantity*unitCents);
     assert(Number.isSafeInteger(lineCents),'Total is too large');total+=lineCents;
@@ -268,7 +271,7 @@ function mo2Receipt(title,d,summary,stock='',details=''){
   return baseEmbed('🌙 MIDNIGHT ORDER • '+title,color,fields,details);
 }
 function mo2ItemLines(items){return items.map(x=>`• **${md(x.name)}** — ${x.quantity} × ${mo2Money(x.unitCents)} = **${mo2Money(x.lineCents)}**`).join('\n').slice(0,3800);}
-function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||MO2_GREENHOUSE_JOINTS[x.sku]||MO_SKU_LABELS[x.sku]||x.sku.replace(/^(ing|product|joint):/,'')}`).join(' • ').slice(0,1024);}
+function mo2StockDescription(moves){return moves.map(x=>`${x.delta>0?'+':''}${x.delta} ${MO2_MEDICAL_CATALOG[x.sku]||MO2_GREENHOUSE_JOINTS[x.sku]||MO2_SHOP_EQUIPMENT[x.sku]||MO_SKU_LABELS[x.sku]||x.sku.replace(/^(ing|product|joint):/,'')}`).join(' • ').slice(0,1024);}
 async function mo2Existing(env,id){return env.DB.prepare('SELECT id,discord_status FROM mo_events WHERE id=?').bind(id).first();}
 function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:id,alreadyProcessed:true,discordPosted:x.discord_status==='posted'},200,origin);}
 
@@ -278,6 +281,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 // equivalent. Physical chest brick records are NOT silently changed.
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
+  'gear:armour_plate':'Armour Plates',
   'med:bandages':'Bandages','med:oxy':'Oxy','med:morphine':'Morphine','med:xanax':'Xanax',
   'med:ephedriane':'Ephedriane','med:promethazine':'Promethazine',
   'joint:og_kush':'OG Kush Joints','joint:gelato':'Gelato Joints','joint:shake':'Shake Joints',
@@ -1763,7 +1767,7 @@ async function mo2Supplies(env,body,origin){
 }
 
 /* Shared RP storefront: Molly, all six Medical Bay items and five joints.
- * Family Shop prices: Molly $100, bandages free, joints $10, other medical $50.
+ * Family Shop prices: Armour Plates $900, Molly $100, bandages free, joints $10, other medical $50.
  * These are outgoing stock sales, NOT Medical Bay supplier purchases.
  */
 async function moShopBuy(env,body,origin){
@@ -1779,7 +1783,7 @@ async function moShopBuy(env,body,origin){
   seen.add(sku);
   const quantity=integer(row.quantity,'Shop item quantity');
   return {sku,quantity,unitCents:MO_SHOP_PRICES[sku],
-   name:MO2_MEDICAL_CATALOG[sku]||MO2_GREENHOUSE_JOINTS[sku]||'Molly Pills',
+   name:MO2_MEDICAL_CATALOG[sku]||MO2_GREENHOUSE_JOINTS[sku]||MO2_SHOP_EQUIPMENT[sku]||'Molly Pills',
    lineCents:quantity*MO_SHOP_PRICES[sku]};
  });
  const total=items.reduce((sum,p)=>sum+p.lineCents,0);
@@ -2007,7 +2011,7 @@ async function mo2Stock(env,body,origin){
     greenhouseIn=body.action==='greenhouse_in',greenhouseOut=body.action==='greenhouse_out';
   assert(body.action===undefined||medicalUse||greenhouseIn||greenhouseOut,'Unknown stock action');
   assert(typeof delta==='number'&&Number.isFinite(delta)&&Math.abs(delta)>=.001&&Math.abs(delta)<=1000000&&Math.abs(delta*1000-Math.round(delta*1000))<0.00001,'Enter a non-zero stock adjustment');
-  if(MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||sku==='ing:rolling_paper')
+  if(MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||MO2_SHOP_EQUIPMENT_SKUS.has(sku)||sku==='ing:rolling_paper')
     assert(Number.isInteger(delta),'Medical and greenhouse stock items require whole item counts');
   if(medicalUse)assert(MO2_MEDICAL_SKUS.has(sku)&&delta<0,'Medical use must remove a registered medical supply');
   if(greenhouseIn||greenhouseOut){
@@ -2059,7 +2063,7 @@ async function mo2SetExactStock(env,body,origin){
   assert(typeof expected==='number'&&Number.isFinite(expected)&&Math.abs(expected)<=1000000&&
     Math.abs(expected*1000-Math.round(expected*1000))<.00001,
     'Refresh stock before setting an exact quantity',409);
-  if(sku.startsWith('product:')||sku==='ing:brick'||MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||sku==='ing:rolling_paper')
+  if(sku.startsWith('product:')||sku==='ing:brick'||MO2_MEDICAL_SKUS.has(sku)||MO2_GREENHOUSE_JOINT_SKUS.has(sku)||MO2_SHOP_EQUIPMENT_SKUS.has(sku)||sku==='ing:rolling_paper')
     assert(Number.isInteger(exact),'Finished products, medical supplies and chest bricks must be whole numbers');
   const reason=mo2Text(body.reason,180,'Reason for stock count',true);
   const notes=mo2Text(body.notes,400,'Notes');
@@ -2669,7 +2673,7 @@ export default {
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
-        ok:true,priceRulesVersion:'molly-100-v1',prices:MO_SHOP_PRICES
+        ok:true,priceRulesVersion:'armour-plates-900-v1',prices:MO_SHOP_PRICES
       },200,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));
