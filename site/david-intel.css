@@ -441,3 +441,16 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:visible}
 #di-pin-look{display:inline-flex;align-items:center;gap:7px;color:#ece6ff;font-size:12px}
 #di-pin-look>span{display:grid;place-items:center;border:1px solid #ffffff9c;border-radius:50%;width:32px;height:32px;color:white}
 #di-pin-look svg{filter:drop-shadow(0 1px 2px #000)}
+
+/* David desktop: scrollable intelligence rail and inexpensive pin rendering. */
+@media(min-width:901px){
+  .di-command .di-rail{overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior-y:auto}
+  .di-command:not(.di-directory-mode) .di-rail> .di-search-row,
+  .di-command:not(.di-directory-mode) .di-rail> .di-layer-panel{flex-shrink:0}
+  .di-command:not(.di-directory-mode) .di-record-list{flex:0 0 auto;max-height:32vh}
+  .di-command:not(.di-directory-mode) .di-rail:has(.di-file) .di-detail{flex:0 0 auto;overflow:visible}
+}
+.di-editor-modal:not([hidden]){backdrop-filter:none}
+.di-map-wrap .di-map-pin{box-shadow:0 3px 6px #0009;transition:none}
+.di-map-wrap .di-map-pin.selected{box-shadow:0 0 0 4px #ffdf9359,0 0 10px var(--di-pin-colour,#6699a8)}
+.di-map-wrap .di-map-pin-symbol svg{filter:none}
