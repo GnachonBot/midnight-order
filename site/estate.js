@@ -2,35 +2,40 @@
 (()=>{
 'use strict';
 const wings=[
- ['The household',['dashboard','operations','heists','dossiers','names']],
- ['West wing',['armoury','ironcloud','garage','david','logistics']],
- ['Workrooms',['molly','medical','greenhouse','meth','coke']],
- ['The accounts',['shop','stock','supplies','bank','payment','audit','activity']]
+ ['Family & Heists',['dashboard','operations','heists','dossiers','names']],
+ ['Armoury, Maps & Logistics',['armoury','ironcloud','garage','david','logistics']],
+ ['Production & Runs',['molly','medical','greenhouse','meth','coke']],
+ ['Shop & Stock',['shop','stock','supplies']],
+ ['Bank & Reports',['bank','payment','audit','activity']]
 ];
-// Host, interior, location, two alternate lines. Rooms share the same keys as navigation.
+// Reuse the visible navigation labels, excluding icons and status badges.
+const roomNames=new Map(Array.from(document.querySelectorAll('#nav button[data-view]'),button=>
+ [button.dataset.view,button.querySelector('.nav-icon + span')?.textContent.trim()]));
+const roomName=view=>roomNames.get(view)||LABELS[view]||view;
+// Host, interior, activity hint, two alternate lines. Rooms share the same keys as navigation.
 const places={
- dashboard:['Tiff',0,'The writing desk','Sit down, darling. Let’s see what the family’s been up to.','You can tell a lot about a person by what they leave off a receipt.'],
- operations:['Tiff',0,'Private office','Close the door behind you. What happens here is my business.','If you’re here for a favour, I hope you brought a good reason.'],
- heists:['Megan',2,'The planning table','Pull up a chair. I want every name on the board before we split a penny.','The family takes twenty percent unless we agree otherwise. That goes for D too.'],
- dossiers:['Tiff',8,'The family archive','Mind the photographs. Some of those faces are all we have left.','Take your time with these. A name only tells you so much.'],
- names:['David',8,'The register','Two names, one face? Show me the link and I’ll mark it in the file.','An old name is still a lead. Don’t lose the trail.'],
- armoury:['Rick',1,'Iron Armoury','If it leaves my wall, I want a name on the hook.','Bring the gear back to me. If it needs work, leave it on the bench.'],
- ironcloud:['Rick',7,'IronCloud','I’ve got the family’s D in here. Your personal cut stays with you.','Check the name twice. I don’t fancy chasing down a missing payment tonight.'],
- garage:['Ana',5,'The garage','Keys are on the bench. Show me where we’re going.','If the road turns ugly, mark it for the next driver. I’d like my car back in one piece.'],
- david:['David',8,'City intelligence','Pull that map closer. Where were you standing when you saw it?','A rumour’s worth writing down. Just tell me whose mouth it came out of.'],
- logistics:['Glitch',2,'Dispatch','I’ve laid the kit out on paper. You still need to sign it out.','Check the manifest once for me and once for whoever’s carrying it.'],
- molly:['Tiff',4,'The Alchemist’s chamber','Watch your sleeves near the glass, darling. Now, what did we finish?','Leave the count on my desk. I’ll see the right person gets paid.'],
- medical:['Tink',6,'Medical bay','Clean hands, please. I’ve only just put everything back in order.','The bandages are free. That doesn’t mean they grow back on the shelf.'],
- greenhouse:['Ice & Frost',3,'The glasshouse','Shut the door, you’re letting the heat out. Come see what we’ve got.','Tink’s looking at the same shelves we are. One count keeps us all straight.'],
- meth:['Tiff',4,'The workbench','Only finished work goes in my book. Whose name am I putting down?','Give me the batch count. I’ll put the wages down beside it.'],
- coke:['Rick',5,'The loading bay','Back already? Tell me what went into the chest and who made the run.','I’ll take an honest count over a hopeful guess. We can confirm the rest later.'],
- shop:['Tiff',0,'Family shop','Come to the counter, darling. Who’s this order for?','If you haven’t seen the cash, leave it unpaid. We’ll settle it later.'],
- stock:['Glitch',1,'The storeroom','Count what’s in front of you. If the book’s wrong, leave a note explaining why.','Adding a delivery? Don’t put the whole shelf through twice.'],
- supplies:['Glitch',1,'Receiving','Put the receipt here. I need the name of whoever covered the cost.','Did they bring it to you for free? Then leave delivery off the bill.'],
- bank:['Tiff',7,'The joint vault','Every dollar in this room belongs to the family. Leave me a trail.','What we’re owed and what we have are two different things, darling.'],
- payment:['Tiff',7,'The pay desk','Find the receipt before you hand over the cash. I don’t pay twice.','Read me the name, the amount and which way the money went.'],
- audit:['Tiff',7,'Counting room','Take it one line at a time. The first mistake is the one I want.','Start with the balance you can see, then we’ll go through the receipts.'],
- activity:['David',8,'The daybook','Every entry leaves a trail. Give me a name and a time.','The newest pages are on top. Take a look before you file anything twice.']
+ dashboard:['Tiff',0,'Tiff · Family totals','Sit down, darling. Let’s see what the family’s been up to.','You can tell a lot about a person by what they leave off a receipt.'],
+ operations:['Tiff',0,'Locked · Limits & bonuses','Close the door behind you. What happens here is my business.','If you’re here for a favour, I hope you brought a good reason.'],
+ heists:['Megan',2,'Crew & cuts','Pull up a chair. I want every name on the board before we split a penny.','The family takes twenty percent unless we agree otherwise. That goes for D too.'],
+ dossiers:['Tiff',8,'Tiff · Family files','Mind the photographs. Some of those faces are all we have left.','Take your time with these. A name only tells you so much.'],
+ names:['David',8,'David · Link aliases','Two names, one face? Show me the link and I’ll mark it in the file.','An old name is still a lead. Don’t lose the trail.'],
+ armoury:['Rick',1,'Gear & repairs','If it leaves my wall, I want a name on the hook.','Bring the gear back to me. If it needs work, leave it on the bench.'],
+ ironcloud:['Rick',7,'Delirium','I’ve got the family’s D in here. Your personal cut stays with you.','Check the name twice. I don’t fancy chasing down a missing payment tonight.'],
+ garage:['Ana',5,'Vehicle locations','Keys are on the bench. Show me where we’re going.','If the road turns ugly, mark it for the next driver. I’d like my car back in one piece.'],
+ david:['David',8,'Map pins & files','Pull that map closer. Where were you standing when you saw it?','A rumour’s worth writing down. Just tell me whose mouth it came out of.'],
+ logistics:['Glitch',2,'Jobs & equipment','I’ve laid the kit out on paper. You still need to sign it out.','Check the manifest once for me and once for whoever’s carrying it.'],
+ molly:['Tiff',4,'Molly production','Watch your sleeves near the glass, darling. Now, what did we finish?','Leave the count on my desk. I’ll see the right person gets paid.'],
+ medical:['Tink',6,'Medical supplies','Clean hands, please. I’ve only just put everything back in order.','The bandages are free. That doesn’t mean they grow back on the shelf.'],
+ greenhouse:['Ice & Frost',3,'Grows & joints','Shut the door, you’re letting the heat out. Come see what we’ve got.','Tink’s looking at the same shelves we are. One count keeps us all straight.'],
+ meth:['Tiff',4,'Tiff · Production','Only finished work goes in my book. Whose name am I putting down?','Give me the batch count. I’ll put the wages down beside it.'],
+ coke:['Rick',5,'Rick · Run reports','Back already? Tell me what went into the chest and who made the run.','I’ll take an honest count over a hopeful guess. We can confirm the rest later.'],
+ shop:['Tiff',0,'Tiff · Purchases','Come to the counter, darling. Who’s this order for?','If you haven’t seen the cash, leave it unpaid. We’ll settle it later.'],
+ stock:['Glitch',1,'Glitch · Counts','Count what’s in front of you. If the book’s wrong, leave a note explaining why.','Adding a delivery? Don’t put the whole shelf through twice.'],
+ supplies:['Glitch',1,'Glitch · Receipts','Put the receipt here. I need the name of whoever covered the cost.','Did they bring it to you for free? Then leave delivery off the bill.'],
+ bank:['Tiff',7,'Tiff · Balance','Every dollar in this room belongs to the family. Leave me a trail.','What we’re owed and what we have are two different things, darling.'],
+ payment:['Tiff',7,'Tiff · Settle receipts','Find the receipt before you hand over the cash. I don’t pay twice.','Read me the name, the amount and which way the money went.'],
+ audit:['Tiff',7,'Tiff · Check balances','Take it one line at a time. The first mistake is the one I want.','Start with the balance you can see, then we’ll go through the receipts.'],
+ activity:['David',8,'David · History','Every entry leaves a trail. Give me a name and a time.','The newest pages are on top. Take a look before you file anything twice.']
 };
 const get=k=>{try{return localStorage.getItem('mo-estate-'+k)}catch{return null}};
 const set=(k,v)=>{try{localStorage.setItem('mo-estate-'+k,v)}catch{}};
@@ -60,8 +65,8 @@ function homeLine(){
 function dispatch(){
  const b=S.remote.bank||{};
  if(!S.connected)return '';
- if(b.owedCents>0||b.receivableCents>0)return '<button class="mo-alert" data-place="payment">✦ &nbsp; Open receipts at the pay desk &nbsp; →</button>';
- if(!Number(S.remote.stock?.['gear:armour_plate']||0))return '<button class="mo-alert" data-place="stock">✦ &nbsp; No plates on the shop shelf · Check stock →</button>';
+ if(b.owedCents>0||b.receivableCents>0)return '<button class="mo-alert" data-place="payment">✦ &nbsp; Open Payments / Who is Paid? &nbsp; →</button>';
+ if(!Number(S.remote.stock?.['gear:armour_plate']||0))return '<button class="mo-alert" data-place="stock">✦ &nbsp; No plates on the shop shelf · Open Stock inventory →</button>';
  return '';
 }
 function greeting(){
@@ -146,24 +151,27 @@ function drawBar(){
 }
 function showWing(){
  const list=gate.querySelector('.mo-doors');
- list.innerHTML=wings[wing][1].map((view,i)=>{
+ const all=wing===-1;
+ list.classList.toggle('mo-all',all);
+ const views=all?wings.flatMap(([,keys])=>keys).sort((a,b)=>roomName(a).localeCompare(roomName(b))):wings[wing][1];
+ list.innerHTML=views.map(view=>{
   const p=places[view];
-  return '<button data-place="'+view+'" style="'+tile(p[1])+'"><span class="mo-picture"></span><small>'+esc(p[0])+(view==='operations'?' · LOCKED':'')+'</small><strong>'+esc(p[2])+'</strong><span class="mo-arrow">↗</span></button>';
+  return '<button data-place="'+view+'" style="'+tile(p[1])+'"><span class="mo-picture"></span><strong>'+esc(roomName(view))+'</strong><small>'+esc(p[2])+'</small><span class="mo-arrow" aria-hidden="true">↗</span></button>';
  }).join('');
- gate.querySelectorAll('[data-wing]').forEach((n,i)=>n.setAttribute('aria-pressed',String(i===wing)));
+ gate.querySelectorAll('[data-wing]').forEach(n=>n.setAttribute('aria-pressed',String(Number(n.dataset.wing)===wing)));
 }
 function hall(door=false){
  atDoor=door;host='Tiff';line=door?greeting():homeLine();
  const current=wings.findIndex(([,views])=>views.includes(S.view));if(current>=0)wing=current;
  gate.innerHTML=`<div class="mo-hall ${door?'mo-entry':'mo-map'}">
   <div class="mo-weather" aria-hidden="true"></div>
-  <div class="mo-rim"><span>♜ &nbsp; MIDNIGHT ORDER</span><time>${clock()}</time><button data-house="${door?'mode':'return'}">${door?'Quick Mode':'Return to room ×'}</button></div>
+  <div class="mo-rim"><span>♜ &nbsp; MIDNIGHT ORDER</span><time>${clock()}</time><button data-house="${door?'mode':'return'}">${door?'Quick Mode':'Back to '+esc(roomName(S.view))+' ×'}</button></div>
   ${door?`<div class="mo-checkin"><div class="mo-kicker">T H E &nbsp; E S T A T E</div>
    <h1>Midnight Order</h1>${portrait()}
    <form><label for="mo-sign">Sign the guest book</label><div><input id="mo-sign" maxlength="50" placeholder="Your character’s name" autocomplete="nickname"><button class="mo-enter">Enter the estate &nbsp; →</button></div></form>
    <button data-house="guest">Enter without signing</button></div>`:
    `<div class="mo-directory"><div class="mo-kicker">MIDNIGHT ORDER &nbsp; / &nbsp; RESIDENCE</div><h1>The Great Hall</h1>
-   ${portrait()}<div class="mo-wings">${wings.map(([title],i)=>'<button data-wing="'+i+'">'+title+'</button>').join('')}</div>
+   ${portrait()}<div class="mo-wings"><button data-wing="-1">All rooms</button>${wings.map(([title],i)=>'<button data-wing="'+i+'">'+title+'</button>').join('')}</div>
    <div class="mo-doors"></div><div class="mo-dispatch">${dispatch()}</div></div>`}
    <div class="mo-foot">${settings()}</div></div>`;
  if(door){
@@ -187,13 +195,13 @@ function exit(){
 }
 function travel(view){
  if(quick||reduced())return;
- curtain.textContent=places[view]?.[2]||LABELS[view]||'';
+ curtain.textContent=roomName(view);
  curtain.classList.remove('mo-moving');void curtain.offsetWidth;curtain.classList.add('mo-moving');
 }
 function drawWelcome(){
  welcome.hidden=quick||!places[scene]||scene==='dossiers';
  if(welcome.hidden)return;
- const [,index,title]=places[scene];
+ const index=places[scene][1],title=roomName(scene);
  welcome.innerHTML='<div class="mo-venue" style="'+tile(index)+'"><span class="mo-picture"></span><strong>'+esc(title)+'</strong></div>'+portrait()+'<button data-house="talk">Talk ↻</button>';
 }
 function room(view,force=false){

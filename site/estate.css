@@ -108,3 +108,24 @@ body:not(.mo-fast) .orders button{background:#381570;border-color:#8557c6}
 .mo-still .mo-doors .mo-picture,.mo-still .mo-house button{transition:none}
 .mo-still{scroll-behavior:auto}
 @media(max-height:700px) and (min-width:651px){.mo-directory{padding-top:0}.mo-checkin{padding-top:15vh}.mo-hall{gap:8px}.mo-house h1{font-size:42px}.mo-doors button{height:135px}}
+/* The destination name stays legible even on the brightest room scenes. */
+.mo-wings button{padding-inline:14px}
+.mo-doors button:before,.mo-venue:before{background:linear-gradient(transparent 15%,#080410cc 55%,#080410fa 95%)}
+.mo-doors strong,.mo-venue strong{font-size:clamp(16px,1.38vw,20px);line-height:1.22;text-wrap:balance}
+.mo-doors small{letter-spacing:.07em;color:#dbcaff}
+.mo-doors.mo-all{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:7px}
+.mo-doors.mo-all button{height:auto;min-height:77px;max-width:none;justify-content:center;padding:10px 26px 10px 14px}
+.mo-all .mo-picture{display:none}
+.mo-all button:before{background:none}
+.mo-all strong{font:600 15px/1.3 var(--fontbody)}
+.mo-all .mo-arrow{top:calc(50% - 14px)}
+.mo-directory:has(.mo-all){padding-top:0}
+.mo-rim button{overflow-wrap:anywhere}
+@media(max-width:650px){
+ .mo-rim button{max-width:49vw;padding:7px 10px}
+ .mo-doors button:not(.mo-all button){height:148px}
+ .mo-doors small{font-size:9px}
+ .mo-doors.mo-all button{min-height:60px}
+ .mo-wings button{padding:7px}
+ .mo-venue{min-height:102px}
+}
