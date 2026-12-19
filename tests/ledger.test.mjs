@@ -4180,3 +4180,33 @@ test("Shared map edits keep built-in and custom IDs, existing pins and individua
   assert.equal(style.icon,'medical');
   assert.equal(style.color,'#71b69c');
 });
+
+test("Reset pin appearance uses the selected layer and leaves the saved pin untouched",()=>{
+  const js=readFileSync(new URL('../site/david-intel.js',import.meta.url),'utf8');
+  const draft={id:'saved',category:'other',icon:'star',color:'#112233',x:112,y:221,details:'Keep this'};
+  const D={draft:{...draft},categories:[{id:'pin-clinic',kind:'pin',defaultIcon:'medical'}],
+    editorCategory:'other',iconOverride:true};
+  const input={value:draft.color};
+  let selected='star',previews=0;
+  const root=()=>({querySelector(selector){
+    if(selector.endsWith(':checked'))return {value:selected};
+    const icon=selector.match(/value="([^"]+)"/)[1];
+    return {set checked(value){if(value)selected=icon;}};
+  }});
+  const apply=new Function('D','$','root','diUpdateMarkerPreview',
+    js.slice(js.indexOf('const CATS='),js.indexOf('const markerIconId='))+
+    js.slice(js.indexOf('function diCategoryStyleChanged'),js.indexOf('function diMapCategoryDialog'))+
+    'return diCategoryStyleChanged;')(D,()=>input,root,()=>previews++);
+  apply('pin-clinic');
+  assert.equal(selected,'star');
+  assert.equal(input.value,'#112233');
+  apply('pin-clinic',true);
+  assert.equal(selected,'medical');
+  assert.equal(input.value,'#6897d4');
+  assert.equal(D.iconOverride,false);
+  apply('safehouse',true);
+  assert.equal(selected,'house');
+  assert.equal(input.value,'#71b69c');
+  assert.equal(previews,3);
+  assert.deepEqual(D.draft,draft);
+});

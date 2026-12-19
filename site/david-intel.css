@@ -435,3 +435,9 @@ body:has(#david-intel-root) .main-col{min-width:0;overflow:visible}
 .di-layer-edit{border:1px solid #a984ea80;background:#352054;color:#f3ebff;border-radius:0 7px 7px 0;font-size:11px;font-weight:700;padding:5px 8px;min-height:34px}
 .di-layer-edit:is(:hover,:focus-visible){background:#682db2}
 .di-category-dialog p[role=status]{color:white;background:#412769;padding:9px;border-radius:6px}
+
+.di-default-row{align-items:center;flex-wrap:wrap;gap:8px 12px}
+.di-default-row .button{font-size:12px;min-height:36px}
+#di-pin-look{display:inline-flex;align-items:center;gap:7px;color:#ece6ff;font-size:12px}
+#di-pin-look>span{display:grid;place-items:center;border:1px solid #ffffff9c;border-radius:50%;width:32px;height:32px;color:white}
+#di-pin-look svg{filter:drop-shadow(0 1px 2px #000)}

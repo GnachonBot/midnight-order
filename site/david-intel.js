@@ -445,7 +445,10 @@ function diEditorMarkup(){
       '<select id="di-category" class="form-select">'+opts(pinCats().map(c=>[c.id,c.name]),r.category)+'</select></label>'+
       input("di-district","NEIGHBOURHOOD / AREA",r.district,110,"e.g. Mirror Park")+
       input("di-faction","GANG / FACTION",r.faction,110,"Crew or faction")+'</div>'+
-    '<div class="di-inline-action"><button type="button" class="button button-quiet" id="di-editor-add-map-category">＋ New pin category</button></div>'+
+    '<div class="di-inline-action di-default-row">'+
+      '<button type="button" class="button" id="di-use-default">↺ Use category default</button>'+
+      '<span id="di-pin-look" role="status">'+diPinLook(r.category,chosenIcon,chosenColour)+'</span>'+
+      '<button type="button" class="button button-quiet" id="di-editor-add-map-category">＋ New pin category</button></div>'+
     '<div class="di-form-grid">'+input("di-x","MAP X (0–8192)",r.x,12)+
       input("di-y","MAP Y (0–8192)",r.y,12)+'</div>'+
     '<p class="di-form-hint">Map pixel positions (not in-game coordinates). Use Place Pin above the map to choose a point.</p>'+
@@ -602,6 +605,12 @@ function diSetVisibleCategories(categories){
     JSON.stringify([...D.visibleCategories]));}catch{}
   if(root())diUpdate();
 }
+function diPinLook(category,icon,colour){
+  const style=categoryStyle(category);
+  const matches=style.icon===icon&&style.color.toLowerCase()===colour.toLowerCase();
+  return '<span style="background:'+colour+'">'+diSvg(icon)+'</span>'+
+    (matches?'Default':'Custom')+' · '+safe(iconById(icon).name)+' · '+colour.toUpperCase();
+}
 function diUpdateMarkerPreview(){
   const preview=$('di-pin-preview');
   const colorInput=$('di-pin-color');
@@ -609,16 +618,18 @@ function diUpdateMarkerPreview(){
   const icon=root().querySelector('input[name="di-icon"]:checked')?.value||'pin';
   const colour=colorInput.value;
   preview.innerHTML=diMarkerMarkup({icon,color:colour},true);
+  if($('di-pin-look'))$('di-pin-look').innerHTML=diPinLook($('di-category').value,icon,colour);
   if($('di-color-hex'))$('di-color-hex').textContent=colour.toUpperCase();
   root().querySelectorAll('[data-di-swatch]').forEach(button=>
     button.classList.toggle('active',button.dataset.diSwatch.toLowerCase()===colour.toLowerCase()));
 }
-function diCategoryStyleChanged(nextCategory){
+function diCategoryStyleChanged(nextCategory,reset=false){
+  if(reset)D.iconOverride=false;
   const newStyle=categoryStyle(nextCategory);
   const old=categoryStyle(D.editorCategory);
   const input=$('di-pin-color');
   const selected=root()?.querySelector('input[name="di-icon"]:checked');
-  if(input&&input.value.toLowerCase()===old.color.toLowerCase())input.value=newStyle.color;
+  if(input&&(reset||input.value.toLowerCase()===old.color.toLowerCase()))input.value=newStyle.color;
   if(selected&&!D.iconOverride){
     const next=root().querySelector('input[name="di-icon"][value="'+newStyle.icon+'"]');
     if(next)next.checked=true;
@@ -745,6 +756,9 @@ function diBind(){
       D.mode=D.id&&getRecord(D.kind,D.id)?"view":"list";D.draft=null;D.placing=false;
       if(D.pickMarker&&D.map){D.map.removeLayer(D.pickMarker);D.pickMarker=null;}
       diUpdate();return;
+    }
+    if(e.target.closest('#di-use-default')){
+      diCategoryStyleChanged($('di-category').value,true);return;
     }
     const editCategory=e.target.closest('[data-di-edit-category]');
     if(editCategory){void diEditCategory(editCategory.dataset.diEditCategory);return;}
