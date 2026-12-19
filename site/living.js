@@ -39,13 +39,14 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
  }
  function map(){
   const pins=[['operations','Tiff’s Operation Room'],['passage','Inspect clock'],['david',roomName('david')],['heists',roomName('heists')],['up','Climb stairs'],['greenhouse',roomName('greenhouse')],['bank',roomName('bank')],['home','Family phone'],['garage',roomName('garage')]];
-  return '<div class="lv-map">'+pins.map(([k,label])=>btn(k,label)).join('')+
+  return '<div class="lv-map">'+pins.map(([k,label])=>'<button type="button" class="lv-object" data-life="'+k+'"><span>'+esc(label)+'</span></button>').join('')+
    '<button class="lv-painting" data-life="memory" aria-label="Inspect the painting" title="Inspect the painting">✧</button></div>'+
    '<div class="lv-shortcuts">'+btn('shop-room','Family Shop')+btn('armoury',roomName('armoury'))+btn('medical',roomName('medical'))+btn('molly',roomName('molly'))+btn('logistics',roomName('logistics'))+btn('ironcloud',roomName('ironcloud'))+'</div>';
  }
  function showMap(){
   const directory=gate.querySelector('.mo-directory');if(!directory)return;
   directory.classList.add('lv-exploring');
+  directory.querySelector('.mo-doors').classList.remove('mo-all');
   directory.querySelector('.mo-doors').innerHTML=map();
   directory.querySelectorAll('[data-wing]').forEach(x=>x.setAttribute('aria-pressed','false'));
   directory.querySelector('[data-life="explore"]').setAttribute('aria-pressed','true');
@@ -94,9 +95,10 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
   try{
    const active=online&&who().length>=2;
    const data=await post('estate',active?{action:'visit',session,actor:who(),room:room()}:{action:'read'});
-   if(active&&!online)await post('estate',{action:'leave',session});
+   if(active&&!online){await post('estate',{action:'leave',session});queued=true;return;}
    feed=data;offset=feed.now-Date.now();last='';
    const latest=feed.messages[0]?.id;
+   if(online&&active&&!document.hidden&&feed.people.every(p=>!mine(p.member)))last='Updating your location…';
    if(latest&&observed&&observed!==latest&&!mine(feed.messages[0].actor)){
     if(effects())try{noise(3200,.17,.065);}catch{}
    }
@@ -272,11 +274,12 @@ window.mountLiving=({gate,bar,welcome,roomName,reduced,sound,noise,effects,quick
    'operations':meta.action==='bonus'?['lv-envelope','✉  BONUS PAID']:null
   }[path];
   if(pair)fx(...pair);
+  if(shared&&path==='operations'&&['bulletin','birthday'].includes(meta.action))void pulse();
  }
  function changed(){
   marker();if(S.view==='dossiers')fx('lv-folder','FAMILY ARCHIVE');
   if(S.view==='operations')fx('lv-locker','PRIVATE OFFICE');
-  if(online)void pulse();
+  if(online&&!gate.open)void pulse();
  }
  let activeName=who();
  NAME.addEventListener('input',()=>{
