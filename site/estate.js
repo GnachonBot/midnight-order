@@ -41,7 +41,8 @@ const places={
 const get=k=>{try{return localStorage.getItem('mo-estate-'+k)}catch{return null}};
 const set=(k,v)=>{try{localStorage.setItem('mo-estate-'+k,v)}catch{}};
 const pref=matchMedia('(prefers-reduced-motion: reduce)');
-let quick=get('mode')==='quick',motion=get('motion')!=='off',effects=false,voice=false;
+// Every visit starts at the desk, including browsers that saved an older mode.
+let quick=true,motion=get('motion')!=='off',effects=false,voice=false;
 let wing=0,scene='',host='Tiff',line='',atDoor=true,ctx,rain,speaking=false;
 const counts=new Map();
 const reduced=()=>!motion||pref.matches;
@@ -229,9 +230,9 @@ function action(e){
  const cmd=b.dataset.house;
  if(cmd==='mode'){
   if(gate.open&&atDoor&&gate.querySelector('input').value.trim().length>=2)sign(gate.querySelector('input').value.trim());
-  quick=!quick;set('mode',quick?'quick':'estate');exit();drawBar();
+  quick=!quick;exit();drawBar();
   if(quick){effects=false;voice=false;welcome.hidden=true;}
-  else{room(S.view,true);hall();}
+  else{room(S.view,true);hall(!name());}
  }else if(cmd==='hall')hall();
  else if(cmd==='guest'){sign('');arrive();}
  else if(cmd==='return'){exit();room(S.view,true);}
@@ -259,5 +260,5 @@ window.MidnightEstate={room,ledger:()=>life?.ledger(),receipt(path,data,meta={})
  if(reply){line=reply;drawWelcome();speak();}
 }};
 window.speechSynthesis?.getVoices();
-drawBar();room(S.view);counts.clear();if(!quick)hall(true);
+drawBar();room(S.view);counts.clear();
 })();
