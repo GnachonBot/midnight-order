@@ -17,6 +17,10 @@ window.MIDNIGHT_CONFIG = {
     {sku:"med:ephedriane",name:"Ephedriane",cost:40},
     {sku:"med:promethazine",name:"Promethazine",cost:40}
   ],
+  // Separate Family Shop gear stock. This is not the Armoury loan ledger.
+  shopEquipment: [
+    {sku:"gear:armour_plate",name:"Armour Plates",price:900}
+  ],
   // Greenhouse: distinct finished-joint stock. Rolling one joint uses one
   // Rolling Paper; Water and Plant Nutrition keep the existing Weed recipe stock.
   greenhouseJoints: [
