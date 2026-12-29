@@ -2694,12 +2694,22 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(true);}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
+const SITE_RELEASE='2026.12.29.1';
+function showRelease(state){
+  const box=$('release-status');
+  if(!box)return;
+  const build=state?.workerBuild;
+  const match=build===SITE_RELEASE;
+  const label=!state?'Worker unavailable':match?'Versions match':build?'Versions differ':'Worker version unverified';
+  box.style.color=match?'#91e3bf':'#f3ca87';
+  box.textContent='Site '+SITE_RELEASE+' · Worker '+(build||'—')+' · '+label;
+}
 async function loadState(){
   // Share a pending state request so overlapping UI refreshes do not cause
   // two expensive D1 reads.
   if(stateRequest)return stateRequest;
-  const request=api('state').then(r=>{
-    S.remote=r;window.dispatchEvent(new Event("mo-members"));try{window.MidnightEstate?.ledger();}catch{}
+  const request=api('state').catch(error=>{showRelease(null);throw error;}).then(r=>{
+    S.remote=r;showRelease(r);window.dispatchEvent(new Event("mo-members"));try{window.MidnightEstate?.ledger();}catch{}
     lastStateRefresh=Date.now();
     return r;
   });
@@ -2740,7 +2750,7 @@ async function refresh(redraw=false){
     updateBankPreview();
   }
 }
-async function connect(){if(!worker){STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await loadState();S.connected=r.version>=7;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
+async function connect(){if(!worker){showRelease(null);STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='WORKER URL NEEDED';return;}try{const r=await loadState();S.connected=r.version>=7;STATUS.classList.toggle('is-online',S.connected);STATUS.classList.toggle('is-offline',!S.connected);STATUS.querySelector('span:last-child').textContent=S.connected?'LIVE LEDGER CONNECTED':'SETUP INCOMPLETE';}catch(e){showRelease(null);console.warn('Midnight Order V7 not connected',e);S.connected=false;STATUS.classList.add('is-offline');STATUS.querySelector('span:last-child').textContent='CLOUDFLARE UPDATE NEEDED';}}
 function init(){NAME.value=S.name;NAME.addEventListener('input',e=>{S.name=e.target.value.slice(0,50);persist();APP.querySelectorAll('.form-hint strong').forEach(el=>{if(el.textContent===S.name)return;});});document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.view)));APP.addEventListener('click',async e=>{const overview=e.target.closest('[data-discord-overview]');if(overview){await sendDiscordOverview();return;}const unlink=e.target.closest('[data-alias-remove]');if(unlink){await removeMemberAlias(unlink.dataset.aliasRemove);return;}const del=e.target.closest('[data-delete-id]');if(del){await deleteReport(del.dataset.deleteId);return;}const go=e.target.closest('[data-go]');if(go){if(go.dataset.go==='activity')S.filter=go.dataset.medicalHistory==='true'?'medical':go.dataset.greenhouseHistory==='true'?'greenhouse':'all';open(go.dataset.go);return;}const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);notify('Report reference copied.','success');}catch{notify('Unable to copy reference.','error');}}});$('menu-toggle').addEventListener('click',()=>{const x=$('sidebar').classList.toggle('open');$('mobile-shade').hidden=!x;$('menu-toggle').setAttribute('aria-expanded',String(x));});$('mobile-shade').addEventListener('click',closeMenu);open('dashboard');void(async()=>{await connect();open(S.view,false);})();$('refresh-now').addEventListener('click',async()=>{
   if(S.busy)return;
   const btn=$('refresh-now');

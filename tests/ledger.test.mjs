@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'david-pin-layers-20261215-v2');
+  assert.equal(live.stateCacheVersion,'2026.12.29.1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'david-pin-layers-20261215-v2');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.29.1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'david-pin-layers-20261215-v2');
+  assert.equal(r.body.workerBuild,'2026.12.29.1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4224,4 +4224,39 @@ test("Reset pin appearance uses the selected layer and leaves the saved pin unto
   assert.equal(input.value,'#71b69c');
   assert.equal(previews,3);
   assert.deepEqual(D.draft,draft);
+});
+
+test('Pages and both Worker health responses agree with the live state release',async()=>{
+ const app=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../site/index.html',import.meta.url),'utf8');
+ const build=(await s()).workerBuild;
+ assert.ok(build && app.includes("const SITE_RELEASE='"+build+"'"));
+ assert.ok(html.includes('release='+build));
+ const publicHealth=await (await worker.fetch(new Request(url+'/api/health'),env)).json();
+ for(const health of [publicHealth,(await call('/api/health')).body]){
+  assert.equal(health.workerBuild,build);
+  for(const flag of ['medicalKits','armouryLoans','armouryExactTotals'])assert.equal(health[flag],true);
+ }
+});
+
+test('Open loans and repairs still reserve gear after 2000 newer closed entries',async()=>{
+ db.exec('SAVEPOINT old_inventory');
+ try{
+  const id='MO-20261218-VLTAAA';
+  db.exec(`INSERT INTO mo_armoury_loans(id,item_id,person,quantity,out_by,out_at)
+    VALUES ('old-loan','${id}','David',1,'Rick','2000');
+    INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,started_by,started_at)
+    VALUES ('old-repair','${id}',1,'Test','Rick','2000');
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+    INSERT INTO mo_armoury_loans(id,item_id,person,quantity,returned,out_by,out_at)
+    SELECT 'done-'||i,'${id}','David',1,1,'Rick','2025' FROM n;
+    INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,started_by,started_at,status)
+    SELECT id,item_id,1,'Test','Rick','2025','closed' FROM mo_armoury_loans WHERE id LIKE 'done-%';`);
+  const vault=(await call('/api/v2/armoury')).body;
+  assert.ok(vault.loans.some(x=>x.id==='old-loan'));
+  assert.ok(vault.repairs.some(x=>x.id==='old-repair'));
+  const gear=vault.items.find(x=>x.id===id);
+  assert.equal(gear.out,1);
+  assert.equal(gear.repairing,1);
+ }finally{db.exec('ROLLBACK TO old_inventory; RELEASE old_inventory');}
 });

@@ -1287,8 +1287,8 @@ async function moArmList(env,origin){
  const [items,cats,loans,repairs,events]=await Promise.all([
   env.DB.prepare("SELECT * FROM mo_armoury_items ORDER BY updated_at DESC,id DESC LIMIT 500").all(),
   env.DB.prepare("SELECT id,name FROM mo_armoury_categories ORDER BY name LIMIT 120").all(),
-  env.DB.prepare("SELECT * FROM mo_armoury_loans ORDER BY out_at DESC,id DESC LIMIT 2000").all(),
-  env.DB.prepare("SELECT * FROM mo_armoury_repairs ORDER BY started_at DESC,id DESC LIMIT 2000").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE returned<quantity OR id IN (SELECT id FROM mo_armoury_loans ORDER BY out_at DESC,id DESC LIMIT 2000) ORDER BY out_at DESC,id DESC").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE status='open' OR id IN (SELECT id FROM mo_armoury_repairs ORDER BY started_at DESC,id DESC LIMIT 2000) ORDER BY started_at DESC,id DESC").all(),
   env.DB.prepare("SELECT * FROM mo_armoury_events ORDER BY created_at DESC,id DESC LIMIT 250").all()
  ]);
  const out={},repairing={};
@@ -2452,7 +2452,8 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_STATE_CACHE_SCHEMA_VERSION='david-pin-layers-20261215-v2';
+const MO_RELEASE='2026.12.29.1';
+const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
   try{
@@ -2656,7 +2657,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,workerBuild:MO_RELEASE,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -3070,7 +3071,7 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
@@ -3084,7 +3085,7 @@ export default {
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_STATE_CACHE_SCHEMA_VERSION,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==="/api/state")return await state(env,origin);
