@@ -61,6 +61,58 @@ function update(){
   ' items at fixed in-game prices. Unpaid is selected by default.'):
   'Choose available items, using whole quantities no higher than the shared stock.';
 }
+// Loans use the vault ledger and never enter a sales receipt.
+function weaponDesk(){
+ const form=$('fs-loan'),weapon=$('fs-weapon'),qty=$('fs-qty'),person=$('fs-member'),
+   save=$('fs-issue'),status=$('fs-loan-status'),refresh=$('fs-reload');
+ person.value=($('shop-buyer').value.trim()||$('rp-name').value.trim()).slice(0,70);
+ let items=[],busy=false;
+ function validate(){
+   const item=items.find(i=>i.id===weapon.value);
+   qty.max=item?.available||0;
+   save.disabled=busy||!item||!person.value.trim()||!qty.validity.valid;
+ }
+ async function loadWeapons(message=''){
+   const previous=weapon.value;
+   items=[];weapon.disabled=refresh.disabled=true;validate();
+   status.textContent=message||'Checking the Armoury…';
+   try{
+     const data=await S.api('armoury');
+     if(!form.isConnected)return;
+     items=data.items.filter(i=>i.type==='weapon'&&i.active&&i.available>0)
+       .sort((a,b)=>a.title.localeCompare(b.title));
+     weapon.replaceChildren(new Option(items.length?'Select weapon':'None available',''));
+     for(const i of items)weapon.add(new Option(i.title+' · '+(i.serial||i.location||i.id.slice(-6))+' · '+fmt(i.available)+' ready',i.id));
+     if(items.some(i=>i.id===previous))weapon.value=previous;
+     weapon.disabled=!items.length;
+     status.textContent=message||'Loan only · Return in Iron Armoury. No charge.';
+   }catch{status.textContent=(message+' Could not refresh weapons. Check the Armoury.').trim();}
+   finally{refresh.disabled=false;validate();}
+ }
+ refresh.onclick=()=>void loadWeapons();
+ form.oninput=validate;
+ form.onsubmit=async e=>{
+   e.preventDefault();validate();
+   if(save.disabled)return;
+   const actor=S.actor();if(!actor)return;
+   const item=items.find(i=>i.id===weapon.value),quantity=qty.valueAsNumber,member=person.value.trim();
+   busy=true;save.disabled=refresh.disabled=weapon.disabled=qty.disabled=person.disabled=true;
+   status.textContent='Recording loan…';
+   try{
+     await S.api('armoury-checkout',{method:'POST',body:JSON.stringify({
+       id:S.makeRef(),actor,itemId:item.id,quantity,person:member,purpose:'Family Shop'
+     })});
+     const msg='Checked out '+quantity+' × '+item.title+' to '+member+'.';
+     S.notify(msg,'success');qty.value='1';weapon.value='';
+     await loadWeapons(msg);
+   }catch(err){
+     items=[];refresh.disabled=false;
+     status.textContent='Loan unconfirmed. Check Iron Armoury before retrying. '+err.message;
+   }finally{busy=qty.disabled=person.disabled=false;validate();}
+ };
+ if(S.connected)void loadWeapons();
+ else status.textContent='Connect to the Armoury to check out weapons.';
+}
 function render(){
  const app=$('app');if(!app)return;
  S.items=catalog();
@@ -74,6 +126,14 @@ function render(){
     '<span>✚ OTHER MEDICAL <b>$50 EACH</b></span>'+ 
     '<span>✚ BANDAGES <b>FREE</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span><span>◫ STOCK ON HAND <b id="shop-stock-count">0</b></span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
+   '<form id="fs-loan" aria-label="Weapon checkout">'+
+    '<div><b>WEAPON CHECKOUT</b><small id="fs-loan-status" role="status"></small></div>'+
+    '<label>WEAPON<select id="fs-weapon" required disabled></select></label>'+
+    '<label>ISSUE TO<input id="fs-member" list="known-members" maxlength="70" required></label>'+
+    '<label>QTY<input id="fs-qty" type="number" min="1" step="1" required value="1"></label>'+
+    '<button id="fs-issue" type="submit" disabled>Check out</button>'+
+    '<button type="button" id="fs-reload" disabled aria-label="Refresh weapons">↻</button>'+
+    '<button type="button" data-go="armoury">Armoury ↗</button></form>'+
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
        S.error||'Checking the updated shop backend before enabling checkout…')+'</div>'+
@@ -138,7 +198,7 @@ function render(){
  $('shop-edit-buyer').onclick=()=>input.focus();
  $('shop-edit-buyer').textContent='Set or change buyer ↑';
  $('shop-seller').value=document.getElementById('rp-name')?.value||'';
- products();update();
+ products();update();weaponDesk();
 }
 function products(){
  const target=$('shop-products');
@@ -160,6 +220,9 @@ async function verify(){
  else try{
    const original=root(),v=await S.api('shop-catalog');if(original!==root())return;
    S.allowances=v.allowances===true;$('shop-buyer')?.oninput();
+   // Keep existing checkout working during the separate Worker rollout.
+   S.items=S.items.filter(i=>!['med:medical_kit','med:trauma_kit'].includes(i.sku)||i.sku in (v.prices||{}));
+   products();
    S.ready=v.priceRulesVersion==='armour-plates-900-v1'&&
      S.items.every(item=>v.prices?.[item.sku]===item.price*100);
    S.error=S.ready?'':'The Cloudflare Worker has outdated Family Shop prices. Checkout is disabled until Armour Plates are $900, Molly $100 and bandages free on the server.';

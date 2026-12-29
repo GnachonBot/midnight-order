@@ -15,7 +15,9 @@ window.MIDNIGHT_CONFIG = {
     {sku:"med:morphine",name:"Morphine",cost:100},
     {sku:"med:xanax",name:"Xanax",cost:60},
     {sku:"med:ephedriane",name:"Ephedriane",cost:40},
-    {sku:"med:promethazine",name:"Promethazine",cost:40}
+    {sku:"med:promethazine",name:"Promethazine",cost:40},
+    {sku:"med:medical_kit",name:"Medical Kits",cost:0},
+    {sku:"med:trauma_kit",name:"Trauma Kits",cost:0}
   ],
   // Separate Family Shop gear stock. This is not the Armoury loan ledger.
   shopEquipment: [

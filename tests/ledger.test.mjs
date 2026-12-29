@@ -3156,6 +3156,21 @@ test('IronCloud custom checkout prevents negative balances and is idempotent',as
  assert.equal((await call('/api/v2/ironcloud')).body.balance,before-250);
  assert.deepEqual((await s()).bank,usd);
 });
+
+test('Medical and Trauma Kits restock at zero and use shared inventory',async()=>{
+ const before=await s();
+ const kits=[['med:medical_kit','Medical Kits'],['med:trauma_kit','Trauma Kits']];
+ const r=await call('/api/v2/supplies',{id:'MO-20261229-KITSAA',actor:'Tink RP',department:'medical',
+   items:kits.map(([sku,name])=>ingred(sku,name,2,0)),paymentStatus:'pending',notes:'',vendor:''});
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ assert.equal(r.body.bankDeltaCents,0);
+ const after=await s(),catalog=(await call('/api/v2/shop-catalog')).body;
+ for(const [sku] of kits){
+   assert.equal(after.stock[sku],(before.stock[sku]||0)+2);
+   assert.equal(catalog.prices[sku],5000);
+ }
+});
+
 test('Family Shop charges Molly $100, joints $10, other medical $50 and bandages $0',async()=>{
  const before=await s(),bankBefore=before.bank.balanceCents;
  const items=[{sku:'product:molly',quantity:1},{sku:'med:bandages',quantity:1},{sku:'joint:og_kush',quantity:1}];

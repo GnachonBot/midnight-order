@@ -1459,7 +1459,7 @@ function medicalRecentMarkup(limit=8){
       payment?'Related receipt '+(e.relatedId||'unknown'):
       (skuMap.get(d.sku)?.name||d.sku||'Medical supply')+' '+(Number(d.delta)>0?'+':'')+fmt(d.delta);
     const badge=payment?('Bank '+(e.bankDeltaCents?signed(e.bankDeltaCents):'$0.00')):
-      purchase?(cash(e.amountCents||0)+(Number(e.amountCents)>0?'':' • PRICE TBD')):'STOCK';
+      purchase?(cash(e.amountCents||0)+(Number(e.amountCents)>0?'':' • STOCK ONLY')):'STOCK';
     const status=payment?(e.paymentStatus==='paid'?'payment settled':'payment reversed'):
       purchase?(Number(e.amountCents)>0?e.paymentStatus==='paid'?'paid from bank':e.paymentStatus==='unpaid'?'not paid • owed':'pending • owed':'$0 inventory-only'):'no bank change';
     return '<div class="medical-recent-entry"><div><strong>'+esc(jobName(e))+'</strong><small>'+
@@ -1494,7 +1494,7 @@ function medicalPage(){
     <span class="medical-item-name">${esc(i.name)}</span>
     <strong data-med-stock="${esc(i.sku)}" class="${stockQty(i.sku)<0?'negative':''}">${fmt(stockQty(i.sku))}</strong>
     <small>Currently recorded in shared stock</small>
-    <div class="medical-card-footer"><span>UNIT PRICE</span><span>${cash(cents(i.cost))}${i.cost===0?' • TBD':''}</span></div>
+    <div class="medical-card-footer"><span>UNIT PRICE</span><span>${cash(cents(i.cost))}</span></div>
   </div>`).join('');
   const rows=MEDICAL_SUPPLIES.map(i=>`<div class="medical-buy-row">
     <div><strong>${esc(i.name)}</strong><small>In stock: <span data-med-stock-inline="${esc(i.sku)}">${fmt(stockQty(i.sku))}</span></small></div>
@@ -1529,7 +1529,7 @@ function medicalPage(){
     <div class="medical-section-heading"><h3>Full medical stock</h3>
       <button type="button" class="button button-quiet" data-go="stock">View / correct exact counts ↗</button></div>
     <div class="medical-stock-grid">${cards}</div>
-    <p class="medical-note">Medical supply prices are now set for all six items, including Ephedriane and Promethazine. You can adjust the actual unit prices on individual receipts if needed. PAID purchases deduct from the joint bank; PENDING or NOT PAID purchases appear in Payments. Earlier receipts keep their original values.</p>
+    <p class="medical-note">Medical Kits and Trauma Kits default to $0 per unit. You can adjust the actual unit prices on individual receipts if needed. PAID purchases deduct from the joint bank; PENDING or NOT PAID purchases appear in Payments. Earlier receipts keep their original values.</p>
   </section>
   ${medicalJointCabinetMarkup()}
   <div class="medical-bay-workspace">
@@ -1588,6 +1588,27 @@ function medicalPage(){
     $(id).addEventListener(id==='medical-use-sku'?'change':'input',medicalUsePreview)
   );
   $('medical-use-submit').addEventListener('click',submitMedicalUse);
+  // The Worker and Pages publish separately. Keep legacy supplies usable.
+  const kits=APP.querySelectorAll('[data-med-buy="med:medical_kit"],[data-med-buy="med:trauma_kit"]');
+  if(kits.length){
+    const notice=document.createElement('p');
+    notice.className='medical-note';
+    notice.textContent='Checking kit support…';
+    kits[0].parentElement.before(notice);
+    const toggle=disabled=>kits.forEach(input=>{
+      input.disabled=disabled;
+      APP.querySelector('[data-med-price="'+input.dataset.medBuy+'"]').disabled=disabled;
+      $('medical-use-sku').querySelector('option[value="'+input.dataset.medBuy+'"]').disabled=disabled;
+    });
+    toggle(true);
+    if(ready)api('shop-catalog').then(data=>{
+      if(!notice.isConnected)return;
+      if([...kits].every(input=>input.dataset.medBuy in data.prices)){
+        toggle(false);notice.remove();
+      }else notice.textContent='Medical Kits and Trauma Kits need the updated Cloudflare Worker.';
+    }).catch(()=>{notice.textContent='Could not verify kit support. Reopen Medical Bay to retry.';});
+    else notice.textContent='Connect to the Worker to use kits.';
+  }
   medicalBuyPreview();
   medicalUsePreview();
 }

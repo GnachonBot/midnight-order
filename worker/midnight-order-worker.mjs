@@ -182,6 +182,8 @@ const MO2_RECIPES = {
   coke:['ing:powdered_milk','ing:brick']
 };
 const MO2_MEDICAL_CATALOG = Object.freeze({
+  'med:medical_kit':'Medical Kits',
+  'med:trauma_kit':'Trauma Kits',
   'med:bandages':'Bandages',
   'med:oxy':'Oxy',
   'med:morphine':'Morphine',
@@ -285,8 +287,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
   'gear:armour_plate':'Armour Plates',
-  'med:bandages':'Bandages','med:oxy':'Oxy','med:morphine':'Morphine','med:xanax':'Xanax',
-  'med:ephedriane':'Ephedriane','med:promethazine':'Promethazine',
+  ...MO2_MEDICAL_CATALOG,
   'joint:og_kush':'OG Kush Joints','joint:gelato':'Gelato Joints','joint:shake':'Shake Joints',
   'joint:ak47':'AK47 Joint','joint:purple_haze':'Purple Haze Joint',
   'ing:rolling_paper':'Rolling Paper',

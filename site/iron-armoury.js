@@ -114,7 +114,7 @@ function details(item){
    '<h3>REPAIR QUEUE</h3>'+(works.length?works.map(x=>'<div class="ia-file-line"><b>'+esc(x.problem)+'</b><span>×'+num(x.quantity)+'</span></div>').join(''):
       '<p class="ia-muted">No items under repair.</p>')+
    '<div class="ia-file-actions"><button type="button" class="ia-button primary" data-ia-op="checkout"'+(item.available<1||!item.active?' disabled':'')+'>⇢ CLOCK OUT</button>'+
-     '<button type="button" class="ia-button" data-ia-op="stock">▣ STOCK COUNT</button>'+
+     '<button type="button" class="ia-button" data-ia-op="stock">▣ SET TOTAL</button>'+
      '<button type="button" class="ia-button" data-ia-op="repair"'+(item.available<1||!item.active?' disabled':'')+'>⚒ SEND TO REPAIRS</button>'+
      '<button type="button" class="ia-button" data-ia-op="file">✎ EDIT FILE</button></div>'+
    '<p class="ia-file-meta">UPDATED BY '+esc(item.updatedBy)+' • '+date(item.updatedAt)+'</p></article>';
@@ -207,7 +207,7 @@ function showModal(){
  box.hidden=false;const item=m.mode==='file'?m.record:(
     m.mode==='checkin'?datum().items.find(x=>x.id===m.record.itemId):
     m.mode==='repair-finish'?datum().items.find(x=>x.id===m.record.itemId):m.record);
- const title=({file:item?'EDIT EQUIPMENT':'NEW EQUIPMENT FILE',stock:'ADJUST INVENTORY',
+ const title=({file:item?'EDIT EQUIPMENT':'NEW EQUIPMENT FILE',stock:'SET TOTAL OWNED',
   checkout:'CLOCK OUT EQUIPMENT',checkin:'CLOCK EQUIPMENT BACK IN',
   repair:'OPEN REPAIR JOB','repair-finish':'COMPLETE WORKSHOP REPAIR'})[m.mode];
  let html='<form id="ia-form" class="ia-form"><div class="ia-form-head"><span>IRONKEEPER / '+esc(m.mode.toUpperCase())+
@@ -228,11 +228,11 @@ function showModal(){
    (m.record?'<label class="ia-check"><input type="checkbox" id="ia-active"'+(d.active?' checked':'')+'> ACTIVE EQUIPMENT FILE</label>':
     field('ia-opening','INITIAL STOCK (WHOLE ITEMS)','0','number','min="0" max="1000000" step="1"'));
  }else if(m.mode==='stock'){
-   html+='<p class="ia-form-note">Total owned stock changes here. Equipment already issued or under repair cannot be removed.</p>'+
-     '<label class="ia-field"><span>ACTION</span><select id="ia-direction">'+option('add','Add to the vault','add')+
-      option('remove','Remove from the vault','add')+'</select></label>'+
-     field('ia-quantity','AMOUNT',1,'number','min="1" max="1000000" step="1"')+
-     area('ia-reason','WHY IS THE STOCK CHANGING? *','',350);
+   const reserved=item.out+item.repairing;
+   html+='<p class="ia-form-note">'+num(item.out)+' out · '+num(item.repairing)+' in repair. Include these in the total.</p>'+
+     field('ia-quantity','TOTAL OWNED',item.total,'number','required min="'+reserved+'" max="1000000" step="1"')+
+     '<p class="ia-form-note" id="ia-ready-count" aria-live="polite"></p>'+
+     area('ia-reason','NOTE (OPTIONAL)','',280);
  }else if(m.mode==='checkout'){
    html+='<p class="ia-form-note">'+num(item.available)+' items available to issue.</p>'+
     field('ia-person','ISSUED TO / MEMBER','', 'text','maxlength="70" required')+
@@ -255,6 +255,15 @@ function showModal(){
    '<button type="button" class="ia-button" data-ia-close>CANCEL</button></div></form>';
  pane.innerHTML=html;pane.scrollTop=0;
  pane.querySelector('input:not([type=checkbox])')?.focus();
+ if(m.mode==='stock'){
+   const input=$('ia-quantity');
+   input.oninput=()=>{
+     const valid=input.validity.valid;
+     $('ia-ready-count').textContent=valid?num(input.valueAsNumber-item.out-item.repairing)+' ready after saving':'Enter a whole total from '+num(input.min)+' to 1,000,000.';
+     $('ia-save').disabled=!valid||input.valueAsNumber===item.total||A.busy;
+   };
+   input.oninput();input.select();
+ }
 }
 function get(id){return $(id)?.value?.trim()||'';}
 function number(id){return Number(get(id));}
@@ -279,10 +288,12 @@ async function save(){
    condition:get('ia-condition'),location:get('ia-location'),notes:get('ia-notes'),
    attachments,active:m.record?!!$('ia-active').checked:true,initialStock:stock});
  }else if(m.mode==='stock'){
-  const amount=number('ia-quantity'),reason=get('ia-reason');
-  if(!Number.isInteger(amount)||amount<1||!reason){A.notify('Enter a whole quantity and a reason.','error');return;}
-  action='armoury-stock';Object.assign(body,{itemId:m.record.id,revision:m.record.revision,
-   delta:get('ia-direction')==='remove'?-amount:amount,reason});
+  const item=m.record,delta=q-item.total;
+  if(!get('ia-quantity')||!Number.isInteger(q)||q<item.out+item.repairing||q>1000000||!delta){
+   A.notify('Enter a different whole total that covers all loans and repairs.','error');return;
+  }
+  const reason=('Stock count '+item.total+' → '+q+' '+get('ia-reason')).trim();
+  action='armoury-stock';Object.assign(body,{itemId:item.id,revision:item.revision,delta,reason});
  }else if(m.mode==='checkout'){
   const person=get('ia-person');if(!person||!Number.isInteger(q)||q<1||q>m.record.available){
    A.notify('Enter a name and a quantity within available inventory.','error');return;
