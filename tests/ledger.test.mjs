@@ -4304,3 +4304,20 @@ test('Greenhouse and Medicinal Joint Cabinet share exact counts and send signed 
   current=total;
  }
 });
+
+test('Overview prioritises bank and vault, leaving production inside a closed section',async()=>{
+ const source=readFileSync(new URL('../site/app.js',import.meta.url),'utf8');
+ const page=source.slice(source.indexOf('function dashboard(){'),source.indexOf('function cokeEstimateInfo(){'));
+ assert.ok(page.indexOf('Family cash')>=0&&page.indexOf('Family cash')<page.indexOf('Family Delirium'));
+ assert.match(page,/dollars\(b.balanceCents\)/);
+ assert.match(page,/dollars\(b.owedCents\)/);
+ assert.match(page,/dollars\(b.receivableCents\)/);
+ assert.ok(page.indexOf('MOLLY PILLS IN STOCK')>page.indexOf('<details class="treasury-fold" id="overview-stock">'));
+ const fn=source.slice(source.indexOf('async function loadVaultOverview('),source.indexOf('function dashboard(){'));
+ const nodes={},root={isConnected:true,querySelector:id=>nodes[id]??={querySelector:()=>({})}};
+ const load=Function('api','fmt',fn+';return loadVaultOverview;');
+ await load(async path=>{assert.equal(path,'ironcloud');return {balance:319,events:[],wallets:[{amount:45}]};},String)(root);
+ assert.equal(nodes['#vault-amount'].textContent,'319 D');
+ await load(async()=>{throw Error('Offline')},String)(root);
+ assert.equal(nodes['#vault-amount'].textContent,'Unavailable');
+});

@@ -341,3 +341,40 @@ body.dossier-mode .main,body.dossier-mode .content,body.dossier-mode #app{margin
 .dossier-game-page-nav button{background:#231d1b;border:1px solid #b08c54;color:#ebd1a8;padding:8px 10px;letter-spacing:.07em;font-size:10px}
 .dossier-game-page-nav button:disabled{opacity:.35}
 @media(max-width:700px){.dossier-game-page-text{font-size:12px!important;line-height:1.45!important}.dossier-game-page-nav{font-size:8px}.dossier-game-page-nav button{font-size:8px;padding:7px}}
+
+/* Family treasury */
+.treasury{display:grid;gap:16px;font-variant-numeric:tabular-nums;grid-template-columns:minmax(0,1fr)}
+.treasury-pair{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px}
+.treasury header,.treasury-entry,.treasury-flow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.treasury header{flex-wrap:wrap}
+.treasury header h2,.treasury header h3{font:700 18px/1.2 var(--fonthead);margin:0}
+.treasury header h2{color:var(--tone);font:800 12px/1.4 var(--fontbody);letter-spacing:.13em;text-transform:uppercase}
+.treasury header button,.treasury-links button,.treasury-split button{background:none;border:0;padding:0;font:inherit;cursor:pointer;color:inherit;text-align:left}
+.treasury header button{font-size:12px;font-weight:700;color:var(--tone,#d4adee);padding:7px 0}
+.treasury header button:hover,.treasury-split button:hover span{text-decoration:underline}
+.treasury-balance{min-width:0;display:flex;flex-direction:column;padding:clamp(18px,2vw,32px);border:1px solid var(--edge);border-radius:var(--radius);background:radial-gradient(ellipse at top right,var(--wash),transparent 76%),linear-gradient(135deg,var(--base),#110f16);position:relative;isolation:isolate;overflow:hidden;container-type:inline-size}
+.treasury-balance:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:repeating-radial-gradient(ellipse at 110% 80%,transparent 0 9px,var(--edge) 10px,transparent 11px 14px);opacity:.24;mask-image:linear-gradient(100deg,transparent 40%,#000)}
+.treasury-usd{--tone:#f4ce92;--edge:#785632;--base:#251b15;--wash:#593b1d88}
+.treasury-d{--tone:#d8afff;--edge:#64447b;--base:#21152e;--wash:#57298180}
+.treasury-value{color:var(--tone);font:600 clamp(29px,8.5cqw,64px)/1.15 var(--fontbody);letter-spacing:-.045em;margin:20px 0 4px;overflow-wrap:anywhere}
+.treasury-d .treasury-value{font-size:clamp(28px,10cqw,54px)}
+.treasury-note{font-size:13px;color:#d3c8cb;margin-bottom:24px}
+.treasury-split{display:flex;gap:14px;flex-wrap:wrap;margin-top:auto;border-top:1px solid var(--edge);padding-top:15px}
+.treasury-split button{flex:1 1 120px;min-width:0}
+.treasury-split span,.treasury-flow span,.treasury-entry small{color:#c7bbce;display:block;font-size:12px}
+.treasury-split b,.treasury-flow b{display:block;font-size:clamp(15px,1.35vw,21px);margin-top:3px;overflow-wrap:anywhere}
+.treasury-links{display:flex;gap:8px;flex-wrap:wrap}
+.treasury-links button{flex:1 1 auto;color:#e3d6ed;font-size:13px;text-align:center;font-weight:650;padding:10px 12px;background:#19151f;border:1px solid var(--line);border-radius:9px}
+.treasury-links button:hover{background:#2d203b;border-color:#a770cb}
+.treasury-flow{margin:12px 0;flex-wrap:wrap}
+.treasury-flow b{font-size:15px}
+.treasury-entry{border-top:1px solid var(--line);padding:13px 0;flex-wrap:wrap}
+.treasury-entry>div{flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+.treasury-entry strong{overflow-wrap:anywhere}
+.treasury-entry small{margin-top:3px}
+.treasury #vault-activity{margin-top:12px}
+.treasury-fold{border-top:1px solid var(--line);color:var(--text);min-width:0}
+.treasury-fold summary{cursor:pointer;font-weight:700;color:#d5c3e3;padding:14px 0 4px}
+.treasury-fold .treasury-links{margin-top:14px}
+@media(max-width:950px){.treasury-pair{grid-template-columns:minmax(0,1fr)}.treasury-value{margin-top:10px}.treasury-note{margin-bottom:14px}.treasury-d .treasury-value{font-size:30px}.treasury-links button{flex:1 1 28%}}
+@media(max-width:520px){.treasury-links button{flex-basis:44%}.treasury-pair,.treasury{gap:10px}.treasury header h3{font-size:16px}.treasury .card-pad{padding:16px}}

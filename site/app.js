@@ -1256,16 +1256,86 @@ async function sendDiscordOverview(){
   await send('discord-overview',{},'discord-overview');
 }
 
-function dashboard(){const b=S.remote.bank||{},events=S.remote.events||[],completed=receiptItems().filter(e=>e.paymentStatus==='paid').length;
-APP.innerHTML=`<section class="hero"><div class="hero-copy"><div class="hero-overline">THE FAMILY / SHARED LEDGER</div><h2>EVERY BATCH.<br><span>EVERY DOLLAR.</span></h2><p>If it leaves the chest, put a name to it. If money changes hands, file the receipt.</p><button class="button" data-go="supplies" type="button">Create a purchase receipt <span>↗</span></button></div><img class="hero-logo" src="assets/midnight-order-logo.webp" alt="Midnight Order logo"></section>
-<div class="kpis overview-kpis"><div class="kpi"><div class="kpi-top"><span>JOINT BANK • RECORDED</span><span class="kpi-icon">＄</span></div><strong>${cash(b.balanceCents)}</strong><small>Changes on paid transactions only</small></div><div class="kpi"><div class="kpi-top"><span>WE NEED TO PAY MEMBERS</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.owedCents)}</strong><small>Not yet sent • supplies and crew pay</small></div><div class="kpi"><div class="kpi-top"><span>THEY NEED TO PAY US</span><span class="kpi-icon">◷</span></div><strong class="negative">${cash(b.receivableCents)}</strong><small>Not yet received from members</small></div><div class="kpi"><div class="kpi-top"><span>PAID / COMPLETED</span><span class="kpi-icon">✓</span></div><strong class="positive">${fmt(completed)}</strong><small>Recorded as sent or received</small></div><div class="kpi kpi-molly-stock"><div class="kpi-top"><span>MOLLY PILLS IN STOCK</span><span class="kpi-icon">◇</span></div><strong>${fmt(stockQty('product:molly'))}</strong><small>Produced minus sold or taken out</small></div></div>${offline()}
-<section class="card card-pad coke-estimate-strip"><div><h3 class="panel-title">COKE STOCK • BRICKS IN CHEST</h3>
-<p class="panel-desc"><strong>${fmt(cokeEstimateInfo().bricksInInventory)} bricks in chest</strong> = <strong>${fmt(cokeEstimateInfo().minBags)}–${fmt(cokeEstimateInfo().maxBags)} estimated Coke bags</strong>. Estimated remaining after recorded usage: <strong>${fmt(cokeEstimateInfo().estimatedAvailableMin)}–${fmt(cokeEstimateInfo().estimatedAvailableMax)} bags</strong>. Molly has used <strong>${fmt(cokeEstimateInfo().mollyCokeBagsUsed)} bags</strong>. Planning at 10 bags per brick: <strong>${fmt(cokeEstimateInfo().tenBagsRemaining)} bags remaining</strong>; approximately <strong>${fmt(cokeEstimateInfo().brickEquivalentsUsed)} brick-equivalents used</strong>. ${cokeEstimateInfo().estimatedShortfall?'Some older Coke use is unaccounted for; see Stock Inventory.':''}</p></div><button class="button button-quiet" type="button" data-go="coke">Record Coke Run →</button></section>
-${inventoryReadinessMarkup()}
-${earningsMarkup()}
-<div class="section-key">QUICK OPERATIONS</div><div class="quick-grid">
-${[['shop','◈','Family Shop','Molly $100 • medical $50 • bandages free • joints $10 • plates $900'],['meth','◧','Meth production','12 bags / batch • $388 materials • $300 work pay'],['molly','◇','Tiff’s Alchemist Chamber · Molly','10 pills / batch • $100 combined work pay'],['supplies','▤','Buy ingredients & supplies','Record materials bought and claim from joint bank'],['ironcloud','⌘','IronCloud • Delirium','Wallets, 5h collections, heists and Coke payout claims'],['payment','✓','Payments / Who is paid?','See names, unpaid receipts and confirm money movement'],['bank','＄','Joint bank','See balance, transactions and outstanding payments'],['stock','◫','Stock inventory & counts','Finished goods, ingredients and stock corrections'],['dossiers','▣','Family dossiers','Classified family files • The Donna, member stories and costs']].map(([v,i,t,d])=>`<button type="button" class="card quick-card" data-go="${v}"><span class="quick-symbol">${i}</span><span class="quick-title">${t}</span><p>${d}</p><span class="quick-link">OPEN SECTION →</span></button>`).join('')}
-</div><div class="grid-two" style="margin-top:20px"><section class="card card-pad"><h3 class="panel-title">Latest records</h3><div class="report-list">${events.length?events.slice(0,6).map(topEvent).join(''):'<div class="empty">No ledger reports yet.</div>'}</div><button type="button" class="button button-quiet" data-go="activity">Full report log →</button></section><section class="card card-pad"><h3 class="panel-title">Treasury snapshot</h3><div class="summary-line"><span>Money in</span><strong>${cash(b.inCents)}</strong></div><div class="summary-line"><span>Money out</span><strong>${cash(b.outCents)}</strong></div><div class="summary-line"><span>WE STILL NEED TO PAY</span><strong>${cash(b.owedCents)}</strong></div><div class="summary-line"><span>MEMBERS STILL OWE US</span><strong>${cash(b.receivableCents)}</strong></div><div class="sep"></div>${note('Roleplay records only.','Money is not transferred automatically. A member records a real in-game bank payment separately.')}${identity()}</section></div>`;activateEarningsRotator();}
+function treasuryEntry(title,person,when,delta,unit){
+  const amount=unit==='D'?(delta<0?'−':'+')+fmt(Math.abs(delta))+' D':signed(delta);
+  return `<div class="treasury-entry"><div><b>${esc(title)}</b><small>${person?esc(person)+' · ':''}${esc(date(when))}</small></div>
+    <strong class="${delta<0?'negative':'positive'}">${amount}</strong></div>`;
+}
+
+async function loadVaultOverview(root){
+  const slot=id=>root.querySelector('#'+id);
+  const balance=slot('vault-amount'),list=slot('vault-activity');
+  balance.textContent='…';
+  list.textContent='Loading IronCloud…';
+  try{
+    const vault=await api('ironcloud');
+    if(!root.isConnected)return;
+    if(!Number.isSafeInteger(vault.balance)||!Array.isArray(vault.events))throw Error('Balance unavailable');
+    balance.textContent=fmt(vault.balance)+' D';
+    const next=vault.lastCollection?.due_at;
+    slot('vault-next').textContent=!next?'No collection recorded':
+      Date.parse(next)<=Date.now()?'Collection due now':'Next collection · '+date(next);
+    list.innerHTML=vault.events.filter(e=>e.delta!==0).slice(0,5).map(e=>
+      treasuryEntry(e.title||'Vault movement',e.person||e.actor,e.createdAt,e.delta,'D')).join('')||
+      '<p>No D movements recorded yet.</p>';
+  }catch{
+    if(!root.isConnected)return;
+    balance.textContent='Unavailable';
+    slot('vault-next').textContent='IronCloud could not be reached';
+    list.innerHTML='<button type="button" class="small-link">Retry IronCloud ↻</button>';
+    list.querySelector('button').onclick=()=>void loadVaultOverview(root);
+  }
+}
+
+function dashboard(){
+  const b=S.remote.bank||{};
+  const dollars=value=>S.connected&&Number.isFinite(value)?cash(value):'—';
+  const rows=bankRows().filter(e=>Number.isFinite(e.bankDeltaCents)&&e.bankDeltaCents!==0).slice(0,5);
+  const shortcuts=[['supplies','New receipt'],['payment','Payments'],['audit','Money audit'],['activity','Report log'],['shop','Family Shop'],['stock','Inventory']];
+  const expanded=new Set([...APP.querySelectorAll('.treasury-fold[open]')].map(el=>el.id));
+  APP.innerHTML=`<div class="treasury">
+    <div class="treasury-pair">
+      <section class="treasury-balance treasury-usd">
+        <header><h2>Family cash</h2><button type="button" data-go="bank">Joint bank ↗</button></header>
+        <strong class="treasury-value">${dollars(b.balanceCents)}</strong>
+        <div class="treasury-note">Recorded bank balance</div>
+        <div class="treasury-split">
+          <button type="button" data-go="payment"><span>We owe members</span><b class="${b.owedCents>0?'negative':''}">${dollars(b.owedCents)}</b></button>
+          <button type="button" data-go="payment"><span>Owed to us</span><b class="${b.receivableCents>0?'positive':''}">${dollars(b.receivableCents)}</b></button>
+        </div>
+      </section>
+      <section class="treasury-balance treasury-d">
+        <header><h2>Family Delirium</h2><button type="button" data-go="ironcloud">IronCloud ↗</button></header>
+        <strong class="treasury-value" id="vault-amount">—</strong>
+        <div class="treasury-note">Shared vault balance</div>
+        <div class="treasury-split"><button type="button" data-go="ironcloud"><span>Collection timer</span>
+          <b id="vault-next">${S.connected?'Checking…':'Waiting for connection'}</b></button></div>
+      </section>
+    </div>
+    ${offline()}
+    <div class="treasury-links">${shortcuts.map(([view,label])=>`<button type="button" data-go="${view}">${label} ↗</button>`).join('')}</div>
+    <div class="treasury-pair">
+      <section class="card card-pad"><header><h3>Cash movements</h3><button type="button" data-go="bank">View all ↗</button></header>
+        <div class="treasury-flow"><span>Money in <b class="positive">${dollars(b.inCents)}</b></span><span>Money out <b class="negative">${dollars(b.outCents)}</b></span></div>
+        ${rows.map(e=>treasuryEntry(jobName(e),receiptPerson(e),e.createdAt,e.bankDeltaCents,'cash')).join('')||'<p>No cash movements to show.</p>'}
+      </section>
+      <section class="card card-pad"><header><h3>D movements</h3><button type="button" data-go="ironcloud">View all ↗</button></header>
+        <div id="vault-activity">Waiting for IronCloud…</div>
+      </section>
+    </div>
+    <details class="treasury-fold" id="overview-crew"><summary>Member earnings</summary>${earningsMarkup()}</details>
+    <details class="treasury-fold" id="overview-stock"><summary>Stock, production & Discord report</summary>
+      <div class="treasury-links"><button type="button" data-go="stock">MOLLY PILLS IN STOCK · ${fmt(stockQty('product:molly'))}</button>
+        <button type="button" data-go="coke">Coke Run ↗</button><button type="button" data-go="meth">Meth production ↗</button>
+        <button type="button" data-go="molly">Alchemist Chamber ↗</button></div>
+      ${inventoryReadinessMarkup()}
+    </details>
+  </div>`;
+  const root=APP.querySelector('.treasury');
+  for(const fold of root.querySelectorAll('.treasury-fold'))fold.open=expanded.has(fold.id);
+  if(S.connected)void loadVaultOverview(root);
+  activateEarningsRotator();
+}
 function cokeEstimateInfo(){
   const x=S.remote.cokeEstimate||{},net=stockQty('product:coke');
   const bricksInInventory=Math.max(0,Math.floor(stockQty('ing:brick')));
