@@ -1135,6 +1135,8 @@ test('Medical Bay backend announces its build through health diagnostics',async(
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
+  assert.equal(r.body.freeCheckout,true);
+  assert.equal(r.body.medicalKits,true);
   assert.equal(r.body.workerBuild,'david-pin-layers-20261215-v2');
 });
 
