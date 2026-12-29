@@ -104,7 +104,7 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.kind==='molly_buy'&&e.product==='shop')return 'Family Shop • '+(e.details?.items||[]).map(i=>i.name).join(', ');
+function jobName(e){if(e.kind==='molly_buy'&&e.product==='shop')return 'Family Shop • '+(e.details?.freeCheckout?'FREE CHECKOUT • ':'')+(e.details?.items||[]).map(i=>i.name).join(', ');
   if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';
   if(isGreenhouseLedgerEvent(e)){
     if(e.kind==='supplies')return "Ice & Frost's Greenhouse • supply purchase";

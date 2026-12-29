@@ -3171,6 +3171,29 @@ test('Medical and Trauma Kits restock at zero and use shared inventory',async()=
  }
 });
 
+test('Free checkout issues mission supplies once without a bill or bank movement',async()=>{
+ const catalog=(await call('/api/v2/shop-catalog')).body;
+ assert.equal(catalog.freeCheckout,true);
+ const before=await s();
+ const order={id:'MO-20261229-FREEAA',actor:'Rick',buyer:'Ana',seller:'Rick',paymentStatus:'free',
+   items:[{sku:'med:medical_kit',quantity:1},{sku:'med:trauma_kit',quantity:1}]};
+ const r=await call('/api/v2/shop-buy',order);
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ assert.equal(r.body.totalCents,0);
+ assert.equal(r.body.bankDeltaCents,0);
+ assert.match(posted.at(-1).embeds[0].title,/FREE CHECKOUT/);
+ assert.equal((await call('/api/v2/shop-buy',order)).body.alreadyProcessed,true);
+ const after=await s();
+ assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+ for(const {sku} of order.items)assert.equal(after.stock[sku],before.stock[sku]-1);
+ const row=db.prepare('SELECT payment_status,details_json FROM mo_events WHERE id=?').get(order.id);
+ assert.equal(row.payment_status,'na');
+ assert.ok(JSON.parse(row.details_json).items.every(i=>i.lineCents===0&&i.unitCents===0));
+ assert.equal((await call('/api/v2/shop-buy',{...order,id:'MO-20261229-FREEAB',
+   items:[order.items[0],{sku:'med:trauma_kit',quantity:99}]})).status,409);
+ assert.equal((await s()).stock['med:medical_kit'],after.stock['med:medical_kit']);
+});
+
 test('Family Shop charges Molly $100, joints $10, other medical $50 and bandages $0',async()=>{
  const before=await s(),bankBefore=before.bank.balanceCents;
  const items=[{sku:'product:molly',quantity:1},{sku:'med:bandages',quantity:1},{sku:'joint:og_kush',quantity:1}];

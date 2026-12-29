@@ -1852,6 +1852,7 @@ async function mo2Supplies(env,body,origin){
  * These are outgoing stock sales, NOT Medical Bay supplier purchases.
  */
 async function moShopBuy(env,body,origin){
+ const freeCheckout=body.paymentStatus==='free';
  const rows=body.items;
  assert(Array.isArray(rows)&&rows.length>=1&&rows.length<=20,
   'Select between one and twenty shop items.');
@@ -1863,16 +1864,17 @@ async function moShopBuy(env,body,origin){
   assert(!seen.has(sku),'Only one line per shop item is allowed');
   seen.add(sku);
   const quantity=integer(row.quantity,'Shop item quantity');
-  return {sku,quantity,unitCents:MO_SHOP_PRICES[sku],
+  const unitCents=freeCheckout?0:MO_SHOP_PRICES[sku];
+  return {sku,quantity,unitCents,
    name:MO2_MEDICAL_CATALOG[sku]||MO2_GREENHOUSE_JOINTS[sku]||MO2_SHOP_EQUIPMENT[sku]||'Molly Pills',
-   lineCents:quantity*MO_SHOP_PRICES[sku]};
+   lineCents:quantity*unitCents};
  });
  const total=items.reduce((sum,p)=>sum+p.lineCents,0);
  assert(total<=MO2_MAX_COST&&Number.isSafeInteger(total),'Shop receipt too large');
  // A free-only order is a stock issue, never an unpaid debt or bank receipt.
  // Mixed carts still follow the selected paid/pending/unpaid status.
  const status=total===0?'na':mo2Status(body.paymentStatus);
- const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',
+ const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',freeCheckout,
   actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'Seller',true),
   source:mo2Text(body.buyer,80,'Buyer name',true),items,
   quantity:items.reduce((sum,item)=>sum+item.quantity,0),
@@ -1897,10 +1899,11 @@ async function moShopBuy(env,body,origin){
  catch(e){const already=await mo2Existing(env,d.id);if(already)return mo2Duplicate(already,d.id,origin);throw e;}
  assert(result[0]?.meta?.changes===1&&moves.every((_,i)=>result[i+1]?.meta?.changes===1),
   'Not enough stock for one of the selected items. Refresh shop stock before selling.',409);
- const embed=mo2Receipt('MIDNIGHT ORDER • FAMILY SHOP',d,
+ const embed=mo2Receipt(freeCheckout?'FAMILY SHOP • FREE CHECKOUT':'MIDNIGHT ORDER • FAMILY SHOP',d,
    total===0?'FREE • No payment required':status==='paid'?'Paid to joint bank':'Not paid yet • receivable',
    mo2StockDescription(items.map(i=>({sku:i.sku,delta:-i.quantity}))),
    items.map(i=>`• ${md(i.name)} × ${i.quantity} • ${mo2Money(i.lineCents)}`).join('\n')+
+   (freeCheckout?'\nUsed for missions or ordered free by higher-ups.':'')+
    '\nBuyer: '+md(d.source)+' • Seller: '+md(d.seller));
  const sent=await postDiscord(env,embed);
  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
@@ -3098,7 +3101,7 @@ export default {
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
-        ok:true,priceRulesVersion:'armour-plates-900-v1',allowances:true,prices:MO_SHOP_PRICES
+        ok:true,priceRulesVersion:'armour-plates-900-v1',allowances:true,freeCheckout:true,prices:MO_SHOP_PRICES
       },200,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));

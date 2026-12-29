@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const S={api:null,actor:null,notify:null,esc:null,makeRef:null,connected:false,stock:null,refresh:null,config:null,
- filter:'all',items:[],cart:new Map(),pendingId:'',saving:false,ready:false,error:''};
+ filter:'all',items:[],cart:new Map(),pendingId:'',pendingKey:'',freeCheckout:false,saving:false,ready:false,error:''};
 const $=id=>document.getElementById(id),root=()=>$('family-shop-root'),safe=x=>S.esc(String(x??'')),
  money=x=>'$'+Number(x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),
  fmt=x=>Number(x||0).toLocaleString('en-US');
@@ -49,6 +49,9 @@ function update(){
  $('shop-total').textContent=money(amount);
  const validation=results.length&&results.every(x=>Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=count(x.sku));
  $('shop-submit').disabled=!validation||!S.connected||!S.ready||S.saving;
+ $('shop-free').disabled=$('shop-submit').disabled||!S.freeCheckout;
+ $('shop-free-help').textContent='Used for missions or ordered free by higher-ups.'+
+   (S.ready&&!S.freeCheckout?' Requires the updated Cloudflare Worker.':'');
  const freeOrder=results.length>0&&amount===0;
  $('shop-submit').textContent=freeOrder?'✚ CONFIRM FREE BANDAGES':'◈ CONFIRM & RECORD PURCHASE';
  // Free-only bandage orders never create a payable balance.
@@ -155,6 +158,8 @@ function render(){
     '<label class="fs-field">RECEIPT NOTES (OPTIONAL)<input id="shop-notes" maxlength="400" placeholder="In-game sale details"></label>'+
     '<p class="fs-hint" id="shop-help"></p>'+
     '<button type="button" id="shop-submit" class="fs-checkout" disabled>◈ CONFIRM & RECORD PURCHASE</button>'+
+    '<div class="fs-mission"><button type="button" id="shop-free" class="fs-checkout" aria-describedby="shop-free-help" disabled>FREE CHECKOUT</button>'+
+    '<p id="shop-free-help"></p></div>'+
     '<p class="fs-footnote">Free bandages never create a bill. Paid sales credit the dollar bank once; unpaid and pending charges appear in Payments. Stock is removed when a sale or free issue is recorded.</p>'+
     '<div class="fs-links"><button type="button" data-go="payment">PAYMENTS ↗</button>'+
      '<button type="button" data-go="stock">STOCK ↗</button>'+
@@ -169,6 +174,7 @@ function render(){
   }
  });
  $('shop-submit').addEventListener('click',()=>void submit());
+ $('shop-free').addEventListener('click',()=>void submit(true));
  const input=$('shop-buyer'),hint=$('shop-allowance'),sign=$('rp-name');
  S.allowance=null;S.allowances=false;
  let timer,version=0;
@@ -219,6 +225,7 @@ async function verify(){
  if(!S.connected){$('shop-buyer')?.oninput();S.error='Cloudflare is disconnected; shop checkout cannot save.';}
  else try{
    const original=root(),v=await S.api('shop-catalog');if(original!==root())return;
+   S.freeCheckout=v.freeCheckout===true;
    S.allowances=v.allowances===true;$('shop-buyer')?.oninput();
    // Keep existing checkout working during the separate Worker rollout.
    S.items=S.items.filter(i=>!['med:medical_kit','med:trauma_kit'].includes(i.sku)||i.sku in (v.prices||{}));
@@ -238,7 +245,8 @@ function click(e){
   products();update();return;
  }
 }
-async function submit(){
+async function submit(free=false){
+ if(free&&!S.freeCheckout)return;
  if(S.saving||!S.connected||!S.ready){
    if(!S.ready)S.notify('Checkout requires the updated Cloudflare Worker to confirm all Family Shop prices, including $900 Armour Plates.','error');
    return;
@@ -248,21 +256,26 @@ async function submit(){
   S.notify('Choose available whole-number quantities before saving.','error');return;
  }
  const buyer=$('shop-buyer').value.trim(),seller=$('shop-seller').value.trim()||document.getElementById('rp-name').value.trim();
- const status=total()===0?'na':root().querySelector('[name="shop-status"]:checked')?.value||'unpaid';
+ const status=free?'free':total()===0?'na':root().querySelector('[name="shop-status"]:checked')?.value||'unpaid';
  if(!buyer){S.notify('Enter the RP name of the member buying.','error');$('shop-buyer').focus();return;}
  const actor=S.actor();if(!actor)return;
- const totalValue=total();
- if(!confirm('RECORD FAMILY SHOP PURCHASE FOR '+buyer+'?\n\n'+items.map(p=>p.name+' × '+p.quantity+' = '+money(p.price*p.quantity)).join('\n')+
+ const totalValue=free?0:total();
+ if(free){
+  if(!confirm('FREE CHECKOUT FOR '+buyer+'?\nUsed for missions or ordered free by higher-ups.\n\n'+
+    items.map(p=>p.name+' × '+p.quantity).join('\n')+
+    '\n\nTOTAL: $0.00\nStock and daily limits apply. No bill or bank change.'))return;
+ }else if(!confirm('RECORD FAMILY SHOP PURCHASE FOR '+buyer+'?\n\n'+items.map(p=>p.name+' × '+p.quantity+' = '+money(p.price*p.quantity)).join('\n')+
   '\n\nTOTAL: '+money(totalValue)+(totalValue===0?'\nFREE • NO PAYMENT DUE':'\nPAID: '+status.toUpperCase())+
   '\n\nStock is deducted now. Only already-paid non-free sales credit the joint bank.'))return;
  S.saving=true;update();
  try{
-  const reply=await S.api('shop-buy',{method:'POST',body:JSON.stringify({
-   id:S.pendingId||(S.pendingId=S.makeRef()),actor,buyer,seller,items:items.map(x=>({sku:x.sku,quantity:x.quantity})),
-   paymentStatus:status,notes:$('shop-notes').value.trim()
-  })});
-  S.pendingId='';S.cart.clear();
-  S.notify('Shop receipt saved • '+money((reply.totalCents||0)/100)+
+  const order={actor,buyer,seller,items:items.map(x=>({sku:x.sku,quantity:x.quantity})),
+   paymentStatus:status,notes:$('shop-notes').value.trim()};
+  const key=JSON.stringify(order);
+  if(key!==S.pendingKey){S.pendingId=S.makeRef();S.pendingKey=key;}
+  const reply=await S.api('shop-buy',{method:'POST',body:JSON.stringify({id:S.pendingId,...order})});
+  S.pendingId='';S.pendingKey='';S.cart.clear();
+  S.notify((free?'Free checkout saved • ':'Shop receipt saved • ')+money((reply.totalCents||0)/100)+
    (reply.discordPosted?' • Discord confirmed':' • Discord delivery needs checking'),'success');
   if(S.refresh)await S.refresh(true);else render();
  }catch(e){$('shop-buyer')?.oninput();S.notify('Shop purchase was not confirmed: '+e.message.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g,window.MO_LIMITS.local)+' Check the report log before retrying.','error');}
@@ -272,6 +285,6 @@ document.addEventListener('input',e=>{
  if(e.target.id==='rp-name'&&root()&&!$('shop-buyer').value.trim())$('shop-buyer').oninput();
 });
 window.MIDNIGHT_FAMILY_SHOP=Object.freeze({mount:opts=>{
-  Object.assign(S,opts);S.ready=false;S.error='';render();void verify();
+  Object.assign(S,opts);S.freeCheckout=false;S.ready=false;S.error='';render();void verify();
 }});
 })();
