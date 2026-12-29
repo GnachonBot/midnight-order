@@ -1467,13 +1467,21 @@ function medicalRecentMarkup(limit=8){
       '<span class="medical-entry-amount">'+esc(badge)+'</span></div>';
   }).join(''):'<p class="panel-desc">No Medical Bay transactions have been recorded yet. Purchases and usage will appear here and in the full report log.</p>';
 }
+function countEditButton(i){
+  return `<button type="button" class="med-edit" data-count-edit="${esc(i.sku)}" aria-label="Edit ${esc(i.name)} stock" aria-expanded="false" ${S.connected&&S.remote.capabilities?.stockExact?'':'disabled'}>✎ Edit</button>`;
+}
+function bindCountEditors(){
+  APP.querySelectorAll('[data-count-edit]').forEach(button=>{
+    button.addEventListener('click',()=>editSharedCount(button));
+  });
+}
 function medicalJointCabinetMarkup(){
   const total=GREENHOUSE_JOINTS.reduce((sum,i)=>sum+Math.max(0,stockQty(i.sku)),0);
   const cards=GREENHOUSE_JOINTS.map((item,index)=>
     '<article class="medical-joint-card">'+
       '<span class="medical-joint-stamp">CABINET / '+String(index+1).padStart(2,'0')+'</span>'+
       '<span class="medical-joint-name">'+esc(item.name)+'</span>'+
-      '<strong data-med-joint-stock="'+esc(item.sku)+'">'+fmt(stockQty(item.sku))+'</strong>'+
+      '<div class="med-count-line"><strong data-med-joint-stock="'+esc(item.sku)+'">'+fmt(stockQty(item.sku))+'</strong>'+countEditButton(item)+'</div>'+
       '<small>Joints recorded in the shared family chest</small></article>'
   ).join('');
   return '<section class="card card-pad medical-joint-cabinet" aria-label="Shared joint stock cabinet">'+
@@ -1494,7 +1502,7 @@ function medicalPage(){
     <span class="medical-item-name">${esc(i.name)}</span>
     <div class="med-count-line">
       <strong data-med-stock="${esc(i.sku)}" class="${stockQty(i.sku)<0?'negative':''}">${fmt(stockQty(i.sku))}</strong>
-      <button type="button" class="med-edit" data-med-edit="${esc(i.sku)}" aria-label="Edit ${esc(i.name)} stock" aria-expanded="false" ${ready&&S.remote.capabilities?.stockExact?'':'disabled'}>✎ Edit</button>
+      ${countEditButton(i)}
     </div>
     <small>Currently recorded in shared stock</small>
     <div class="medical-card-footer"><span>UNIT PRICE</span><span>${cash(cents(i.cost))}</span></div>
@@ -1585,9 +1593,7 @@ function medicalPage(){
   </section>
 </div>`;
   APP.querySelectorAll('[data-med-buy],[data-med-price]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
-  APP.querySelectorAll('[data-med-edit]').forEach(button=>{
-    button.addEventListener('click',()=>editMedicalCount(button));
-  });
+  bindCountEditors();
   $('medical-buy-submit').addEventListener('click',submitMedicalPurchase);
   $('medical-check-worker')?.addEventListener('click',()=>void medicalCheckWorker());
   ['medical-use-sku','medical-use-qty','medical-use-reason'].forEach(id=>
@@ -1740,13 +1746,16 @@ async function submitMedicalUse(){
     reason:d.reason,notes:$('medical-use-notes').value.trim()},'medical-use-'+d.sku);
 }
 
-function editMedicalCount(button){
+function editSharedCount(button){
   if(S.busy)return;
   const expanded=button.getAttribute('aria-expanded')==='true';
   APP.querySelector('.med-count-editor')?.remove();
-  APP.querySelector('[data-med-edit][aria-expanded="true"]')?.setAttribute('aria-expanded','false');
+  APP.querySelector('[data-count-edit][aria-expanded="true"]')?.setAttribute('aria-expanded','false');
   if(expanded)return;
-  const sku=button.dataset.medEdit,item=MEDICAL_SUPPLIES.find(i=>i.sku===sku);
+  const sku=button.dataset.countEdit;
+  const item=[...MEDICAL_SUPPLIES,...GREENHOUSE_JOINTS].find(i=>i.sku===sku);
+  if(!item)return;
+  const source=S.view==='greenhouse'?'Greenhouse':sku.startsWith('joint:')?'Medicinal Joint Cabinet':'Medical Bay';
   const current=stockQty(sku);
   const form=document.createElement('form');
   form.className='med-count-editor';
@@ -1781,7 +1790,7 @@ function editMedicalCount(button){
     input.readOnly=true;
     try{
       const result=await send('stock-set',{sku,expectedQuantity:current,exactQuantity,
-        reason:'Medical Bay count · '+item.name,notes:''},'med-count-'+sku+'-'+current+'-'+exactQuantity);
+        reason:source+' count · '+item.name,notes:''},'shared-count-'+sku+'-'+current+'-'+exactQuantity);
       if(result&&form.isConnected)close();
     }finally{input.readOnly=false;}
   };
@@ -1884,7 +1893,8 @@ function greenhousePage(){
   const jointCards=joints.map((item,index)=>`<div class="greenhouse-stock-card">
     <span class="greenhouse-card-number">VARIETY ${String(index+1).padStart(2,'0')}</span>
     <strong>${esc(item.name)}</strong>
-    <span class="greenhouse-card-qty" data-gh-stock="${esc(item.sku)}">${fmt(stockQty(item.sku))}</span>
+    <div class="med-count-line"><span class="greenhouse-card-qty" data-gh-stock="${esc(item.sku)}">${fmt(stockQty(item.sku))}</span>
+      ${countEditButton(item)}</div>
     <small>Finished joints recorded in shared stock</small>
   </div>`).join('');
   const ingredientCards=supplies.map(i=>`<div class="greenhouse-supply-stock">
@@ -1979,6 +1989,7 @@ function greenhousePage(){
     <div id="greenhouse-recent" class="greenhouse-recent">${greenhouseRecentMarkup(10)}</div>
   </section>
 </div>`;
+  bindCountEditors();
   APP.querySelectorAll('[data-gh-buy],[data-gh-price]').forEach(el=>el.addEventListener('input',greenhouseBuyPreview));
   APP.querySelectorAll('[name="gh-pay-status"]').forEach(el=>el.addEventListener('change',greenhouseBuyPreview));
   $('greenhouse-buy-submit').addEventListener('click',submitGreenhouseBuy);
@@ -2747,7 +2758,7 @@ async function deleteReport(reportId){
   await send('delete',{reportId,reason:reason.trim(),confirm:'DELETE'},'delete-'+original);
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
-async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&S.view==='medical'));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
+async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&['greenhouse','medical'].includes(S.view)));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
 const SITE_RELEASE='2026.12.29.1';
 function showRelease(state){
   const box=$('release-status');

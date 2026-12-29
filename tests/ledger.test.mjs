@@ -4281,3 +4281,26 @@ test('Medical Bay edits send exact counts and actor to Discord once without chan
   expectedQuantity=exactQuantity;
  }
 });
+
+test('Greenhouse and Medicinal Joint Cabinet share exact counts and send signed Discord corrections',async()=>{
+ const sku='joint:gelato',before=await s();
+ let current=before.stock[sku]||0;
+ for(const [source,actor,id,total] of [
+  ['Greenhouse','Ice RP','MO-20261229-JNTAAA',current+13],
+  ['Medicinal Joint Cabinet','Tink RP','MO-20261229-JNTAAB',0]
+ ]){
+  const data={sku,actor,id,reason:source+' count · Gelato Joints',notes:'',expectedQuantity:current,exactQuantity:total};
+  const reply=await call('/api/v2/stock-set',data);
+  assert.equal(reply.status,200,JSON.stringify(reply.body));
+  assert.equal(reply.body.discordPosted,true);
+  const msg=JSON.stringify(posted.at(-1));
+  for(const label of [source,actor,'Gelato Joints','Previous recorded quantity:** '+current,'Exact physical quantity:** '+total])assert.ok(msg.includes(label),msg);
+  const count=posted.length;
+  assert.equal((await call('/api/v2/stock-set',data)).body.alreadyProcessed,true);
+  assert.equal(posted.length,count);
+  const after=await s();
+  assert.equal(after.stock[sku]||0,total);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  current=total;
+ }
+});

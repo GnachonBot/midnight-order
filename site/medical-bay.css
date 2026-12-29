@@ -113,3 +113,10 @@
 .med-count-editor input{box-sizing:border-box;display:block;width:100%;margin-top:6px;border-radius:6px;padding:9px;background:#0a171b;color:#fff;border:1px solid #649e8b;font-size:16px}
 .med-edit:focus-visible,.med-count-editor input:focus{outline:2px solid #ffdc98;outline-offset:2px}
 .medical-stock-grid{align-items:start}
+.greenhouse-stock-card .med-count-line{justify-content:center}
+.greenhouse-card-qty,.medical-joint-card .med-count-line strong{overflow-wrap:anywhere;max-width:100%}
+.medical-joint-grid,.medical-joint-card,.med-count-editor,.med-count-editor label{min-width:0}
+.medical-joint-card .med-count-line strong{margin:0}
+.greenhouse-stock-card .med-count-editor,.medical-joint-card .med-count-editor{text-align:left;max-width:100%}
+.medical-joint-card .med-count-editor{margin-top:4px}
+.medical-joint-card .med-edit,.greenhouse-stock-card .med-edit{max-width:100%;white-space:normal}
