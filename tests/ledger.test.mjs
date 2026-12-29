@@ -4260,3 +4260,24 @@ test('Open loans and repairs still reserve gear after 2000 newer closed entries'
   assert.equal(gear.repairing,1);
  }finally{db.exec('ROLLBACK TO old_inventory; RELEASE old_inventory');}
 });
+
+test('Medical Bay edits send exact counts and actor to Discord once without changing the bank',async()=>{
+ const before=await s(),sku='med:trauma_kit';
+ let expectedQuantity=before.stock[sku]||0;
+ const messages=()=>posted.filter(p=>p.embeds?.[0]?.title?.includes('EXACT PHYSICAL COUNT'));
+ for(const [id,exactQuantity] of [['MO-20261229-MEDAAA',47],['MO-20261229-MEDAAB',0]]){
+  const count=messages().length;
+  const body={sku,id,actor:'Tink RP',reason:'Medical Bay count · Trauma Kits',notes:'',expectedQuantity,exactQuantity};
+  const r=await call('/api/v2/stock-set',body);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.discordPosted,true);
+  const receipt=JSON.stringify(messages().at(-1));
+  for(const part of ['Tink RP','Trauma Kits','Previous recorded quantity:** '+expectedQuantity,'Exact physical quantity:** '+exactQuantity])assert.ok(receipt.includes(part),receipt);
+  assert.equal((await call('/api/v2/stock-set',body)).body.alreadyProcessed,true);
+  assert.equal(messages().length,count+1);
+  const after=await s();
+  assert.equal(after.stock[sku]||0,exactQuantity);
+  assert.equal(after.bank.balanceCents,before.bank.balanceCents);
+  expectedQuantity=exactQuantity;
+ }
+});

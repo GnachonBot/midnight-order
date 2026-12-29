@@ -1492,7 +1492,10 @@ function medicalPage(){
   const total=MEDICAL_SUPPLIES.reduce((n,i)=>n+Math.max(0,stockQty(i.sku)),0);
   const cards=MEDICAL_SUPPLIES.map(i=>`<div class="medical-stock-card">
     <span class="medical-item-name">${esc(i.name)}</span>
-    <strong data-med-stock="${esc(i.sku)}" class="${stockQty(i.sku)<0?'negative':''}">${fmt(stockQty(i.sku))}</strong>
+    <div class="med-count-line">
+      <strong data-med-stock="${esc(i.sku)}" class="${stockQty(i.sku)<0?'negative':''}">${fmt(stockQty(i.sku))}</strong>
+      <button type="button" class="med-edit" data-med-edit="${esc(i.sku)}" aria-label="Edit ${esc(i.name)} stock" aria-expanded="false" ${ready&&S.remote.capabilities?.stockExact?'':'disabled'}>✎ Edit</button>
+    </div>
     <small>Currently recorded in shared stock</small>
     <div class="medical-card-footer"><span>UNIT PRICE</span><span>${cash(cents(i.cost))}</span></div>
   </div>`).join('');
@@ -1582,6 +1585,9 @@ function medicalPage(){
   </section>
 </div>`;
   APP.querySelectorAll('[data-med-buy],[data-med-price]').forEach(el=>el.addEventListener('input',medicalBuyPreview));
+  APP.querySelectorAll('[data-med-edit]').forEach(button=>{
+    button.addEventListener('click',()=>editMedicalCount(button));
+  });
   $('medical-buy-submit').addEventListener('click',submitMedicalPurchase);
   $('medical-check-worker')?.addEventListener('click',()=>void medicalCheckWorker());
   ['medical-use-sku','medical-use-qty','medical-use-reason'].forEach(id=>
@@ -1732,6 +1738,54 @@ async function submitMedicalUse(){
       '\nReason: '+d.reason+'\nNo joint-bank movement will occur.'))return;
   await send('stock',{action:'medical_use',sku:d.sku,delta:-d.quantity,
     reason:d.reason,notes:$('medical-use-notes').value.trim()},'medical-use-'+d.sku);
+}
+
+function editMedicalCount(button){
+  if(S.busy)return;
+  const expanded=button.getAttribute('aria-expanded')==='true';
+  APP.querySelector('.med-count-editor')?.remove();
+  APP.querySelector('[data-med-edit][aria-expanded="true"]')?.setAttribute('aria-expanded','false');
+  if(expanded)return;
+  const sku=button.dataset.medEdit,item=MEDICAL_SUPPLIES.find(i=>i.sku===sku);
+  const current=stockQty(sku);
+  const form=document.createElement('form');
+  form.className='med-count-editor';
+  form.innerHTML=`<label>New total for ${esc(item.name)}
+    <input type="number" required min="0" max="1000000" step="1" inputmode="numeric" value="${current}"></label>
+    <small role="status"></small>
+    <div><button type="submit" class="med-edit">Save &amp; notify Discord</button>
+    <button type="button" class="med-edit">Cancel</button></div>`;
+  button.setAttribute('aria-expanded','true');
+  button.parentElement.nextElementSibling.after(form);
+  const input=form.querySelector('input'),save=form.querySelector('[type="submit"]');
+  const close=()=>{form.remove();button.setAttribute('aria-expanded','false');button.focus();};
+  form.querySelector('[type="button"]').onclick=close;
+  form.onkeydown=e=>{if(e.key==='Escape'&&!S.busy){e.preventDefault();close();}};
+  function preview(){
+    const next=input.valueAsNumber,valid=input.validity.valid&&Number.isInteger(next);
+    save.disabled=!valid||next===current;
+    form.querySelector('small').textContent=!valid?'Enter a whole number from 0 to 1,000,000.':
+      next===current?'Enter the new total, including zero.':
+      fmt(current)+' → '+fmt(next)+' · No bank change';
+  }
+  input.oninput=preview;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(S.busy)return;
+    preview();
+    if(save.disabled)return;
+    if(stockQty(sku)!==current){
+      close();notify('Stock changed. Select Edit again to review the latest count.','error');return;
+    }
+    const exactQuantity=input.valueAsNumber;
+    input.readOnly=true;
+    try{
+      const result=await send('stock-set',{sku,expectedQuantity:current,exactQuantity,
+        reason:'Medical Bay count · '+item.name,notes:''},'med-count-'+sku+'-'+current+'-'+exactQuantity);
+      if(result&&form.isConnected)close();
+    }finally{input.readOnly=false;}
+  };
+  preview();input.focus();input.select();
 }
 
 function syncMedicalLive(){
@@ -2693,7 +2747,7 @@ async function deleteReport(reportId){
   await send('delete',{reportId,reason:reason.trim(),confirm:'DELETE'},'delete-'+original);
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
-async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(true);}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
+async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&S.view==='medical'));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
 const SITE_RELEASE='2026.12.29.1';
 function showRelease(state){
   const box=$('release-status');
