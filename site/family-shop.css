@@ -86,8 +86,3 @@
 #fs-loan button{cursor:pointer}
 #fs-loan #fs-issue{background:var(--fs-green);color:#14261c;font-weight:bold}
 #fs-loan :disabled{opacity:.55;cursor:default}
-
-.fs-mission{border-top:1px solid #82699866;padding-top:14px;text-align:center}
-.fs-mission #shop-free{width:100%;background:#17372f;color:var(--fs-green);border-color:#72c59f}
-.fs-mission #shop-free:enabled:hover{background:#225341}
-.fs-mission p{font-size:13px;line-height:1.45;color:#e1d4e7;margin:7px 0 0}
