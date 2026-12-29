@@ -1658,7 +1658,7 @@ test("Medical Bay frontend integrates with stock, navigation and price configura
   ]){
     assert.match(config,new RegExp('sku:"'+sku+'",name:"'+item+'",cost:'+price+'\\}'));
   }
-  assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">6 items<\/span>/);
+  assert.match(html,/Tink’s Medical Bay<\/span><span class="nav-tag">8 items<\/span>/);
   assert.match(css,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(html,/config\.js\?v=armour-plates-900-v1-20261219/);
 });
