@@ -16,7 +16,9 @@ function selected(){
  return S.items.map(line=>({...line,quantity:Number(S.cart.get(line.sku)||0)}))
    .filter(p=>p.quantity>0);
 }
+function mission(){return !!(S.missions&&$('shop-mission')?.checked);}
 function total(){
+ if(mission())return 0;
  return selected().reduce((sum,p)=>sum+p.price*p.quantity,0);
 }
 function showAllowance(results){
@@ -44,18 +46,18 @@ function update(){
  const results=selected(),amount=total();
  showAllowance(results);
  $('shop-lines').innerHTML=results.length?results.map(row=>
-  '<div class="fs-basket-row"><span>'+safe(row.name)+' × '+fmt(row.quantity)+'</span><strong>'+money(row.price*row.quantity)+'</strong></div>').join(''):
+  '<div class="fs-basket-row"><span>'+safe(row.name)+' × '+fmt(row.quantity)+'</span><strong>'+money(mission()?0:row.price*row.quantity)+'</strong></div>').join(''):
   '<p class="fs-empty">Add stock from the shop shelves to build a receipt.</p>';
  $('shop-total').textContent=money(amount);
  const validation=results.length&&results.every(x=>Number.isInteger(x.quantity)&&x.quantity>0&&x.quantity<=count(x.sku));
  $('shop-submit').disabled=!validation||!S.connected||!S.ready||S.saving;
  const freeOrder=results.length>0&&amount===0;
- $('shop-submit').textContent=freeOrder?'✚ CONFIRM FREE BANDAGES':'◈ CONFIRM & RECORD PURCHASE';
+ $('shop-submit').textContent=mission()?'CONFIRM FREE MISSION ISSUE':freeOrder?'✚ CONFIRM FREE BANDAGES':'◈ CONFIRM & RECORD PURCHASE';
  // Free-only bandage orders never create a payable balance.
  root().querySelector('.fs-payment').style.display=freeOrder?'none':'';
  $('shop-stock-count').textContent=fmt(S.items.reduce((sum,x)=>sum+Math.max(0,count(x.sku)),0));
  root().querySelectorAll('[data-shop-in-stock]').forEach(el=>el.textContent=fmt(count(el.dataset.shopInStock)));
- $('shop-help').textContent=validation?(freeOrder?
+ $('shop-help').textContent=validation?(mission()?'Mission issue · no charge or payment due. Stock and limits still apply.':freeOrder?
   'Bandages are FREE. This records the stock deduction with no payment or bank change.':
   'Ready to record '+fmt(results.reduce((s,p)=>s+p.quantity,0))+
   ' items at fixed in-game prices. Unpaid is selected by default.'):
@@ -147,6 +149,7 @@ function render(){
     '<div class="fs-total"><span>ORDER TOTAL</span><strong id="shop-total">$0.00</strong></div>'+
     '<div id="shop-receipt-limit"></div><button type="button" id="shop-edit-buyer">Set or change buyer ↑</button>'+
     '<label class="fs-field">SELLER<input type="text" maxlength="80" id="shop-seller" placeholder="Who made the sale?"></label>'+
+    '<div id="shop-mission-wrap" hidden><label><input type="checkbox" id="shop-mission"> Free checkout for mission supplies</label><label class="fs-field">MISSION NAME<input id="shop-mission-name" maxlength="90" disabled></label></div>'+
     '<fieldset class="fs-payment"><legend>HAS THE GROUP RECEIVED PAYMENT?</legend>'+
       '<label class="fs-unpaid"><input name="shop-status" type="radio" value="unpaid" checked> <span>✕ NOT PAID • OWES THE GROUP</span></label>'+
       '<label class="fs-unpaid"><input name="shop-status" type="radio" value="pending"> <span>◷ PENDING • PAYMENT TO COME</span></label>'+
@@ -162,6 +165,7 @@ function render(){
    '</aside></div>'+
    '<p class="fs-disclaimer">Fictional GTA V roleplay shop only. No real goods, money transfers or medical advice.</p>'+
    '</div>';
+ $('shop-mission').onchange=()=>{$('shop-mission-name').disabled=!mission();update();};
  root().addEventListener('click',click);
  root().addEventListener('input',e=>{
   if(e.target.matches('[data-shop-qty]')){
@@ -219,6 +223,7 @@ async function verify(){
  if(!S.connected){$('shop-buyer')?.oninput();S.error='Cloudflare is disconnected; shop checkout cannot save.';}
  else try{
    const original=root(),v=await S.api('shop-catalog');if(original!==root())return;
+   S.missions=v.missions===true;$('shop-mission-wrap').hidden=!S.missions;
    S.allowances=v.allowances===true;$('shop-buyer')?.oninput();
    // Keep existing checkout working during the separate Worker rollout.
    S.items=S.items.filter(i=>!['med:medical_kit','med:trauma_kit'].includes(i.sku)||i.sku in (v.prices||{}));
@@ -251,15 +256,16 @@ async function submit(){
  const status=total()===0?'na':root().querySelector('[name="shop-status"]:checked')?.value||'unpaid';
  if(!buyer){S.notify('Enter the RP name of the member buying.','error');$('shop-buyer').focus();return;}
  const actor=S.actor();if(!actor)return;
- const totalValue=total();
- if(!confirm('RECORD FAMILY SHOP PURCHASE FOR '+buyer+'?\n\n'+items.map(p=>p.name+' × '+p.quantity+' = '+money(p.price*p.quantity)).join('\n')+
+ const totalValue=total(),missionName=mission()?$('shop-mission-name').value.trim():'';
+ if(mission()&&!missionName){S.notify('Enter the mission name.','error');return;}
+ if(!confirm((mission()?'FREE MISSION ISSUE · '+missionName+' FOR ':'RECORD FAMILY SHOP PURCHASE FOR ')+buyer+'?\n\n'+items.map(p=>p.name+' × '+p.quantity+' = '+money(mission()?0:p.price*p.quantity)).join('\n')+
   '\n\nTOTAL: '+money(totalValue)+(totalValue===0?'\nFREE • NO PAYMENT DUE':'\nPAID: '+status.toUpperCase())+
   '\n\nStock is deducted now. Only already-paid non-free sales credit the joint bank.'))return;
  S.saving=true;update();
  try{
   const reply=await S.api('shop-buy',{method:'POST',body:JSON.stringify({
    id:S.pendingId||(S.pendingId=S.makeRef()),actor,buyer,seller,items:items.map(x=>({sku:x.sku,quantity:x.quantity})),
-   paymentStatus:status,notes:$('shop-notes').value.trim()
+   mission:mission(),missionName,paymentStatus:status,notes:$('shop-notes').value.trim()
   })});
   S.pendingId='';S.cart.clear();
   S.notify('Shop receipt saved • '+money((reply.totalCents||0)/100)+

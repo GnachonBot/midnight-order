@@ -122,6 +122,7 @@ function renderEditor(){
       '<p>Payouts are calculated exactly; completed statements cannot be edited.</p></div>':
       '<section class="mh-finalize"><div><strong>MARK HEIST COMPLETE</strong><p>Enter the totals actually earned (both may be zero). Only the family’s share of D enters IronCloud; crew allocations are separate.</p></div>'+
       '<label>FINAL INCOME ($)<input id="mh-income" class="mh-input" type="number" min="0" max="1000000000" step="0.01" placeholder="0.00" value="'+(d.incomeCents?d.incomeCents/100:'')+'"></label>'+
+      '<label>WHO HOLDS THE FAMILY D?<input class="mh-input" list="known-members" id="mh-holder" maxlength="50" placeholder="Defaults to the signer" value="'+safe(d.holder||'')+'"></label>'+
       '<label>DELIRIUM EARNED (D)<input id="mh-d-income" class="mh-input" type="number" min="0" max="100000000" step="1" placeholder="0" value="'+(d.deliriumAmount||'')+'"></label>'+
       '<div id="mh-live-preview" class="mh-live-preview">Allocate 100% including the family to see the projected cash split.</div>'+
       '<div id="mh-d-live-preview" class="mh-live-preview mh-d-preview">Allocate 100% including the family to see the projected Delirium split.</div></section>')+
@@ -148,6 +149,7 @@ function readForm(){
  }));
  const raw=value('#mh-income');
  d.incomeCents=raw&&Number.isFinite(Number(raw))?Math.round(Number(raw)*100):0;
+ d.holder=value('#mh-holder');
  const dRaw=value('#mh-d-income');
  d.deliriumAmount=dRaw&&Number.isFinite(Number(dRaw))?Number(dRaw):0;
 }
@@ -247,7 +249,7 @@ async function save(status){
        heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
        familyCashPercent:d.familyCashPercent,familyDeliriumPercent:d.familyDeliriumPercent,
        income:status==='completed'?d.incomeCents/100:0,
-       deliriumAmount:status==='completed'?d.deliriumAmount:0,actor:author})});
+       deliriumAmount:status==='completed'?d.deliriumAmount:0,holder:d.holder||author,actor:author})});
    const r=response.record,i=H.rows.findIndex(x=>x.id===r.id);
    if(i<0)H.rows.unshift(r);else H.rows[i]=r;
    H.draft=structuredClone(r);H.selected=r.id;H.error='';

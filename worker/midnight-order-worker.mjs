@@ -494,7 +494,7 @@ async function mo2Commit(env,d,moves,embed,origin,check=null){
       VALUES(?,?,800,'pending',?,?)`)
       .bind(d.id,d.payee,d.actor,new Date().toISOString()));
   }
-  try{const result=await env.DB.batch(stmts);if(check)assert(result[0].meta.changes===1,'Orders changed. Try the sale again.',409);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
+  try{const result=await env.DB.batch(stmts);if(check)assert(result[0].meta.changes===1,check.message||'Orders changed. Try the sale again.',409);}catch(err){const existing=await mo2Existing(env,d.id);if(existing)return mo2Duplicate(existing,d.id,origin);throw err;}
   if(moves.some(x=>Number(x.delta)!==0))try{await moCheckInventoryAlerts(env);}catch(e){console.error('Stock alert check failed',String(e));}
   const sent=await postDiscord(env,embed);
   await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',d.id).run();
@@ -915,6 +915,144 @@ async function moDavidDelete(env,body,origin){
  * entries, never bank API credentials. Coke requests become liabilities until
  * Rick / a family character explicitly marks the payout as sent.
  */
+// Each holding is a signed share of the family D ledger. Older, unlabelled D
+// stays unassigned until someone records its actual holder.
+const holderSQL="SELECT COALESCE(SUM(delta),0) FROM mo_d_lines WHERE member_key=?";
+const freeSQL="(SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)-(SELECT COALESCE(SUM(delta),0) FROM mo_d_lines)";
+function dLine(env,id,holder,delta,condition='1',args=[]){
+ return env.DB.prepare('INSERT INTO mo_d_lines(ref,member_key,member,delta) SELECT ?,?,?,? WHERE '+condition)
+  .bind(id,moNameKey(holder),holder,delta,...args);
+}
+async function dName(env,raw){return moAliasDisplay(name(raw),await moMemberAliasMap(env));}
+async function dHolders(env){
+ const rows=await env.DB.prepare('SELECT member,SUM(delta) AS amount FROM mo_d_lines GROUP BY member_key HAVING SUM(delta)<>0 ORDER BY amount DESC').all();
+ const unassigned=(await env.DB.prepare('SELECT '+freeSQL+' AS remainder').first()).remainder;
+ return {holders:rows.results||[],unassigned};
+}
+async function holderMove(env,b,origin){
+ await moIronEnsure(env);
+ const id=mo2NewId(b.id),actor=name(b.actor),run=b.action==='reimburse';
+ const from=b.from?await dName(env,b.from):'';
+ const amount=run?6000:moIronUnits(b.amount);
+ let to,source='handover:'+id;
+ if(run){
+  assert(from,'Select the holder who paid the runner.');
+  const claim=await env.DB.prepare("SELECT details_json FROM mo_events WHERE id=? AND action='container'").bind(mo2NewId(b.runId)).first();
+  assert(claim,'Container report not found.',404);
+  to=await dName(env,JSON.parse(claim.details_json).payee);
+  source='container:'+mo2NewId(b.runId);
+ }else to=await dName(env,b.to);
+ assert(moNameKey(from)!==moNameKey(to),'Select two different people.');
+ const eligible=from?'('+holderSQL+')>=?':'('+freeSQL+')>=?';
+ const now=new Date().toISOString(),title=run?'Container reimbursement':'D handover';
+ const steps=[env.DB.prepare(`INSERT INTO mo_iron_events(id,source_id,kind,delta,person,title,actor,notes,created_at)
+  SELECT ?,?,?,?,?,?,?,?,? WHERE ${eligible}`).bind(id,source,b.action,run?-amount:0,to,title,actor,
+  (from||'Unassigned')+' → '+to+' · '+amount+' D',now,...(from?[moNameKey(from)]:[]),amount)];
+ const guard='EXISTS(SELECT 1 FROM mo_iron_events WHERE id=? AND source_id=?)';
+ if(from)steps.push(dLine(env,id,from,-amount,guard,[id,source]));
+ if(!run)steps.push(dLine(env,id,to,amount,guard,[id,source]));
+ const duplicate=async()=>env.DB.prepare('SELECT id FROM mo_iron_events WHERE source_id=?').bind(source).first();
+ if(await duplicate())return json({ok:true,alreadyProcessed:true},200,origin);
+ let result;
+ try{result=await env.DB.batch(steps);}catch(error){
+  if(await duplicate())return json({ok:true,alreadyProcessed:true},200,origin);
+  throw error;
+ }
+ if(!result[0].meta.changes){
+  const old=await env.DB.prepare('SELECT id FROM mo_iron_events WHERE source_id=?').bind(source).first();
+  if(old)return json({ok:true,alreadyProcessed:true},200,origin);
+  fail('That holder does not have enough D. Refresh the balances.',409);
+ }
+ const sent=await postDiscord(env,baseEmbed(title,0xbb98ed,[F('From',md(from||'Unassigned')),F('Received by',md(to)),F('Amount',amount+' D'),F('Signed by',md(actor)),F('Reference',run?b.runId:id)]));
+ return json({ok:true,discordPosted:sent},200,origin);
+}
+const WEEK_MS=604800000;
+function weekStart(t=Date.now()){
+ const d=new Date(t);d.setUTCHours(0,0,0,0);return +d-((d.getUTCDay()+6)%7)*86400000;
+}
+async function weeklyBook(env){
+ const rows=(await env.DB.prepare("SELECT details_json FROM mo_events WHERE action IN ('weekly_plan','weekly_paid') ORDER BY rowid").all()).results||[];
+ const plans=[],settled=new Map(),due=[],week=weekStart();
+ for(const r of rows){
+  const d=JSON.parse(r.details_json);
+  if(d.action==='weekly_plan')plans.push(d);else settled.set(d.relatedId,d);
+ }
+ const latest=plans.at(-1);
+ for(let i=0;i<plans.length;i++){
+  const plan=plans[i];
+  for(let w=plan.start;w<=week&&w<(plans[i+1]?.start??Infinity);w+=WEEK_MS){
+   for(const [index,member] of plan.members.entries()){
+    const key=plan.id+'/'+w+'/'+index;
+    const paid=settled.get(key);
+    if(!paid||w===week)due.push({key,member,week:new Date(w).toISOString().slice(0,10),amount:plan.amountCents,paidBy:paid?.actor||''});
+   }
+  }
+ }
+ return {week,plan:latest||null,due};
+}
+async function weeklyWrite(env,b,origin){
+ const book=await weeklyBook(env);
+ const d={id:mo2NewId(b.id),actor:name(b.actor||'Tiff'),kind:'stock',action:b.action,status:'na',amountCents:0};
+ const duplicate=await mo2Existing(env,d.id);if(duplicate)return mo2Duplicate(duplicate,d.id,origin);
+ let summary,check;
+ if(b.action==='weekly_plan'){
+  const map=await moMemberAliasMap(env);
+  assert(Array.isArray(b.members)&&b.members.length<=100,'Enter up to 100 members');
+  d.members=b.members.map(x=>moAliasDisplay(name(x),map));
+  assert(new Set(d.members.map(moNameKey)).size===d.members.length,'Remove duplicate members or aliases.');
+  d.amountCents=mo2Cents(b.amount);
+  assert((d.members.length&&d.amountCents>0)||(!d.members.length&&!d.amountCents),'Set an amount and names, or use zero and no names to pause.');
+  d.start=book.week+(book.plan?WEEK_MS:0);
+  assert(b.previous===(book.plan?.id||''),'Refresh the office before changing dues.',409);
+  check={guard:"COALESCE((SELECT id FROM mo_events WHERE action='weekly_plan' ORDER BY rowid DESC LIMIT 1),'')=?",args:[b.previous]};
+  summary=mo2Money(d.amountCents)+' per member from '+new Date(d.start).toISOString().slice(0,10)+' · '+d.members.length+' members';
+ }else{
+  const invoice=book.due.find(x=>x.key===b.key&&!x.paidBy);
+  assert(invoice&&b.confirmed===true,'Payment already recorded or no longer due.',409);
+  Object.assign(d,{kind:'bank',relatedId:b.key,person:invoice.member,week:invoice.week,amountCents:invoice.amount,bankDelta:invoice.amount,status:'paid'});
+  summary=invoice.member+' · '+invoice.week+' · Received '+mo2Money(invoice.amount);
+  check={guard:"NOT EXISTS(SELECT 1 FROM mo_events WHERE action='weekly_paid' AND related_id=?)",args:[b.key]};
+ }
+ d.reason=summary;check.message='Dues changed. Reopen the office to review the ledger.';
+ return mo2Mutation(env,()=>mo2Commit(env,d,[],mo2Receipt('Weekly dues',d,d.bankDelta?mo2Signed(d.bankDelta):'Schedule only','',md(summary)),origin,check));
+}
+async function fieldAlertsRead(env,origin){
+ const weekly=await weeklyBook(env);
+ await moIronEnsure(env);
+ const pending=await env.DB.prepare(`SELECT json_extract(e.details_json,'$.payee') AS payee
+ FROM mo_events e WHERE e.action='container' AND NOT EXISTS
+ (SELECT 1 FROM mo_iron_events i WHERE i.source_id='container:'||e.id)`).all();
+ return json({ok:true,weekly,records:pending.results||[]},200,origin);
+}
+async function fieldRead(env,origin){
+ await moIronEnsure(env);
+ const records=(await env.DB.prepare(`SELECT e.details_json,e.payment_status,e.created_at,i.actor AS signed,i.notes AS reimbursement
+ FROM mo_events e LEFT JOIN mo_iron_events i ON i.source_id='container:'||e.id
+ WHERE e.action IN ('handoff','container','housing') ORDER BY e.rowid DESC`).all()).results||[];
+ const weekly=await weeklyBook(env);
+ return json({ok:true,weekly,...await dHolders(env),records:records.map(r=>({...JSON.parse(r.details_json),status:r.payment_status,created:r.created_at,reimbursement:r.reimbursement,signed:r.signed}))},200,origin);
+}
+async function fieldWrite(env,b,origin){
+ if(['handover','reimburse'].includes(b.action))return holderMove(env,b,origin);
+ const d={id:mo2NewId(b.id),actor:name(b.actor),action:b.action,notes:mo2Text(b.notes,300,'Notes'),amountCents:mo2Cents(b.amount)};
+ let title,summary;
+ if(b.action==='housing'){
+  assert(d.amountCents>0,'Enter the housing expense.');
+  Object.assign(d,{kind:'bank',status:'paid',bankDelta:-d.amountCents,person:name(b.person),property:mo2Text(b.property,70,'Property',true),reason:mo2Text(b.reason,150,'Expense',true)});
+  title='Housing expense';summary=d.property+' · '+d.person+' · '+d.reason;
+ }else{
+  assert(['handoff','container'].includes(b.action),'Unknown report.');
+  Object.assign(d,{kind:'production',product:b.action,payee:name(b.person),status:d.amountCents?'unpaid':'na',bankDelta:0,spentD:b.action==='container'?6000:0});
+  assert(Array.isArray(b.items)&&b.items.length<=20,'Up to 20 item lines.');
+  d.loot=b.items.map(x=>({item:mo2Text(x.item,60,'Item',true),holder:name(x.holder),quantity:integer(x.quantity,'Quantity'),gun:x.gun===true}));
+  d.quantity=d.loot.reduce((sum,x)=>sum+x.quantity,0);
+  d.guns=d.loot.reduce((sum,x)=>sum+(x.gun?x.quantity:0),0);
+  title=d.spentD?'Container run':'Gang hand-off';
+  summary=d.payee+' · '+d.guns+' guns'+(d.spentD?' · 6,000 D reimbursement pending':'')+'\n'+d.loot.map(x=>x.quantity+' × '+x.item+' → '+x.holder).join('\n');
+ }
+ return mo2Commit(env,d,[],mo2Receipt(title,d,d.bankDelta?mo2Signed(d.bankDelta):mo2Money(d.amountCents)+' fee due to '+md(d.payee),'',md(summary)),origin);
+}
+
 const MO_IRON_EVENTS=`CREATE TABLE IF NOT EXISTS mo_iron_events (
  id TEXT PRIMARY KEY,source_id TEXT NOT NULL UNIQUE,kind TEXT NOT NULL,
  delta INTEGER NOT NULL,person TEXT NOT NULL DEFAULT '',
@@ -930,6 +1068,7 @@ const MO_IRON_CLAIMS=`CREATE TABLE IF NOT EXISTS mo_iron_claims (
  claimed_at TEXT NOT NULL,paid_by TEXT NOT NULL DEFAULT '',
  paid_at TEXT NOT NULL DEFAULT '')`;
 async function moIronEnsure(env){
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS mo_d_lines(ref TEXT,member_key TEXT,member TEXT,delta INTEGER NOT NULL,PRIMARY KEY(ref,member_key))').run();
  await env.DB.prepare(MO_IRON_EVENTS).run();
  await env.DB.prepare(MO_IRON_WALLETS).run();
  await env.DB.prepare(MO_IRON_CLAIMS).run();
@@ -946,13 +1085,13 @@ async function moIronBalance(env){
 async function moIronList(env,origin){
  await moIronEnsure(env);
  const [events,wallets,claims,collection]=await Promise.all([
-  env.DB.prepare('SELECT * FROM mo_iron_events ORDER BY created_at DESC,id DESC LIMIT 200').all(),
+  env.DB.prepare('SELECT e.*,(SELECT member FROM mo_d_lines WHERE ref=e.id AND delta<>0 LIMIT 1) AS holder FROM mo_iron_events e ORDER BY created_at DESC,id DESC LIMIT 200').all(),
   env.DB.prepare('SELECT * FROM mo_iron_wallets ORDER BY member COLLATE NOCASE LIMIT 200').all(),
   env.DB.prepare('SELECT * FROM mo_iron_claims ORDER BY claimed_at DESC,run_id DESC LIMIT 250').all(),
   env.DB.prepare('SELECT * FROM mo_d_collections ORDER BY collected_at DESC,id DESC LIMIT 1').all()
  ]);
  const history=(events.results||[]).map(e=>({
-  id:e.id,sourceId:e.source_id,kind:e.kind,delta:Number(e.delta),
+  id:e.id,sourceId:e.source_id,holder:e.holder||'',kind:e.kind,delta:Number(e.delta),
   title:e.title,person:e.person,actor:e.actor,notes:e.notes,createdAt:e.created_at
  }));
  const members=(wallets.results||[]).map(w=>({
@@ -963,7 +1102,7 @@ async function moIronList(env,origin){
   runId:c.run_id,person:c.person,amount:Number(c.amount),status:c.status,
   claimedBy:c.claimed_by,claimedAt:c.claimed_at,paidBy:c.paid_by,paidAt:c.paid_at
  }));
- return json({ok:true,exactDelirium:true,balance:history.length?await moIronBalance(env):0,
+ return json({ok:true,...await dHolders(env),exactDelirium:true,balance:history.length?await moIronBalance(env):0,
   wallets:members,events:history,claims:payouts,lastCollection:collection.results?.[0]||null,
   noUsdChange:true,noStockChange:true},200,origin);
 }
@@ -1009,8 +1148,8 @@ async function moIronMovement(env,body,origin){
   const result=await env.DB.prepare(`INSERT OR IGNORE INTO mo_iron_events
     (id,source_id,kind,delta,person,title,actor,notes,created_at)
     SELECT ?,?,'correction',?,'',?,?,?,?
-    WHERE (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)=?`)
-    .bind(id,'manual:'+id,delta,title,who,expected+' D → '+target+' D',new Date().toISOString(),expected).run();
+    WHERE ?>=(SELECT COALESCE(SUM(delta),0) FROM mo_d_lines) AND (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)=?`)
+    .bind(id,'manual:'+id,delta,title,who,expected+' D → '+target+' D',new Date().toISOString(),target,expected).run();
   if(result.meta.changes===1)return success(false);
   const prior=await env.DB.prepare('SELECT kind,delta,actor,notes FROM mo_iron_events WHERE id=?').bind(id).first();
   if(prior?.kind==='correction'&&prior.delta===delta&&prior.actor===who&&prior.notes===expected+' D → '+target+' D')return success(true);
@@ -1023,13 +1162,14 @@ async function moIronMovement(env,body,origin){
  const existing=await env.DB.prepare('SELECT * FROM mo_iron_events WHERE id=?').bind(id).first();
  if(existing)return json({ok:true,alreadyProcessed:true,recorded:true,balance:await moIronBalance(env)},200,origin);
  const now=new Date().toISOString();
+ const holder=body.holder?await dName(env,body.holder):'';
  const statement=env.DB.prepare(`INSERT INTO mo_iron_events
   (id,source_id,kind,delta,person,title,actor,notes,created_at)
   SELECT ?,?,?,?,?,?,?,?,? WHERE ? >= 0 OR
-   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events) >= ?`)
-  .bind(id,'manual:'+id,kind,delta,person,title,who,notes,now,delta,amount);
+   (${holder?holderSQL:freeSQL}) >= ?`)
+  .bind(id,'manual:'+id,kind,delta,person,title,who,notes,now,delta,...(holder?[moNameKey(holder)]:[]),amount);
  let result;
- try{result=await statement.run();}
+ try{result=holder?(await env.DB.batch([statement,dLine(env,id,holder,delta,'EXISTS(SELECT 1 FROM mo_iron_events WHERE id=?)',[id])]))[0]:await statement.run();}
  catch(e){
   if(/UNIQUE constraint/i.test(String(e)))return json({ok:true,alreadyProcessed:true,recorded:true,
    balance:await moIronBalance(env)},200,origin);
@@ -1047,17 +1187,19 @@ async function moIronPayClaim(env,body,origin){
  if(claim.status==='paid')return json({ok:true,alreadyProcessed:true,paid:true,
   balance:await moIronBalance(env)},200,origin);
  const now=new Date().toISOString();
+ const holder=body.holder?await dName(env,body.holder):'';
  const r=await env.DB.batch([
   env.DB.prepare(`UPDATE mo_iron_claims SET status='paid',paid_by=?,paid_at=?
    WHERE run_id=? AND status='pending' AND
-   (SELECT COALESCE(SUM(delta),0) FROM mo_iron_events)>=?`)
-   .bind(who,now,runId,claim.amount),
+   (${holder?holderSQL:freeSQL})>=?`)
+   .bind(who,now,runId,...(holder?[moNameKey(holder)]:[]),claim.amount),
   env.DB.prepare(`INSERT INTO mo_iron_events
    (id,source_id,kind,delta,person,title,actor,notes,created_at)
    SELECT ?,?,'coke_payment',?,?,?,?,'Coke run payment confirmed',?
    WHERE EXISTS (SELECT 1 FROM mo_iron_claims WHERE run_id=? AND status='paid' AND paid_by=? AND paid_at=?)`)
    .bind(runId,'coke:'+runId,-Number(claim.amount),claim.person,
-     '800 Delirium • Coke Run',who,now,runId,who,now)
+     '800 Delirium • Coke Run',who,now,runId,who,now),
+  ...(holder?[dLine(env,runId,holder,-claim.amount,'EXISTS(SELECT 1 FROM mo_iron_events WHERE id=?)',[runId])]:[])
  ]);
  assert(r[0]?.meta?.changes===1&&r[1]?.meta?.changes===1,
   'Payout already processed or not enough Delirium in IronCloud. Refresh first.',409);
@@ -1218,6 +1360,7 @@ async function moHeistSave(env,body,origin){
       WHERE id=? AND status='completed' AND revision=? AND save_token=?)`)
       .bind(id,'heist:'+id,familyDeliriumCredit,title,author,
         'Family share only • crew shares not held in IronCloud',now,id,revision+1,saveToken));
+    if(body.holder)statements.push(dLine(env,id,await dName(env,body.holder),familyDeliriumCredit,'EXISTS(SELECT 1 FROM mo_megan_heists WHERE id=? AND save_token=?)',[id,saveToken]));
   }
   let results;
   try{results=await env.DB.batch(statements);}
@@ -1867,12 +2010,14 @@ async function moShopBuy(env,body,origin){
    name:MO2_MEDICAL_CATALOG[sku]||MO2_GREENHOUSE_JOINTS[sku]||MO2_SHOP_EQUIPMENT[sku]||'Molly Pills',
    lineCents:quantity*MO_SHOP_PRICES[sku]};
  });
+ const mission=body.mission===true?mo2Text(body.missionName,90,'Mission name',true):'';
+ if(mission)for(const item of items){item.listCents=item.unitCents;item.unitCents=0;item.lineCents=0;}
  const total=items.reduce((sum,p)=>sum+p.lineCents,0);
  assert(total<=MO2_MAX_COST&&Number.isSafeInteger(total),'Shop receipt too large');
  // A free-only order is a stock issue, never an unpaid debt or bank receipt.
  // Mixed carts still follow the selected paid/pending/unpaid status.
  const status=total===0?'na':mo2Status(body.paymentStatus);
- const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',
+ const d={id:mo2NewId(body.id),kind:'molly_buy',action:'sale',product:'shop',mission,
   actor:name(body.actor),seller:mo2Text(body.seller||body.actor,80,'Seller',true),
   source:mo2Text(body.buyer,80,'Buyer name',true),items,
   quantity:items.reduce((sum,item)=>sum+item.quantity,0),
@@ -1897,7 +2042,7 @@ async function moShopBuy(env,body,origin){
  catch(e){const already=await mo2Existing(env,d.id);if(already)return mo2Duplicate(already,d.id,origin);throw e;}
  assert(result[0]?.meta?.changes===1&&moves.every((_,i)=>result[i+1]?.meta?.changes===1),
   'Not enough stock for one of the selected items. Refresh shop stock before selling.',409);
- const embed=mo2Receipt('MIDNIGHT ORDER • FAMILY SHOP',d,
+ const embed=mo2Receipt(mission?'MISSION ISSUE • '+md(mission):'MIDNIGHT ORDER • FAMILY SHOP',d,
    total===0?'FREE • No payment required':status==='paid'?'Paid to joint bank':'Not paid yet • receivable',
    mo2StockDescription(items.map(i=>({sku:i.sku,delta:-i.quantity}))),
    items.map(i=>`• ${md(i.name)} × ${i.quantity} • ${mo2Money(i.lineCents)}`).join('\n')+
@@ -2254,6 +2399,7 @@ async function mo4DeleteReport(env,body,origin){
       const parent=await env.DB.prepare('SELECT * FROM mo_events WHERE id=?').bind(row.related_id).first();
       if(parent&&parent.action!=='deleted')row=parent;
     }
+    assert(!['weekly_paid','weekly_plan','container'].includes(row.action),'Linked dues and container records cannot be deleted.',409);
   }else{
     row=await env.DB.prepare('SELECT * FROM reports WHERE id=?').bind(requested).first();
     scope='legacy';
@@ -2452,7 +2598,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.29.1';
+const MO_RELEASE='2026.12.30.1';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -2657,7 +2803,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,workerBuild:MO_RELEASE,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,workerBuild:MO_RELEASE,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{fieldReports:true,stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 
@@ -2680,6 +2826,7 @@ async function mo3CollectD(env,body,origin){
       (id,source_id,kind,delta,person,title,actor,notes,created_at)
       VALUES(?,?,'collection',?,?,'Delirium collected',?,?,?)`)
       .bind(id,'collect:'+id,deliriumAmount,collector,collector,notes,collectedAt));
+    if(deliriumAmount&&body.holder)steps.push(dLine(env,id,await dName(env,body.holder),deliriumAmount));
     await env.DB.batch(steps);
   }catch(e){
     const match=await env.DB.prepare('SELECT id,discord_status,due_at FROM mo_d_collections WHERE id=?').bind(id).first();
@@ -2690,6 +2837,7 @@ async function mo3CollectD(env,body,origin){
     F('Collected by',md(collector),true),F('Collected at (UTC)',collectedAt,true),
     F('Next collection DUE (UTC)',dueAt,true),F('Reference',id,true),
     F('Delirium added to IronCloud',deliriumAmount+' D',true),
+    ...(deliriumAmount?[F('Held by',md(body.holder||'Unassigned'),true)]:[]),
     ...(notes?[F('Notes',md(notes))]:[])
   ],'✅ D has been collected from the RP server. It fills again in **5 hours**. A further reminder will be posted in this Discord channel when the timer is due.');
   const sent=await postDiscord(env,embed);
@@ -3024,6 +3172,7 @@ async function honours(env,b,origin){
 async function deskAdmin(env,b,origin){
  assert(env.TIFF_PASSWORD,'The Donna’s key has not been set in Cloudflare.',503);
  assert(typeof b.password==='string'&&b.password===env.TIFF_PASSWORD,'The door stays shut. Check your password.',403);
+ if(['weekly_plan','weekly_paid'].includes(b.action))return weeklyWrite(env,b,origin);
  const p=await deskLoad(env),map=await moMemberAliasMap(env);
  const member=b.member?moAliasDisplay(mo2Text(b.member,80,'Member',true),map):'';
  if(['bulletin','unseal','seal','birthday','trust'].includes(b.action))return homeAdmin(env,b,origin,member);
@@ -3038,7 +3187,7 @@ async function deskAdmin(env,b,origin){
  }
  if(b.action==='read'){
   assert([1,7,30,90].includes(b.days),'Choose an activity period');
-  return json({ok:true,policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
+  return json({ok:true,weekly:await weeklyBook(env),policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
    goods:Object.fromEntries(Object.keys(MO_SHOP_PRICES).map(k=>[k,MO_SKU_LABELS[k]])),
    activity:await deskActivity(env,b.days,map)},200,origin);
  }
@@ -3071,10 +3220,10 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
-    const routes={"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
+    const routes={'/api/v2/field-alerts':'GET','/api/v2/field':'GET','/api/v2/field-save':'POST',"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/shop-buy":"POST","/api/v2/shop-catalog":"GET","/api/v2/ironcloud":"GET",
       "/api/v2/ironcloud-wallet":"POST","/api/v2/ironcloud-checkout":"POST",
       "/api/v2/ironcloud-pay":"POST","/api/v2/armoury":"GET",
@@ -3085,9 +3234,12 @@ export default {
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
+      if(path==='/api/v2/field-alerts')return await fieldAlertsRead(env,origin);
+      if(path==='/api/v2/field')return await fieldRead(env,origin);
+      if(path==='/api/v2/field-save')return await mo2Mutation(env,async()=>fieldWrite(env,await parseBody(request,12000),origin));
       if(path==="/api/state")return await state(env,origin);
       if(path==="/api/v2/state")return await mo2State(env,origin);
       if(path==="/api/v2/dossiers")return await moDossierList(env,origin);
@@ -3099,7 +3251,7 @@ export default {
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
-        ok:true,priceRulesVersion:'armour-plates-900-v1',allowances:true,prices:MO_SHOP_PRICES
+        ok:true,priceRulesVersion:'armour-plates-900-v1',allowances:true,missions:true,prices:MO_SHOP_PRICES
       },200,origin);
       if(path==="/api/v2/ana-garage")return await moAnaList(env,origin);
       if(path==="/api/v2/money-audit")return await moMoneyAudit(env,origin,url.searchParams.get('page'));

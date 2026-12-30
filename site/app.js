@@ -3,7 +3,7 @@
    Inventory, ledger and receipts are server-side D1 records; no actual bank transfers occur. */
 const CFG=window.MIDNIGHT_CONFIG||{};
 const $=id=>document.getElementById(id), APP=$('app'), NAME=$('rp-name'), STATUS=$('connection-status');
-const LABELS={operations:'Tiff’s Operation Room',dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients & supplies',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud · Delirium",armoury:"Rick's Iron Armoury",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank · Cash',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
+const LABELS={handoff:'Gang hand-off',container:'Container runs',housing:'Housing expenses',holders:'D holders',operations:'Tiff’s Operation Room',dashboard:'Overview',meth:'Meth production',weed:"Ice & Frost's Greenhouse",coke:'Coke Run',molly:"Tiff's Alchemist Chamber",supplies:'Buy ingredients & supplies',mollybuy:'Buy Molly',dcollect:'Collect D',stock:'Stock inventory',medical:"Tink's Medical Bay",greenhouse:"Ice & Frost's Greenhouse",logistics:"Glitch's Logistics",david:"David's City Intelligence",ironcloud:"Rick's IronCloud · Delirium",armoury:"Rick's Iron Armoury",shop:"Family Shop",heists:"Megan's Heist Ledger",garage:"Ana's Garage Atlas",bank:'Joint bank · Cash',payment:'Payments • Who is Paid?',audit:'Money audit',activity:'Report history',names:'Member names & nicknames',dossiers:'Family dossiers'};
 const PRODUCTS={meth:'Meth',weed:'Weed',coke:'Coke',molly:'Molly'};
 const localKey='midnight-order-v2';
 let old={};try{old=JSON.parse(localStorage.getItem(localKey)||'{}')}catch{}
@@ -104,7 +104,13 @@ function receiptStatus(e){
   return `<span class="money-pill ${settled?(incoming?'money-in':'money-out'):(incoming?'money-await-in':'money-await-out')}">${label}</span>`;
 }
 function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({paid:'PAID',unpaid:'NOT PAID',pending:'PENDING',na:'N/A'})[s]||esc(s||'N/A')}</span>`;}
-function jobName(e){if(e.kind==='molly_buy'&&e.product==='shop')return 'Family Shop • '+(e.details?.items||[]).map(i=>i.name).join(', ');
+function jobName(e){
+  if(e.action==='handoff'||e.action==='container')return e.action==='handoff'?'Gang hand-off':'Container run';
+  if(e.action==='housing')return 'Housing · '+(e.details?.property||'Expense');
+  if(e.action==='weekly_plan')return 'Weekly dues schedule';
+  if(e.action==='weekly_paid')return 'Weekly dues · '+(e.details?.week||'Paid');
+  if(e.details?.mission)return 'Mission issue · '+e.details.mission;
+  if(e.kind==='molly_buy'&&e.product==='shop')return 'Family Shop • '+(e.details?.items||[]).map(i=>i.name).join(', ');
   if(e.kind==='supplies'&&isMedicalLedgerEvent(e))return "Tink's Medical Bay • purchase";if(e.kind==='stock'&&isMedicalLedgerEvent(e))return e.action==='medical_use'?'Medical Bay • supplies used':e.action==='set_exact'?'Medical Bay • exact stock count':'Medical Bay • stock correction';if(e.kind==='payment'&&isMedicalLedgerEvent(e))return 'Medical Bay • payment confirmation';
   if(isGreenhouseLedgerEvent(e)){
     if(e.kind==='supplies')return "Ice & Frost's Greenhouse • supply purchase";
@@ -604,8 +610,8 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   const enteringAlchemy=view==='molly'&&S.view!=='molly';
   if(enteringLogistics&&!window.MidnightEstate)logisticsPlayGlitchSound();
   if(enteringAlchemy&&!window.MidnightEstate)alchemistPlaySound();
-  else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===view));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(view==='operations')window.mountOrders({app:APP,api,esc,makeRef,notify,refresh});else if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);
+  else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===(view==='meth'?'molly':view)));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
+  if(['container','housing','holders','handoff'].includes(view))void fieldPage(view);else if(view==='operations')window.mountOrders({app:APP,api,esc,makeRef,notify,refresh});else if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);
   else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});
   else if(view==='heists')window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
@@ -1272,11 +1278,12 @@ async function loadVaultOverview(root){
     if(!root.isConnected)return;
     if(!Number.isSafeInteger(vault.balance)||!Array.isArray(vault.events))throw Error('Balance unavailable');
     balance.textContent=fmt(vault.balance)+' D';
+    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.1';
     const next=vault.lastCollection?.due_at;
     slot('vault-next').textContent=!next?'No collection recorded':
       Date.parse(next)<=Date.now()?'Collection due now':'Next collection · '+date(next);
     list.innerHTML=vault.events.filter(e=>e.delta!==0).slice(0,5).map(e=>
-      treasuryEntry(e.title||'Vault movement',e.person||e.actor,e.createdAt,e.delta,'D')).join('')||
+      treasuryEntry(e.title||'D movement',e.kind==='reimburse'?e.notes:e.holder||e.person||e.actor,e.createdAt,e.delta,'D')).join('')||
       '<p>No D movements recorded yet.</p>';
   }catch{
     if(!root.isConnected)return;
@@ -1307,12 +1314,12 @@ function dashboard(){
       <section class="treasury-balance treasury-d">
         <header><h2>Family Delirium</h2><button type="button" data-go="ironcloud">IronCloud ↗</button></header>
         <strong class="treasury-value" id="vault-amount">—</strong>
-        <div class="treasury-note">Shared vault balance</div>
+        <div class="treasury-note">Family D across holders</div><div id="fl-holdings"></div><button type="button" data-go="holders" class="small-link">Assign or transfer D ↗</button>
         <div class="treasury-split"><button type="button" data-go="ironcloud"><span>Collection timer</span>
           <b id="vault-next">${S.connected?'Checking…':'Waiting for connection'}</b></button></div>
       </section>
     </div>
-    ${offline()}
+    ${offline()}<div id="fl-alerts"></div>
     <div class="treasury-links">${shortcuts.map(([view,label])=>`<button type="button" data-go="${view}">${label} ↗</button>`).join('')}</div>
     <div class="treasury-pair">
       <section class="card card-pad"><header><h3>Cash movements</h3><button type="button" data-go="bank">View all ↗</button></header>
@@ -1326,7 +1333,7 @@ function dashboard(){
     <details class="treasury-fold" id="overview-crew"><summary>Member earnings</summary>${earningsMarkup()}</details>
     <details class="treasury-fold" id="overview-stock"><summary>Stock, production & Discord report</summary>
       <div class="treasury-links"><button type="button" data-go="stock">MOLLY PILLS IN STOCK · ${fmt(stockQty('product:molly'))}</button>
-        <button type="button" data-go="coke">Coke Run ↗</button><button type="button" data-go="meth">Meth production ↗</button>
+        <button type="button" data-go="coke">Coke Run ↗</button>
         <button type="button" data-go="molly">Alchemist Chamber ↗</button></div>
       ${inventoryReadinessMarkup()}
     </details>
@@ -1334,6 +1341,7 @@ function dashboard(){
   const root=APP.querySelector('.treasury');
   for(const fold of root.querySelectorAll('.treasury-fold'))fold.open=expanded.has(fold.id);
   if(S.connected)void loadVaultOverview(root);
+  if(S.connected&&S.remote.capabilities?.fieldReports)void fieldAlerts($('fl-alerts'));
   activateEarningsRotator();
 }
 function cokeEstimateInfo(){
@@ -1463,8 +1471,8 @@ function production(product,enteringAlchemy=false){const r=CFG.recipes[product],
 const isAlchemy=product==='molly';
 APP.innerHTML=(isAlchemy?
   page("Tiff's Alchemist Chamber",'Bring me the count and the name of the person I owe.','THE FAMILY / ALCHEMIST'):
-  page(r.title+' production',r.description+' — log a completed batch so shared stock updates.','BATCH PRODUCTION / '+r.title.toUpperCase()))+
-  offline()+`${isAlchemy?'<div class="alchemist-chamber '+(enteringAlchemy?'alch-entering':'')+'" id="alchemist-chamber">'+alchemistHeroMarkup():''}
+  page("Tiff's Alchemist Chamber",'Meth production · '+r.description,'THE FAMILY / ALCHEMIST'))+
+  offline()+`<div class="treasury-links" style="margin-bottom:16px"><button type="button" data-go="molly">${isAlchemy?'✓ ':''}Molly</button><button type="button" data-go="meth">${!isAlchemy?'✓ ':''}Meth production</button></div>${isAlchemy?'<div class="alchemist-chamber '+(enteringAlchemy?'alch-entering':'')+'" id="alchemist-chamber">'+alchemistHeroMarkup():''}
 <div class="form-layout${isAlchemy?' alch-form-layout':''}"><section class="card card-pad"><h2 class="panel-title">${isAlchemy?'Alchemy batch ledger':'Batch ingredients'}</h2><p class="panel-desc">Quantities and values calculate automatically. Change them to match the actual in-game batch; unknown prices default to $0 and can be edited later.</p>
 <div class="form-grid">${field('batch-count','Batches completed','1','number','min="1" step="1" max="1000000"')}${field('batch-made','Total items made',r.yield||'','number',`min="1" step="1" max="1000000" ${r.yield?'readonly':''} placeholder="Enter actual yield"`)}</div>
 <div class="ingredients-wrap" style="margin-top:20px"><table class="ingredient-table"><thead><tr><th>INGREDIENT</th><th>AMOUNT USED</th><th>COST / UNIT</th><th>VALUE</th></tr></thead><tbody id="recipe-rows">${recipesInputRows(product,1)}</tbody></table></div>
@@ -2573,7 +2581,7 @@ $('d-collect-submit').addEventListener('click',async()=>{
     }
   }
   if(!confirm('Have you collected D from the collection point?\n\nCredit '+fmt(deliriumAmount)+' Delirium to IronCloud and restart the five-hour reminder?'))return;
-  await send('d-collect',{notes:$('d-notes').value,deliriumAmount},'d-collect');
+  await send('d-collect',{holder:NAME.value.trim(),notes:$('d-notes').value,deliriumAmount},'d-collect');
 });}
 function bankPage(){const b=S.remote.bank,rows=bankRows();APP.innerHTML=page('Joint bank','Every movement of family cash needs a name and a reason.','TREASURY / SHARED BANK')+offline()+`<div class="kpis"><div class="kpi"><div class="kpi-top"><span>RECORDED BALANCE</span><span class="kpi-icon">＄</span></div><strong id="bank-current">${cash(b.balanceCents)}</strong><small>Starting from $0; enter existing funds as a deposit</small></div><div class="kpi"><div class="kpi-top"><span>PAID OUT</span></div><strong>${cash(b.outCents)}</strong><small>Settled only</small></div><div class="kpi"><div class="kpi-top"><span>OWED TO MEMBERS</span></div><strong>${cash(b.owedCents)}</strong><small>Still awaiting group payment</small></div><div class="kpi"><div class="kpi-top"><span>OWED TO THE GROUP</span></div><strong>${cash(b.receivableCents)}</strong><small>Unsettled sales</small></div></div>
 ${note('When does money change?', 'NOT PAID receipts do not change this balance. When you confirm money SENT to a member, it is subtracted ONCE. When you confirm money RECEIVED from a member, it is added ONCE. Use the Payments page to see who has and has not paid.')}
@@ -2806,7 +2814,7 @@ async function submitStock(){
     await send('stock',{sku:v.sku,delta:v.delta,reason,notes},'stock-'+v.sku);
   }
 }
-function historyPage(){const entries=(S.remote.events||[]).filter(e=>S.filter==='all'||(S.filter==='medical'?isMedicalLedgerEvent(e):S.filter==='greenhouse'?isGreenhouseLedgerEvent(e):S.filter==='deleted'?e.action==='deleted':e.kind===S.filter&&e.action!=='deleted'));const legacy=S.remote.legacy||[];APP.innerHTML=page('Report history','View your reports and delete test orders. Removed entries no longer affect stock or the joint bank.','REPORTS / AUDIT TRAIL')+offline()+`<section class="card card-pad"><div class="history-tools"><h3 class="panel-title">Latest reports</h3><div class="form-actions"><select class="form-select" id="history-filter"><option value="all">All records</option>${['production','supplies','molly_buy','d_collection','withdrawal','payment','bank','stock','medical','greenhouse','deleted'].map(k=>`<option value="${k}" ${S.filter===k?'selected':''}>${k.replace('_',' ')}</option>`).join('')}</select><button class="button button-quiet" type="button" id="history-refresh">↻ Refresh</button></div></div>${note("Remove test orders safely.","Use Delete beside a report to remove it from the live ledger. Linked payment confirmations are removed with the original report, and bank/stock totals recalculate. A short Discord deletion receipt and an audit record remain.")}<div class="history-table-wrap"><table class="history-table"><thead><tr><th>DATE</th><th>EVENT</th><th>NAME • PERSON</th><th>QTY</th><th>VALUE</th><th>BANK</th><th>STATUS</th><th>REPORT ID</th></tr></thead><tbody>${entries.length?entries.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td><strong>${esc(jobName(e))}</strong></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Reported by ${rpName(e.actor)}</small></td><td>${e.kind==='supplies'&&isMedicalLedgerEvent(e)?fmt((e.details?.items||[]).reduce((n,item)=>n+(Number(item.quantity)||0),0)):fmt(e.quantity||0)}</td><td>${cash(e.amountCents||0)}</td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${e.bankDeltaCents?signed(e.bankDeltaCents):'—'}</td><td>${isPaymentReceipt(e)?receiptStatus(e):e.kind==='payment'?bankStatus(e):statusPill(e.paymentStatus)}</td><td><button type="button" class="small-link" data-copy="${esc(e.id)}">${esc(e.id)} ⧉</button>${e.action==="deleted"?"":`<button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete report ${esc(e.id)}">Delete</button>`}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">No records match your filter.</td></tr>'}</tbody></table></div></section>
+function historyPage(){const entries=(S.remote.events||[]).filter(e=>S.filter==='all'||(S.filter==='medical'?isMedicalLedgerEvent(e):S.filter==='greenhouse'?isGreenhouseLedgerEvent(e):S.filter==='deleted'?e.action==='deleted':e.kind===S.filter&&e.action!=='deleted'));const legacy=S.remote.legacy||[];APP.innerHTML=page('Report history','View your reports and delete test orders. Removed entries no longer affect stock or the joint bank.','REPORTS / AUDIT TRAIL')+offline()+`<section class="card card-pad"><div class="history-tools"><h3 class="panel-title">Latest reports</h3><div class="form-actions"><select class="form-select" id="history-filter"><option value="all">All records</option>${['production','supplies','molly_buy','d_collection','withdrawal','payment','bank','stock','medical','greenhouse','deleted'].map(k=>`<option value="${k}" ${S.filter===k?'selected':''}>${k.replace('_',' ')}</option>`).join('')}</select><button class="button button-quiet" type="button" id="history-refresh">↻ Refresh</button></div></div>${note("Remove test orders safely.","Use Delete beside a report to remove it from the live ledger. Linked payment confirmations are removed with the original report, and bank/stock totals recalculate. A short Discord deletion receipt and an audit record remain.")}<div class="history-table-wrap"><table class="history-table"><thead><tr><th>DATE</th><th>EVENT</th><th>NAME • PERSON</th><th>QTY</th><th>VALUE</th><th>BANK</th><th>STATUS</th><th>REPORT ID</th></tr></thead><tbody>${entries.length?entries.map(e=>`<tr><td><small>${date(e.createdAt)}</small></td><td><strong>${esc(jobName(e))}</strong></td><td>${rpName(receiptPerson(e))}<small class="bank-reporter">Reported by ${rpName(e.actor)}</small></td><td>${e.kind==='supplies'&&isMedicalLedgerEvent(e)?fmt((e.details?.items||[]).reduce((n,item)=>n+(Number(item.quantity)||0),0)):fmt(e.quantity||0)}</td><td>${cash(e.amountCents||0)}</td><td class="${e.bankDeltaCents>=0?'positive':'negative'}">${e.bankDeltaCents?signed(e.bankDeltaCents):'—'}</td><td>${isPaymentReceipt(e)?receiptStatus(e):e.kind==='payment'?bankStatus(e):statusPill(e.paymentStatus)}</td><td><button type="button" class="small-link" data-copy="${esc(e.id)}">${esc(e.id)} ⧉</button>${e.action==="deleted"?"":(['weekly_paid','weekly_plan','container'].includes(e.action)?'':`<button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete report ${esc(e.id)}">Delete</button>`)}</td></tr>`).join(''):'<tr><td colspan="8" class="empty">No records match your filter.</td></tr>'}</tbody></table></div></section>
 <section class="card card-pad" style="margin-top:19px"><h3 class="panel-title">Earlier reports — before bank update</h3><p class="panel-desc">Earlier reports remain saved and included in finished stock. They do not change the new bank opening balance.</p><div class="report-list">${legacy.length?legacy.slice(0,30).map(e=>`<div class="report-row"><div><strong>${esc(e.product)} ${esc(e.type)}</strong><small>${rpName(e.actor)} · ${fmt(e.quantity)} units · ${date(e.created_at)}</small></div><span class="mono">${esc(e.id)} <button type="button" class="small-link delete-link" data-delete-id="${esc(e.id)}" aria-label="Delete earlier report ${esc(e.id)}">Delete</button></span></div>`).join(''):'<div class="empty">No earlier reports found.</div>'}</div></section>`;$('history-filter').addEventListener('change',e=>{S.filter=e.target.value;historyPage();});$('history-refresh').addEventListener('click',async()=>{try{await refresh(true);notify('Report history updated.','success');}catch(e){notify(e.message,'error');}});}
 async function deleteReport(reportId){
   if(S.busy)return;
@@ -2829,7 +2837,7 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&['greenhouse','medical'].includes(S.view)));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
-const SITE_RELEASE='2026.12.29.1';
+const SITE_RELEASE='2026.12.30.1';
 function showRelease(state){
   const box=$('release-status');
   if(!box)return;
@@ -2858,6 +2866,7 @@ async function refresh(redraw=false){
   if(redraw){open(S.view,false);return;}
   if(['dashboard','activity','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
+  if(['handoff','container','housing','holders'].includes(S.view))return;
   if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='medical'){syncMedicalLive();return;}
   if(S.view==='greenhouse'){syncGreenhouseLive();return;}

@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.29.1');
+  assert.equal(live.stateCacheVersion,'2026.12.30.1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.29.1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.29.1');
+  assert.equal(r.body.workerBuild,'2026.12.30.1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -3362,7 +3362,7 @@ test('Greenhouse, Medical Bay and Alchemist Chamber live together inside Command
  }
  assert.ok(command.indexOf('data-view="greenhouse"')<command.indexOf('data-view="medical"'));
  assert.ok(command.indexOf('data-view="medical"')<command.indexOf('data-view="molly"'));
- assert.ok(production.includes('data-view="meth"'));
+ assert.ok(!production.includes('data-view="meth"'));
  assert.ok(production.includes('data-view="coke"'));
  assert.ok(!supplies.includes('data-view="shop"'));
  assert.match(html,/<section class="family-market"[^>]*>[^]*?data-view="shop"[^]*?<\/section>/);
@@ -3916,8 +3916,8 @@ test('Navigation destinations resolve and Tiff controls the exact shared shop ca
  const names=[...html.matchAll(/data-view="([a-z]+)"/g)].map(m=>m[1]);
  assert.equal(names.length,new Set(names).size);
  for(const name of names)assert.match(app.split('const LABELS=')[1].split('\n')[0],new RegExp('\\b'+name+':'));
- for(const f of ['app.js','family-shop.js','ironcloud.js','iron-armoury.js','megan-heists.js','david-intel.js','ana-garage.js']){
-  for(const [,link] of source(f).matchAll(/data-go="([a-z]+)"/g))assert.ok(names.includes(link)||['mollybuy','dcollect','weed'].includes(link),link);
+ for(const f of ['app.js','field.js','family-shop.js','ironcloud.js','iron-armoury.js','megan-heists.js','david-intel.js','ana-garage.js']){
+  for(const [,link] of source(f).matchAll(/data-go="([a-z]+)"/g))assert.ok(names.includes(link)||['mollybuy','dcollect','weed','meth'].includes(link),link);
  }
  const stock=[...cfg.medicalSupplies,...cfg.greenhouseJoints,...cfg.shopEquipment];
  const goods=(await call('/api/v2/operations',{action:'read',days:1,password:env.TIFF_PASSWORD})).body.goods;
@@ -4320,4 +4320,111 @@ test('Overview prioritises bank and vault, leaving production inside a closed se
  assert.equal(nodes['#vault-amount'].textContent,'319 D');
  await load(async()=>{throw Error('Offline')},String)(root);
  assert.equal(nodes['#vault-amount'].textContent,'Unavailable');
+});
+
+test('Hand-off lists guns, holders and custom items. Housing and payments affect cash once',async()=>{
+ const before=(await s()).bank;
+ const a={id:rid(),actor:'Ana',action:'handoff',person:'David',amount:350,items:[
+  {item:'RP prop',gun:true,holder:'David',quantity:3},{item:'Cards',holder:'Tink',quantity:5}]};
+ const save=await call('/api/v2/field-save',a);
+ assert.equal(save.status,200,JSON.stringify(save.body));
+ assert.equal((await call('/api/v2/field-save',a)).body.alreadyProcessed,true);
+ const entry=(await call('/api/v2/field')).body.records.find(x=>x.id===a.id);
+ assert.equal(entry.guns,3);assert.equal(entry.loot[1].holder,'Tink');
+ assert.equal((await s()).bank.owedCents,before.owedCents+35000);
+ const pay={id:rid('PC'),reportId:a.id,paymentStatus:'paid',actor:'Rick'};
+ assert.equal((await call('/api/v2/payment',pay)).status,200);
+ await call('/api/v2/payment',pay);
+ assert.equal((await s()).bank.balanceCents,before.balanceCents-35000);
+ const house={id:rid(),actor:'Ana',person:'Rick',amount:105.25,action:'housing',property:'Hilltop',reason:'Rent'};
+ for(let i=0;i<2;i++)assert.equal((await call('/api/v2/field-save',house)).status,200);
+ assert.equal((await s()).bank.balanceCents,before.balanceCents-45525);
+});
+test('Named D custody, transfers and 6000 D reimbursement are separate from cash and retry safe',async()=>{
+ const read=async()=>(await call('/api/v2/ironcloud')).body;
+ const before=await read(),cash=(await s()).bank.balanceCents;
+ const c=await call('/api/v2/d-collect',{id:rid(),actor:'Ana',holder:'Ice',deliriumAmount:9000});
+ assert.equal(c.status,200,JSON.stringify(c.body));
+ const held=async who=>(await read()).holders.find(h=>h.member===who)?.amount||0;
+ assert.equal(await held('Ice'),9000);
+ const move={action:'handover',id:rid(),actor:'Tiff',from:'Ice',to:'Rick',amount:7000};
+ for(let i=0;i<2;i++)assert.equal((await call('/api/v2/field-save',move)).status,200);
+ assert.equal(await held('Ice'),2000);assert.equal(await held('Rick'),7000);
+ assert.equal((await read()).balance,before.balance+9000);
+ const run={action:'container',id:rid(),actor:'Ana',person:'David',items:[],amount:75};
+ assert.equal((await call('/api/v2/field-save',run)).status,200);
+ const repay={id:rid(),actor:'Ana',action:'reimburse',runId:run.id,from:'Ice'};
+ assert.equal((await call('/api/v2/field-save',repay)).status,409);
+ for(let i=0;i<2;i++)assert.equal((await call('/api/v2/field-save',{...repay,from:'Rick',id:rid()})).status,200);
+ assert.equal(await held('Rick'),1000);
+ assert.equal((await read()).balance,before.balance+3000);
+ assert.equal((await read()).unassigned,before.unassigned);
+ assert.equal((await s()).bank.balanceCents,cash);
+ const spend=await call('/api/v2/ironcloud-checkout',{actor:'Rick',holder:'Ice',id:rid(),kind:'checkout',title:'RP purchases',amount:3000});
+ assert.equal(spend.status,409);
+ const ok=await call('/api/v2/ironcloud-checkout',{actor:'Rick',holder:'Ice',id:rid(),kind:'checkout',title:'RP purchases',amount:150});
+ assert.equal(ok.status,200);assert.equal(await held('Ice'),1850);
+});
+test('Only the office sets cash dues. Missed weeks persist and payment credits once',async()=>{
+ const before=(await s()).bank.balanceCents;
+ const admin=b=>call('/api/v2/operations',{password:env.TIFF_PASSWORD,...b});
+ const plan={id:rid(),action:'weekly_plan',amount:600,members:['Ana','Frost'],previous:''};
+ assert.equal((await admin({...plan,password:'wrong'})).status,403);
+ const res=await admin(plan);assert.equal(res.status,200,JSON.stringify(res.body));
+ const weekly=async()=>(await call('/api/v2/field')).body.weekly;
+ const state=await weekly();assert.equal(state.due.length,2);
+ const pay={id:rid(),action:'weekly_paid',key:state.due[0].key,confirmed:true};
+ assert.equal((await admin(pay)).status,200);
+ assert.equal((await admin({...pay,id:rid()})).status,409);
+ assert.equal((await s()).bank.balanceCents,before+60000);
+ assert.equal((await admin({...plan,id:rid(),previous:plan.id,amount:250})).status,200);
+ const now=Date.now;try{
+  Date.now=()=>now()+604800000;
+  const due=(await weekly()).due;
+  assert.deepEqual(due.map(d=>d.amount),[60000,25000,25000]);
+ }finally{Date.now=now;}
+});
+test('Mission checkout needs a purpose and deducts paid goods at zero without a bill',async()=>{
+ const sku='med:medical_kit';
+ const qty=(await s()).stock[sku]||0;
+ await call('/api/v2/stock-set',{sku,exactQuantity:qty+5,expectedQuantity:qty,id:rid(),actor:'Tink',reason:'Test stock'});
+ const a={id:rid(),actor:'Tink',buyer:'Runner RP',items:[{sku,quantity:2}],mission:true,paymentStatus:'paid'};
+ const prior=await s();
+ assert.notEqual((await call('/api/v2/shop-buy',a)).status,200);
+ const r=await call('/api/v2/shop-buy',{...a,missionName:'Practice'});
+ assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.totalCents,0);
+ const after=await s();
+ assert.equal(after.stock[sku],prior.stock[sku]-2);
+ assert.equal(after.bank.receivableCents,prior.bank.receivableCents);
+ assert.equal(after.bank.balanceCents,prior.bank.balanceCents);
+});
+
+test('Unassigned D can be attributed once and assigned D cannot be erased by correcting totals',async()=>{
+ const get=async()=>(await call('/api/v2/ironcloud')).body;
+ const prior=await get();
+ const deposit=await call('/api/v2/ironcloud-checkout',{actor:'Rick',title:'Prior balance',kind:'deposit',id:rid(),amount:400});
+ assert.equal(deposit.status,200);
+ const before=await get();
+ const a={id:rid(),actor:'Rick',to:'Tink',action:'handover',amount:400};
+ assert.equal((await call('/api/v2/field-save',a)).status,200);
+ assert.equal((await call('/api/v2/field-save',a)).body.alreadyProcessed,true);
+ const after=await get();
+ assert.equal(after.unassigned,prior.unassigned);
+ assert.equal(after.balance,before.balance);
+ assert.equal(after.holders.find(h=>h.member==='Tinkerbell Dexter').amount,400);
+ assert.equal((await call('/api/v2/ironcloud-checkout',{id:rid(),actor:'Rick',kind:'correct',title:'Test',expected:after.balance,target:0})).status,409);
+ assert.equal((await get()).balance,after.balance);
+ const alerts=(await call('/api/v2/field-alerts')).body;
+ assert.equal(alerts.records.length,0);
+ assert.equal(alerts.weekly.due.filter(x=>!x.paidBy).length,1);
+});
+
+test('The family desk displays holder totals, escapes names and lists unsettled accounts only',async()=>{
+ const js=readFileSync(new URL('../site/field.js',import.meta.url),'utf8');
+ const box={isConnected:true};
+ const api=async()=>({weekly:{due:[{paidBy:'Tiff',member:'Already paid',amount:200},{member:'<Ana>',amount:1000,week:'2026-12-28'}]},records:[{payee:'David'}]});
+ const {holderList,fieldAlerts}=Function('api','cash','fmt','esc',js+';return {holderList,fieldAlerts}')(api,String,String,x=>String(x).replaceAll('<','&lt;'));
+ await fieldAlerts(box);assert.match(box.innerHTML,/&lt;Ana/);assert.doesNotMatch(box.innerHTML,/Already paid/);
+ assert.match(box.innerHTML,/David/);assert.match(box.innerHTML,/6000 D/);
+ assert.match(holderList({holders:[{member:'Ice',amount:31}],unassigned:5}),/Ice.*31 D.*Unassigned.*5 D/);
 });

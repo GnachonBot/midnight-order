@@ -26,13 +26,14 @@ function html(){
    '<div class="ic-head-status"><span class="ic-led"></span> '+(C.error?'LINK FAILURE':'SYSTEM READY')+
    '<small>FAMILY RESERVE • DELIRIUM ONLY</small></div></header>'+
   '<section class="ic-overview">'+
-   '<article class="ic-balance"><div><span>SHARED DELIRIUM VAULT</span><small>CURRENT BALANCE</small></div>'+
+   '<article class="ic-balance"><div><span>TOTAL HELD BY MEMBERS</span><small>CURRENT BALANCE</small></div>'+
     '<strong>'+fmt(d.balance)+' <em>D</em></strong><small>AVAILABLE • '+fmt(Math.max(0,d.balance-pending))+
      ' D AFTER PENDING CLAIMS</small><button type="button" class="ic-action primary" data-ic-tab="correct">Correct balance</button></article>'+
    '<article class="ic-stat"><span>RECENT CREDITS</span><strong>+'+fmt(received)+' D</strong><small>Includes deposits and corrections</small></article>'+
    '<article class="ic-stat"><span>RECENT DEBITS</span><strong>−'+fmt(spent)+' D</strong><small>Includes spending, payouts and corrections</small></article>'+
    '<article class="ic-stat ic-liability"><span>COKE CLAIMS UNPAID</span><strong>'+fmt(pending)+' D</strong><small>800 D for each requested run</small></article>'+
   '</section>'+
+  (d.holders?holderList(d)+'<button data-go="holders" class="ic-action">Assign or transfer D ↗</button>':'')+
   (C.error?'<div class="ic-alert">⚠ '+safe(C.error)+'</div>':'')+
   '<div class="ic-menu" role="tablist" aria-label="IronCloud controls">'+
    [['overview','⌘ OVERVIEW'],['wallets','▣ WALLETS'],['collect','◷ COLLECT D'],
@@ -44,8 +45,8 @@ function html(){
    '<aside class="ic-stream"><div class="ic-stream-title"><span>DELIRIUM HISTORY</span><b>LAST 200</b></div>'+
     '<div class="ic-ledger">'+(d.events.length?d.events.map(e=>
      '<article class="ic-event"><span class="ic-flow '+(e.delta>=0?'credit':'debit')+'">'+
-      (e.delta>=0?'+':'−')+fmt(Math.abs(e.delta))+' D</span>'+
-     '<div><strong>'+safe(e.title)+'</strong><small>'+safe(e.kind.toUpperCase())+(e.kind==='correction'?' · '+safe(e.notes):'')+' • '+safe(e.person||e.actor)+
+      (e.kind==='handover'?'Transfer':(e.delta>=0?'+':'−')+fmt(Math.abs(e.delta))+' D')+'</span>'+
+     '<div><strong>'+safe(e.title)+'</strong><small>'+safe(e.kind.toUpperCase())+(e.holder&&e.kind!=='handover'?' · Holder: '+safe(e.holder):'')+(['correction','handover','reimburse'].includes(e.kind)?' · '+safe(e.notes):'')+' • '+safe(e.person||e.actor)+
      '</small><small>'+when(e.createdAt)+' • '+safe(e.sourceId)+'</small></div></article>').join(''):
      '<p class="ic-empty">No Delirium transactions recorded. The ledger starts at 0 D.</p>')+
     '</div></aside></div>'+
@@ -59,7 +60,7 @@ function panel(){
  const d=list();
  if(C.tab==='overview'){
   const last=d.lastCollection;
-  box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM OVERVIEW</span><h2>THE IRONKEEPER’S VAULT</h2>'+
+  box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM OVERVIEW</span><h2>MEMBER HOLDINGS</h2>'+
    '<p>Delirium is recorded in whole units, separately from dollar cash and stock.</p></div>'+
    '<div class="ic-dashboard-grid"><article><small>COLLECTION TIMER</small><strong>'+safe(countdown())+'</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="collect">LOG COLLECTION ↗</button></article>'+
@@ -69,7 +70,7 @@ function panel(){
     '<button type="button" class="ic-action" data-ic-tab="coke">REVIEW PAYOUTS ↗</button></article>'+
     '<article><small>SPEND DELIRIUM</small><strong>RICK / IRONKEEPER</strong>'+
     '<button type="button" class="ic-action" data-ic-tab="checkout">SPEND DELIRIUM ↗</button></article></div>'+
-   '<p class="ic-footnote">New heists credit only The Family’s Delirium share here (20% by default). Crew Delirium stays outside this vault; old sealed heists keep their original credits. Coke requests are deducted only after payment is marked sent.</p>';
+   '<p class="ic-footnote">New heists credit only The Family’s Delirium share here (20% by default). Crew Delirium stays outside the family total; old sealed heists keep their original credits. Coke requests are deducted only after payment is marked sent.</p>';
  }else if(C.tab==='wallets'){
   box.innerHTML='<div class="ic-panel-head"><span>MEMBER WALLETS</span><h2>WALLET DIRECTORY</h2>'+
     '<p>Everyone can submit their in-game Delirium wallet number. This is a directory, not real wallet authentication.</p></div>'+
@@ -96,21 +97,23 @@ function panel(){
    '<div class="ic-timer">'+safe(countdown())+'</div>'+
    '<form id="ic-form" data-action="collect" class="ic-form">'+
     '<label>DELIRIUM RECEIVED <small>WHOLE D UNITS</small><input id="ic-collect-amount" type="number" min="0" max="100000000" step="1" value="0" required></label>'+
+    '<label>WHO RECEIVED THE D?<input id="ic-holder" list="known-members" maxlength="50" placeholder="Defaults to the signer"></label>'+
     '<label>COLLECTION NOTES<input id="ic-collect-notes" maxlength="300" placeholder="Where the Delirium was collected"></label>'+
     '<button type="submit" class="ic-action primary">◷ CONFIRM COLLECTION & START 5-HOUR TIMER</button>'+
     '<p class="ic-footnote">This action posts the existing Collect D Discord reminder and credits the entered Delirium amount exactly once. Use 0 D for reminder-only collections.</p></form>';
  }else if(C.tab==='checkout'){
   box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM PURCHASES</span><h2>RICK’S SPEND DELIRIUM</h2>'+
-   '<p>Enter any RP supply or service Rick buys with Delirium. Spending removes it from the shared vault only after confirmation.</p></div>'+
+   '<p>Enter any RP supply or service Rick buys with Delirium. Spending removes it from the selected holder only after confirmation.</p></div>'+
    '<form id="ic-form" data-action="checkout" class="ic-form">'+
     '<label>ITEM / SERVICE NAME<input id="ic-item" maxlength="100" placeholder="e.g. Encrypted server parts" required></label>'+
     '<div class="ic-form-two"><label>PRICE IN DELIRIUM<input id="ic-cost" type="number" min="1" max="100000000" step="1" required></label>'+
     '<label>SELLER / RECIPIENT<input id="ic-merchant" maxlength="70" placeholder="In-game supplier"></label></div>'+
+    (d.holders?'<label>PAID BY<select id="ic-payer" required><option value="">Select holder</option>'+holderOptions(d)+'</select></label>':'')+
     '<label>CHECKOUT NOTES<input id="ic-checkout-notes" maxlength="400" placeholder="Optional details"></label>'+
     '<button class="ic-action primary" type="submit">¤ CONFIRM DELIRIUM CHECKOUT</button></form>';
  }else if(C.tab==='correct'){
   box.innerHTML='<div class="ic-panel-head"><span>DELIRIUM ONLY</span><h2>Correct the family balance</h2>'+
-   '<p>Enter the full amount in the vault before pending claims. Cash and claims stay unchanged.</p></div>'+
+   '<p>Enter the combined total. Corrections affect unassigned D only. Transfer assigned D between members under D holders. Cash and claims stay unchanged.</p></div>'+
    '<form id="ic-adjust-form" class="ic-form"><label>Actual balance (D)<input id="ic-adjust-amount" type="number" min="0" max="100000000" step="1" required placeholder="Full count, including zero"></label>'+
    '<label>Reason for correction<input id="ic-adjust-reason" maxlength="100" required placeholder="What changed?"></label>'+
    '<output id="ic-difference" aria-live="polite"></output><button type="submit" class="ic-action primary" id="ic-adjust-save" disabled>Review correction</button></form>';
@@ -125,7 +128,8 @@ function panel(){
  }else if(C.tab==='coke'){
   const claims=[...d.claims].sort((a,b)=>(a.status==='pending'?0:1)-(b.status==='pending'?0:1));
   box.innerHTML='<div class="ic-panel-head"><span>OUTSTANDING RUN PAY</span><h2>800 D COKE RUN CLAIMS</h2>'+
-    '<p>Runner requests appear here. Confirm payment to deduct exactly 800 D, once, from the IronCloud vault.</p></div>'+
+    '<p>Runner requests appear here. Confirm payment to deduct exactly 800 D, once, from the selected holder.</p></div>'+
+    (d.holders?'<label>Paid by <select id="ic-claim-holder"><option value="">Select holder</option>'+holderOptions(d,800)+'</select></label>':'')+
     '<div class="ic-claims">'+(claims.length?claims.map(c=>
       '<article class="ic-claim"><div><strong>'+safe(c.person)+'</strong>'+
       '<small>'+safe(c.runId)+' • REQUESTED '+when(c.claimedAt)+'</small>'+
@@ -182,12 +186,12 @@ async function submit(){
   if(!Number.isSafeInteger(amount)||amount<0){C.notify('Enter a whole Delirium amount.','error');return;}
   if(!confirm('CONFIRM D COLLECTION?\n\nAdd '+fmt(amount)+' D to IronCloud and restart the existing five-hour collection reminder?'))return;
   await call('d-collect',{id:C.makeRef(),actor,notes:value('ic-collect-notes'),
-    deliriumAmount:amount},'D collection logged and IronCloud updated.');
+    holder:value('ic-holder')||actor,deliriumAmount:amount},'D collection logged and IronCloud updated.');
  }else if(form.dataset.action==='checkout'){
   const amount=Number(value('ic-cost'));
   if(!Number.isSafeInteger(amount)||amount<=0||!value('ic-item')){C.notify('Enter an item and a whole Delirium price.','error');return;}
-  if(!confirm('SPEND '+fmt(amount)+' D?\n\n'+value('ic-item')+'\n\nThis deducts currency from the shared IronCloud balance.'))return;
-  await call('ironcloud-checkout',{id:C.makeRef(),actor,kind:'checkout',amount,
+  if(!confirm('SPEND '+fmt(amount)+' D?\n\n'+value('ic-item')+'\n\nThis deducts currency from the selected holder.'))return;
+  await call('ironcloud-checkout',{id:C.makeRef(),actor,kind:'checkout',holder:value('ic-payer'),amount,
    title:value('ic-item'),person:value('ic-merchant'),notes:value('ic-checkout-notes')},
    'Rick’s checkout recorded; Delirium deducted.');
  }
@@ -218,9 +222,11 @@ async function pay(run){
  const claim=list().claims.find(c=>c.runId===run);
  if(!claim)return;
  const actor=C.actor();if(!actor)return;
+ const holder=$('ic-claim-holder')?.value;
+ if(list().holders&&!holder)return C.notify('Select the member handing over the D.','error');
  if(!confirm('CONFIRM COKE PAYOUT?\n\n'+claim.person+' • '+fmt(claim.amount)+
-  ' D\n\nThis deducts from the shared IronCloud balance and marks the request PAID.'))return;
- await call('ironcloud-pay',{runId:run,actor},'Coke Run payout marked paid exactly once.');
+  ' D\n\nThis deducts from the selected holder and marks the request PAID.'))return;
+ await call('ironcloud-pay',{runId:run,actor,holder},'Coke Run payout marked paid exactly once.');
 }
 window.MIDNIGHT_IRONCLOUD=Object.freeze({mount:options=>{Object.assign(C,options);html();void load();}});
 })();

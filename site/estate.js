@@ -4,9 +4,9 @@
 const wings=[
  ['Family & Heists',['dashboard','operations','heists','dossiers','names']],
  ['Armoury, Maps & Logistics',['armoury','ironcloud','garage','david','logistics']],
- ['Production & Runs',['molly','medical','greenhouse','meth','coke']],
+ ['Production & Runs',['molly','medical','greenhouse','handoff','container','coke']],
  ['Shop & Stock',['shop','stock','supplies']],
- ['Bank & Reports',['bank','payment','audit','activity']]
+ ['Bank & Reports',['bank','payment','housing','holders','audit','activity']]
 ];
 // Reuse the visible navigation labels, excluding icons and status badges.
 const roomNames=new Map(Array.from(document.querySelectorAll('#nav button[data-view]'),button=>
@@ -15,6 +15,10 @@ const roomName=view=>roomNames.get(view)||LABELS[view]||view;
 // Host, interior, activity hint, two alternate lines. Rooms share the same keys as navigation.
 // A null host gives shared pages an unsigned noticeboard and no character voice.
 const places={
+ handoff:[null,2,'Gang hand-off','List what was collected and who took it.','Record the completion fee.'],
+ container:[null,2,'Container runs','Record the haul.','Confirm who returned the 6,000 D.'],
+ housing:[null,0,'Housing expenses','Record cash already spent.','Include the property and reason.'],
+ holders:[null,1,'D holders','Check who holds the family D.','Record transfers between members.'],
  dashboard:[null,0,'Family totals','The ledger brings together stock, payments and the joint bank.','Check the latest entries before filing a second receipt.'],
  operations:['Tiff',0,'Locked · Limits & bonuses','Close the door behind you. What happens here is my business.','If you’re here for a favour, I hope you brought a good reason.'],
  heists:['Megan',2,'Crew & cuts','Pull up a chair. I want every name on the board before we split a penny.','The family takes twenty percent unless we agree otherwise. That goes for D too.'],
@@ -25,7 +29,7 @@ const places={
  garage:['Ana',5,'Vehicle locations','Keys are on the bench. Show me where we’re going.','If the road turns ugly, mark it for the next driver. I’d like my car back in one piece.'],
  david:['David',8,'Map pins & files','Pull that map closer. Where were you standing when you saw it?','A rumour’s worth writing down. Just tell me whose mouth it came out of.'],
  logistics:['Glitch',2,'Jobs & equipment','I’ve laid the kit out on paper. You still need to sign it out.','Check the manifest once for me and once for whoever’s carrying it.'],
- molly:['Tiff',4,'Molly production','Watch your sleeves near the glass, darling. Now, what did we finish?','Leave the count on my desk. I’ll see the right person gets paid.'],
+ molly:['Tiff',4,'Molly and meth production','Watch your sleeves near the glass, darling. Now, what did we finish?','Leave the count on my desk. I’ll see the right person gets paid.'],
  medical:['Tink',6,'Medical supplies','Clean hands, please. I’ve only just put everything back in order.','The bandages are free. That doesn’t mean they grow back on the shelf.'],
  greenhouse:['Ice & Frost',3,'Grows & joints','Shut the door, you’re letting the heat out. Come see what we’ve got.','Tink’s looking at the same shelves we are. One count keeps us all straight.'],
  meth:[null,4,'Production','Record completed batches and the name of the person owed pay.','Check the batch count before signing the work log.'],
@@ -262,3 +266,4 @@ window.MidnightEstate={room,ledger:()=>life?.ledger(),receipt(path,data,meta={})
 window.speechSynthesis?.getVoices();
 drawBar();room(S.view);counts.clear();
 })();
+

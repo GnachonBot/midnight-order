@@ -32,19 +32,21 @@
   <script src="dossier-particles.js?v=dossier-particles-v5-20261214" defer></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="david-intel.js?v=david-directory-v5-20261216&amp;icons=5" defer></script>
-  <script src="megan-heists.js?v=family-cut-v1-20261218&amp;office=1" defer></script>
+  <script src="megan-heists.js?v=family-cut-v1-20261218&amp;office=1&amp;field=1" defer></script>
   <script src="iron-armoury.js?v=iron-armoury-v1-20261218&amp;office=1&amp;inventory=2" defer></script>
-  <script src="ironcloud.js?v=family-only-v1-20261218&amp;balance=1" defer></script>
-  <script src="family-shop.js?v=armour-plates-900-v1-20261219&amp;joints=3&amp;inventory=2" defer></script>
+  <script src="ironcloud.js?v=family-only-v1-20261218&amp;balance=1&amp;field=1" defer></script>
+  <script src="family-shop.js?v=armour-plates-900-v1-20261219&amp;joints=3&amp;inventory=2&amp;field=1" defer></script>
   <script src="ana-garage.js?v=heist-garage-v3-20261217&amp;office=1" defer></script>
   <link rel="stylesheet" href="operations.css?v=office1" />
   <script src="limits.js?v=1" defer></script>
-  <script src="operations.js?v=office4" defer></script>
+  <script src="operations.js?v=office4&amp;field=1" defer></script>
   <link rel="stylesheet" href="estate.css?v=2" />
-  <script src="app.js?v=armour-plates-900-v1-20261219&amp;desk=1&amp;kits=1&amp;treasury=1&amp;release=2026.12.29.1&amp;mededit=2" defer></script>
+  <link rel="stylesheet" href="field.css?v=1" />
+  <script src="field.js?v=1" defer></script>
+  <script src="app.js?v=armour-plates-900-v1-20261219&amp;desk=1&amp;kits=1&amp;treasury=1&amp;release=2026.12.30.1&amp;mededit=2" defer></script>
   <link rel="stylesheet" href="living.css?v=2" />
   <script src="living.js?v=5" defer></script>
-  <script src="estate.js?v=5" defer></script>
+  <script src="estate.js?v=5&amp;field=1" defer></script>
   <link rel="stylesheet" href="desk.css?v=1" />
   <script src="identity.js?v=1" defer></script>
 </head>
@@ -73,9 +75,12 @@
         <button class="nav-item" data-view="garage" type="button"><span class="nav-icon">◆</span><span>Ana’s Garage Atlas</span><span class="nav-tag">MAP</span></button>
         <button class="nav-item" data-view="greenhouse" type="button"><span class="nav-icon">❧</span><span>Ice & Frost’s Greenhouse</span><span class="nav-tag">5 types</span></button>
         <button class="nav-item" data-view="medical" type="button"><span class="nav-icon">✚</span><span>Tink’s Medical Bay</span><span class="nav-tag">8 items</span></button>
-        <button class="nav-item" data-view="molly" type="button"><span class="nav-icon">⚗</span><span>Tiff’s Alchemist Chamber</span><span class="nav-tag">Molly</span></button>
+        <button class="nav-item" data-view="molly" type="button"><span class="nav-icon">⚗</span><span>Tiff’s Alchemist Chamber</span><span class="nav-tag">Molly + Meth</span></button>
         <div class="nav-label">PRODUCTION & RUNS</div>
-        <button class="nav-item" data-view="meth" type="button"><span class="nav-icon">◧</span><span>Meth production</span><span class="nav-tag">12 bags</span></button>
+        <button class="nav-item" data-view="handoff" type="button"><span class="nav-icon">⇄</span><span>Gang hand-off</span></button>
+        <button class="nav-item" data-view="container" type="button"><span class="nav-icon">▤</span><span>Container runs</span></button>
+        <button class="nav-item" data-view="housing" type="button"><span class="nav-icon">⌂</span><span>Housing expenses</span></button>
+        <button class="nav-item" data-view="holders" type="button"><span class="nav-icon">◈</span><span>D holders</span></button>
         <button class="nav-item" data-view="coke" type="button"><span class="nav-icon">◆</span><span>Coke Run</span></button>
         <div class="nav-label">SUPPLIES & STOCK</div>
         <button class="nav-item" data-view="supplies" type="button"><span class="nav-icon">▤</span><span>Buy ingredients & supplies</span></button>
