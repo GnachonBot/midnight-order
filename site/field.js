@@ -114,6 +114,7 @@ async function fieldPage(view){
  try{data=await api('field');}catch(e){root.textContent=e.message;return;}
  if(!root.isConnected)return;
  const housing=view==='housing',move=view==='holders',run=view==='container';
+ if(!housing&&!move&&!data.runCash){root.textContent='Update the Worker and refresh to record family cash from runs.';return;}
  const rows=data.records.filter(r=>r.action===view);
  if(run)rows.sort((a,b)=>Number(!!a.reimbursement)-Number(!!b.reimbursement));
  const id=makeRef(),who=esc(NAME.value.trim());
@@ -123,10 +124,11 @@ async function fieldPage(view){
  root.innerHTML=`<div class="treasury-links">${Object.entries(fieldNames).map(([v,t])=>'<button type="button" data-go="'+v+'" '+(v===view?'aria-current="page"':'')+'>'+t+'</button>').join('')}</div>
  ${housing?rentSummary(data.housing):''}
  <div class="fl-layout"><section class="card card-pad"><h2 class="panel-title">${move?'Assign or transfer D':housing?'Record a housing payment':'File a completed run'}</h2>
- <p>${move?'Assign older D once, or move it between members. The total stays the same.':housing?'One-off costs only. Saving deducts cash immediately. Do not log a scheduled charge twice.':(run?'The runner spent 6,000 D personally. Confirm reimbursement below after a holder pays them. ':'')+'Cash fees appear in Payments until confirmed. Use 0 for no fee.'}</p>
+ <p>${move?'Assign older D once, or move it between members. The total stays the same.':housing?'One-off costs only. Saving deducts cash immediately. Do not log a scheduled charge twice.':(run?'The runner spent 6,000 D personally. Confirm reimbursement below after a holder pays them. ':'')+'Enter the full cash take separately. 20% goes straight to joint cash. The runner fee is deducted only when paid. Use 0 for no fee.'}</p>
  ${move?holderList(data):''}
  <form id="fl-entry">
  ${from}${move?person('Received by','to',''):person(housing?'Who took the cash?':run?'Runner to reimburse':'Member owed the fee','person')}
+ ${!housing&&!move?'<label>Total cash collected ($)<input type="number" name="collected" required min="0" step=".01" placeholder="Enter 0 if none"></label><output id="fl-credit" aria-live="polite">Family share · 20%</output>':''}
  ${amount}
  ${housing?'<label>Property<input name="property" maxlength="70" required></label><label>Expense<input name="reason" maxlength="150" required></label>':''}
  ${!housing&&!move?'<div id="fl-loot"></div><div class="fl-tools"><button type="button" data-add="gun">+ Gun</button><button type="button" data-add="item">+ Custom item</button></div><small id="fl-count">0 guns · 0 other items</small>':''}
@@ -137,6 +139,7 @@ async function fieldPage(view){
  <b>${esc(r.payee||r.person)} · ${housing?esc(r.property):fmt(r.guns)+' guns'}</b>
  <small>${date(r.created)} · Signed by ${esc(r.actor)} · ${esc(r.id)}</small>
  ${housing?(esc(r.reason)+(r.scheduleId?' · Weekly · '+esc(r.scheduledFor):' · One-off')):(r.loot||[]).map(i=>'<div>'+fmt(i.quantity)+' × '+esc(i.item)+' → <b>'+esc(i.holder)+'</b></div>').join('')||'No items recovered'}
+ ${r.collectedCents!=null?'<div>Cash collected · '+cash(r.collectedCents)+'<br><b>Joint cash credited · '+cash(r.runCashCents)+' (20%)</b></div>':''}
  ${r.notes?'<p>'+esc(r.notes)+'</p>':''}
  <div class="${r.status==='unpaid'?'negative':'positive'}">${cash(r.amountCents)} · ${housing?'Deducted':r.amountCents?r.status.toUpperCase():'No fee'}</div>
  ${!housing&&r.amountCents&&r.status!=='paid'?'<button data-go="payment" class="small-link">Open Payments ↗</button>':''}
@@ -151,6 +154,7 @@ async function fieldPage(view){
   $('fl-count').textContent=fmt(guns)+' guns · '+fmt(items)+' other items';
  }
  if(loot){
+  form.elements.collected.oninput=()=>{$('fl-credit').textContent='Joint cash +'+cash(Math.round(cents(Number(form.elements.collected.value))/5))+' (20%)';};
   loot.oninput=tally;
   root.querySelectorAll('[data-add]').forEach(btn=>btn.onclick=()=>{
    if(loot.children.length>=20)return notify('Maximum 20 lines per report.','error');
@@ -166,6 +170,7 @@ async function fieldPage(view){
   e.preventDefault();if(saving)return;
   const signer=actor();if(!signer)return;
   const f=e.target,fields=Object.fromEntries(new FormData(f)),runId=f.dataset.run;
+  if(loot)fields.collected=Number(fields.collected);
   if(move&&fields.from==='__unassigned__')fields.from='';
   const body=runId?{action:'reimburse',runId,from:fields.from,id:makeRef()}:
    {...fields,id,action:move?'handover':view,amount:Number(fields.amount),items:Array.from(loot?.children||[],row=>({
@@ -173,7 +178,7 @@ async function fieldPage(view){
   const detail=runId?'Confirm '+fields.from+' has returned 6,000 D to '+rows.find(r=>r.id===runId).payee+'?':
    move?'Transfer '+fmt(body.amount)+' D from '+(body.from||'unassigned')+' to '+body.to+'?':
    housing?'Deduct '+cash(cents(body.amount))+' from joint cash?':
-   'File for '+body.person+' with '+cash(cents(body.amount))+' cash fee'+(run?' and 6,000 D pending':'')+'?';
+   'Credit '+cash(Math.round(cents(body.collected)/5))+' to joint cash (20% of '+cash(cents(body.collected))+') and record '+cash(cents(body.amount))+' fee owed to '+body.person+(run?' and 6,000 D pending':'')+'?';
   if(!confirm(detail))return;
   saving=true;if(e.submitter)e.submitter.disabled=true;
   try{

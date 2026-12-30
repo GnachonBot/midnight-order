@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.6');
+  assert.equal(live.stateCacheVersion,'2026.12.30.7');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.6');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.7');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.6');
+  assert.equal(r.body.workerBuild,'2026.12.30.7');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -3012,7 +3012,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
    garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
- assert.match(html,/megan-heists\.js\?v=jobs-20261230/);
+ assert.match(html,/megan-heists\.js\?v=cash-20261230/);
  assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
@@ -3110,7 +3110,7 @@ test('Megan heists split Delirium independently from cash and credit IronCloud o
  const repeat=await call('/api/v2/megan-heist-save',{...basic,revision:2,status:'completed',income:101,deliriumAmount:1201});
  assert.equal(repeat.status,409);
  assert.equal((await call('/api/v2/ironcloud')).body.balance,starting+240);
- assert.deepEqual((await s()).bank,before.bank);
+ assert.deepEqual((await s()).bank,{...before.bank,balanceCents:before.bank.balanceCents+2020,inCents:before.bank.inCents+2020});
  assert.deepEqual((await s()).stock,before.stock);
  const invalid=await call('/api/v2/megan-heist-save',{...basic,id:'MO-20261217-HIRBAD',
   participants:[{name:'Megan',percent:40,deliriumPercent:10},{name:'Ana',percent:40,deliriumPercent:75}]});
@@ -3227,7 +3227,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
  assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
  assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
- assert.match(html,/megan-heists\.js\?v=jobs-20261230/);
+ assert.match(html,/megan-heists\.js\?v=cash-20261230/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
  assert.match(app,/data-go="ironcloud"/);
@@ -3401,7 +3401,7 @@ test('Heist house cut defaults to 20% in both currencies and books only family D
  assert.equal(iron.events.find(e=>e.sourceId==='heist:'+id).delta,200);
  assert.equal((await call('/api/v2/megan-heist-save',{...base,revision:2,status:'completed',income:1000,deliriumAmount:1000})).status,409);
  assert.equal((await call('/api/v2/ironcloud')).body.balance,startD+200);
- assert.deepEqual((await s()).bank,before.bank);
+ assert.deepEqual((await s()).bank,{...before.bank,balanceCents:before.bank.balanceCents+20000,inCents:before.bank.inCents+20000});
  assert.deepEqual((await s()).stock,before.stock);
 });
 test('Heists may close with $0 and 0 D; no money, stock or IronCloud movement',async()=>{
@@ -4515,7 +4515,7 @@ test('Long zero-take heist dispatch keeps all 80 names within Discord limits',as
  assert.match(body,/\$0.00 · 0 D/);
 });
 
-test('Remove and relist reverses only the original D, keeps the plan and credits the correction once',async()=>{
+test('Remove and relist reverses the original cash and D, keeps the plan and credits the correction once',async()=>{
  const save=b=>call('/api/v2/megan-heist-save',b),remove=b=>call('/api/v2/megan-heist-delete',b);
  const read=async()=>(await call('/api/v2/ironcloud')).body;
  const before=await read(),bank=(await s()).bank.balanceCents;
@@ -4543,13 +4543,14 @@ test('Remove and relist reverses only the original D, keeps the plan and credits
  assert.ok(!(await read()).holders.some(h=>h.member==='Test Keeper'));
  assert.equal((await save({...heist,id:request.newId,revision:1,deliriumAmount:50})).status,200);
  assert.equal((await read()).balance,before.balance+10);
- assert.equal((await s()).bank.balanceCents,bank);
+ assert.equal((await s()).bank.balanceCents,bank+5000);
  assert.equal((await call('/api/v2/field-save',{action:'handover',id:rid(),actor:'Rick RP',from:heist.holder,to:'Second Keeper',amount:10})).status,200);
  const cancel={id:request.newId,actor:'Rick RP',revision:2,mode:'void'};
  assert.equal((await remove(cancel)).status,409);
  assert.equal((await read()).balance,before.balance+10);
  assert.equal((await call('/api/v2/field-save',{action:'handover',id:rid(),actor:'Rick RP',from:'Second Keeper',to:heist.holder,amount:10})).status,200);
  assert.equal((await remove(cancel)).status,200);
+ assert.equal((await s()).bank.balanceCents,bank);
  assert.equal((await read()).balance,before.balance);
 });
 test('Remove only supports zero and unassigned D without a new plan',async()=>{
@@ -4673,4 +4674,48 @@ test('Dues editor preserves the selected clock and Overview excludes skips',asyn
  assert.match(html,/Undo skip/);
  const box={isConnected:true};
  await fieldAlerts(box);assert.match(box.innerHTML,/Owes RP/);assert.doesNotMatch(box.innerHTML,/Excused RP/);
+});
+
+test('Container and hand-off family deposits are independent of wages, retries and D',async()=>{
+ const before=(await s()).bank,iron=(await call('/api/v2/ironcloud')).body.balance;
+ const actor='Glitch RP',run={id:rid(),actor,person:'Megan RP',action:'container',amount:75,collected:1234.58,items:[]};
+ const save=b=>call('/api/v2/field-save',b);
+ assert.equal((await save({...run,collected:-5})).status,422);
+ assert.equal((await save(run)).body.bankDeltaCents,24692);
+ assert.match(JSON.stringify(posted.at(-1)),/\+\$246.92/);
+ assert.equal((await save(run)).body.alreadyProcessed,true);
+ assert.equal((await s()).bank.balanceCents,before.balanceCents+24692);
+ assert.equal((await s()).bank.owedCents,before.owedCents+7500);
+ assert.equal((await call('/api/v2/ironcloud')).body.balance,iron);
+ const pay={id:rid('PC'),actor,reportId:run.id,paymentStatus:'paid'};
+ for(let i=0;i<2;i++)await call('/api/v2/payment',pay);
+ assert.equal((await s()).bank.balanceCents,before.balanceCents+24692-7500);
+ const handoff={...run,id:rid(),action:'handoff',amount:10,collected:500};
+ assert.equal((await save(handoff)).body.bankDeltaCents,10000);
+ assert.equal((await s()).bank.balanceCents,before.balanceCents+24692-7500+10000);
+ const audit=(await call('/api/v2/money-audit')).body.summary;
+ assert.equal(audit.differenceCents,0);
+ assert.equal(audit.receiptMismatchCount,0);
+ const del=await call('/api/v2/delete',{id:rid(),actor,reportId:handoff.id,reason:'Duplicate handoff',confirm:'DELETE'});
+ assert.equal(del.status,200,JSON.stringify(del.body));
+ assert.equal((await s()).bank.balanceCents,before.balanceCents+24692-7500);
+});
+test('Heist cash follows the exact custom split, credits once and reverses only posted cash',async()=>{
+ const before=(await s()).bank.balanceCents;
+ const actor='Ana RP',id=rid(),heist={id,actor,revision:0,status:'completed',heistType:'custom',title:'Cash only',income:101.03,
+ familyCashPercent:33,participants:[{name:'Megan RP',percent:67,deliriumPercent:80}]};
+ const save=b=>call('/api/v2/megan-heist-save',b);
+ const r=await save(heist);
+ assert.equal(r.body.record.creditedCashCents,3334);
+ assert.match(JSON.stringify(posted.at(-1)),/\+\$33.34/);
+ assert.equal((await save(heist)).status,409);
+ assert.equal((await s()).bank.balanceCents,before+3334);
+ const remove=id=>call('/api/v2/megan-heist-delete',{id,actor,mode:'void',revision:1});
+ assert.equal((await remove(id)).body.bankDeltaCents,-3334);
+ assert.equal((await remove(id)).status,409);
+ assert.equal((await s()).bank.balanceCents,before);
+ const old=rid();
+ db.prepare("INSERT INTO mo_megan_heists(id,heist_type,title,participants_json,status,income_cents,created_by,updated_by,created_at,updated_at,family_cash_percent,family_delirium_percent) VALUES(?,'custom','Historical',?,'completed',10103,?,?,datetime('now'),datetime('now'),33,20)").run(old,JSON.stringify(heist.participants),actor,actor);
+ assert.equal((await remove(old)).body.bankDeltaCents,0);
+ assert.equal((await s()).bank.balanceCents,before);
 });

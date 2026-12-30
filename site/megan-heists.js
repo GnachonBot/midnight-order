@@ -66,7 +66,7 @@ async function load(){
   try{
     const r=await H.api('megan-heists');
     if(generation!==H.generation||!root())return;
-    H.jobs=r.jobs||null;
+    H.jobs=r.jobs||null;H.familyBank=r.familyBank===true;
     H.canVoid=!!r.canVoidHeist;H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
     if(H.draft?.status==='completed'&&!H.rows.some(r=>r.id===H.draft.id)){
       H.selected='';H.draft=blank();
@@ -113,7 +113,7 @@ function render(){
         '</small></span></button>').join(''):
         '<p class="mh-blank">No heists recorded yet. Create the first plan.</p>')+'</aside>'+
     '<main id="mh-editor" class="mh-editor"></main></div>'+
-    '<p class="mh-disclaimer">Only the Family’s Delirium allocation credits Rick’s IronCloud once; individual crew Delirium stays outside the family vault. Dollar payouts are statements, not automatic bank transfers. Previous sealed heists remain unchanged.</p>'+
+    '<p class="mh-disclaimer">Only the Family’s Delirium allocation credits Rick’s IronCloud once; individual crew Delirium stays outside the family vault. New completions deposit the family cash cut once. Crew cash stays outside the bank. Previous reports are unchanged.</p>'+
     '</div>';
   root().addEventListener('click',onClick);
   renderEditor();
@@ -144,7 +144,7 @@ function renderEditor(){
         '<div class="mh-cut-line"><small>◈ FAMILY DELIRIUM CUT</small><div class="mh-cut-control"><input type="range" id="mh-family-d-slider" min="0" max="100" step="1" value="'+familyD+'"'+readOnly+'>'+
         '<div class="mh-percent-field"><input type="number" id="mh-family-d" min="0" max="100" step="1" value="'+familyD+'"'+readOnly+' aria-label="Family Delirium percentage"><span>%</span></div></div></div>'+
       '</div>'+
-      (sealed?'<div class="mh-family-result"><span>FAMILY CASH: '+money(familyCashPayout)+'</span><span>FAMILY DELIRIUM: ◈ '+familyDPayout.toLocaleString()+' D</span></div>':'')+
+      (sealed?'<div class="mh-family-result"><span>FAMILY CASH: '+money(familyCashPayout)+'</span><span>BANK CREDIT: '+money(d.creditedCashCents||0)+'</span><span>FAMILY DELIRIUM: ◈ '+familyDPayout.toLocaleString()+' D</span></div>':'')+
       '</section>'+
    '<div class="mh-crew-heading"><div><h3>THE CREW</h3><p>Allocate the remaining '+(100-familyCash)+'% cash and '+(100-familyD)+'% D among named crew. Both columns including the family must equal 100%.</p></div>'+
    (!sealed?'<button type="button" class="mh-btn secondary" id="mh-add-person">＋ Add name</button>':'')+'</div>'+
@@ -298,15 +298,16 @@ async function save(status){
  if(status==='completed'&&(!Number.isSafeInteger(d.incomeCents)||d.incomeCents<0)){
    H.notify('Cash income must be $0 or a valid positive amount.','error');return;
  }
+ if(status==='completed'&&!H.familyBank){H.notify('Update the Worker and refresh before completing a heist so the family cash is deposited.','error');return;}
  if(status==='completed'&&!confirm('SEAL THIS HEIST?\n\n'+d.title+'\nIncome: '+money(d.incomeCents)+
    '\n\n'+payouts(d.incomeCents,[{name:'THE FAMILY',percent:d.familyCashPercent},...crew]).map(p=>p.name+' • '+p.percent+'% • '+money(p.amountCents)).join('\n')+
    '\n\nDelirium to IronCloud (family only): '+payouts(d.deliriumAmount,[{name:'THE FAMILY',percent:d.familyDeliriumPercent},
      ...crew.map(p=>({name:p.name,percent:p.deliriumPercent}))])[0].amountCents.toLocaleString()+' D'+
-   '\nThe completed statement cannot be edited; dollar bank remains unchanged.'))return;
+   '\nThe family cash share goes into joint cash immediately. Do not deposit it again.'))return;
  H.busy=true;
  try{
    const response=await H.api('megan-heist-save',{method:'POST',
-     body:JSON.stringify({id:d.id||H.makeRef(),revision:d.revision||0,
+     body:JSON.stringify({id:d.id||(d.pendingId??=H.makeRef()),revision:d.revision||0,
        jobId:d.jobId,heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
        familyCashPercent:d.familyCashPercent,familyDeliriumPercent:d.familyDeliriumPercent,
        income:status==='completed'?d.incomeCents/100:0,
@@ -314,7 +315,8 @@ async function save(status){
    const r=response.record,i=H.rows.findIndex(x=>x.id===r.id);
    if(i<0)H.rows.unshift(r);else H.rows[i]=r;
    H.draft=structuredClone(r);H.selected=r.id;H.error='';
-   H.notify(status==='completed'?'Heist completed. Payouts sealed.':'Heist plan saved to shared records.','success');
+   if(response.bankDeltaCents)H.syncBank();
+   H.notify(status==='completed'?'Heist completed. Joint cash credited '+money(r.creditedCashCents)+'.':'Heist plan saved to shared records.','success');
  }catch(e){H.notify('Could not save heist: '+e.message,'error');}
  finally{H.busy=false;render();}
 }
@@ -332,11 +334,12 @@ async function removeCompleted(relist){
  if(H.busy||!H.canVoid||!H.ready||d?.status!=='completed')return;
  const author=H.actor();if(!author)return;
  const action=relist?'Remove & relist':'Remove only';
- if(!confirm(action+' — '+d.title+'?\n\nThis voids the original split and reverses '+d.creditedToIronCloud+' D. Joint cash stays unchanged. Discord will receive a correction.\n\n'+
+ if(!confirm(action+' — '+d.title+'?\n\nThis voids the original split and reverses '+d.creditedToIronCloud+' D and '+money(d.creditedCashCents||0)+' of joint cash. Discord will receive a correction.\n\n'+
   (relist?'A saved plan will open with the same crew and cuts. Check the figures and holder before completing it again.':'No replacement will be created.')))return;
  H.busy=true;
  try{
   const r=await H.api('megan-heist-delete',{method:'POST',body:JSON.stringify({id:d.id,revision:d.revision,actor:author,mode:relist?'relist':'void',newId:relist?H.makeRef():undefined})});
+  if(r.bankDeltaCents)H.syncBank();
   H.rows=H.rows.filter(x=>x.id!==d.id);
   if(r.record)H.rows.unshift(r.record);
   H.selected=r.record?.id||'';
