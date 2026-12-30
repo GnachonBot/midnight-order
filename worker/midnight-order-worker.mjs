@@ -557,7 +557,9 @@ async function moLogisticsList(env,origin){
   const rows=await env.DB.prepare(
     'SELECT * FROM mo_logistics_jobs ORDER BY updated_at DESC,id DESC LIMIT 150'
   ).all();
-  return json({ok:true,feature:'glitches-logistics',jobs:(rows.results||[]).map(moLogisticsParseRow),noBankChange:true,noStockChange:true},200,origin);
+  await moHeistEnsure(env);
+  const heists=(await env.DB.prepare("SELECT id,title,status,job_id AS jobId FROM mo_megan_heists WHERE status IN ('planning','completed') ORDER BY updated_at DESC,id DESC LIMIT 250").all()).results;
+  return json({ok:true,feature:'glitches-logistics',heists,jobs:(rows.results||[]).map(moLogisticsParseRow),noBankChange:true,noStockChange:true},200,origin);
 }
 async function moLogisticsSave(env,body,origin){
   const id=mo2NewId(body.id),actor=name(body.actor);
@@ -1323,6 +1325,7 @@ async function moHeistEnsure(env){
   ['delirium_amount','delirium_amount INTEGER NOT NULL DEFAULT 0'],
   ['family_cash_percent','family_cash_percent INTEGER NOT NULL DEFAULT -1'],
   ['family_delirium_percent','family_delirium_percent INTEGER NOT NULL DEFAULT -1'],
+  ['job_id',"job_id TEXT NOT NULL DEFAULT ''"],
   ['save_token',"save_token TEXT NOT NULL DEFAULT ''"]
  ]){
   if(cols.some(c=>c.name===key))continue;
@@ -1354,7 +1357,7 @@ function moHeistParse(row){
     ...participants.map(p=>({name:p.name,percent:p.deliriumPercent??p.percent}))]);
  const complete=row.status==='completed';
  return {
-   id:row.id,heistType:row.heist_type,title:row.title,status:row.status,
+   id:row.id,jobId:row.job_id||'',heistType:row.heist_type,title:row.title,status:row.status,
    participants,notes:row.notes,incomeCents,deliriumAmount,
    familyCashPercent,familyDeliriumPercent,legacyAllocation,
    familyCashCents:complete?cash[0].amountCents:0,
@@ -1372,12 +1375,31 @@ function moHeistParse(row){
 async function moHeistList(env,origin){
   await moHeistEnsure(env);
   const rows=await env.DB.prepare("SELECT * FROM mo_megan_heists WHERE status IN ('planning','completed') ORDER BY updated_at DESC,id DESC LIMIT 250").all();
-  return json({ok:true,heists:(rows.results||[]).map(moHeistParse),
+  await moLogisticsEnsureTable(env);
+  const jobs=(await env.DB.prepare('SELECT id,title,status,crew,objective FROM mo_logistics_jobs ORDER BY updated_at DESC,id DESC LIMIT 150').all()).results;
+  return json({ok:true,jobs,heists:(rows.results||[]).map(moHeistParse),
     canVoidHeist:true,familyCutRulesVersion:'family-20-v1',noBankChange:true,noStockChange:true},200,origin);
 }
 async function moHeistSave(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor),revision=body.revision;
   assert(Number.isInteger(revision)&&revision>=0&&revision<=1000000,'Invalid heist file revision');
+  await moHeistEnsure(env);
+  const jobId=body.jobId===undefined?null:body.jobId===''?'':mo2NewId(body.jobId);
+  let job;
+  if(jobId){
+    await moLogisticsEnsureTable(env);
+    job=await env.DB.prepare('SELECT title FROM mo_logistics_jobs WHERE id=?').bind(jobId).first();
+    assert(job,'This job is no longer available. Refresh the job list.',409);
+  }
+  // A sealed report can change its dossier reference without rerunning the split.
+  if(body.action==='link-job'){
+    assert(jobId!==null&&revision>0,'Choose a job or explicitly clear the link.');
+    const changed=await env.DB.prepare("UPDATE mo_megan_heists SET job_id=?,revision=revision+1 WHERE id=? AND revision=? AND status='completed'")
+     .bind(jobId,id,revision).run();
+    assert(changed.meta.changes===1,'The heist changed. Refresh and reopen the report.',409);
+    const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
+    return json({ok:true,record:moHeistParse(row),linkChanged:true,jobTitle:job?.title||'',noBankChange:true,noStockChange:true},200,origin);
+  }
   const type=body.heistType;
   assert(MO_HEIST_TYPES.has(type),'Select a recognised GTA heist or Custom');
   const title=mo2Text(body.title,100,'Heist name',true);
@@ -1416,7 +1438,6 @@ async function moHeistSave(env,body,origin){
     {name:'The Family',percent:familyDeliriumPercent},
     ...participants.map(p=>({name:p.name,percent:p.deliriumPercent}))
   ])[0].amountCents;
-  await moHeistEnsure(env);
   const now=new Date().toISOString();
   // Unique per-save token prevents a stale completion from crediting a heist
   // already sealed by another RP character at the same revision.
@@ -1427,20 +1448,20 @@ async function moHeistSave(env,body,origin){
     statements.push(env.DB.prepare(`INSERT INTO mo_megan_heists
       (id,heist_type,title,participants_json,status,income_cents,notes,
       created_by,updated_by,revision,created_at,updated_at,completed_at,
-      delirium_amount,family_cash_percent,family_delirium_percent,save_token)
-      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`)
+      delirium_amount,family_cash_percent,family_delirium_percent,save_token,job_id)
+      VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`)
       .bind(id,type,title,JSON.stringify(participants),status,incomeCents,notes,
         author,author,now,now,status==='completed'?now:'',
-        deliriumAmount,familyCashPercent,familyDeliriumPercent,saveToken));
+        deliriumAmount,familyCashPercent,familyDeliriumPercent,saveToken,jobId||''));
   }else{
     statements.push(env.DB.prepare(`UPDATE mo_megan_heists SET
       heist_type=?,title=?,participants_json=?,status=?,income_cents=?,notes=?,
       updated_by=?,revision=revision+1,updated_at=?,completed_at=?,delirium_amount=?,
-      family_cash_percent=?,family_delirium_percent=?,save_token=?
+      family_cash_percent=?,family_delirium_percent=?,save_token=?,job_id=COALESCE(?,job_id)
       WHERE id=? AND revision=? AND status='planning'`)
       .bind(type,title,JSON.stringify(participants),status,incomeCents,notes,author,
         now,status==='completed'?now:'',deliriumAmount,
-        familyCashPercent,familyDeliriumPercent,saveToken,id,revision));
+        familyCashPercent,familyDeliriumPercent,saveToken,jobId,id,revision));
   }
   const familyHolder=familyDeliriumCredit>0&&body.holder?await dName(env,body.holder):null;
   if(familyDeliriumCredit>0){
@@ -1492,9 +1513,9 @@ async function voidHeist(env,body,origin,id,author){
    .bind(ref,line.member_key,line.member,-amount,id,token));
  }
  if(relist)steps.push(env.DB.prepare(`INSERT INTO mo_megan_heists
-   (id,heist_type,title,participants_json,status,notes,created_by,updated_by,created_at,updated_at,family_cash_percent,family_delirium_percent)
-   SELECT ?,?,?,?,'planning',?,?,?,?,?,?,? WHERE ${guard}`)
-   .bind(next,h.heistType,h.title,row.participants_json,h.notes,author,author,now,now,h.familyCashPercent,h.familyDeliriumPercent,id,token));
+   (id,heist_type,title,participants_json,status,notes,created_by,updated_by,created_at,updated_at,family_cash_percent,family_delirium_percent,job_id)
+   SELECT ?,?,?,?,'planning',?,?,?,?,?,?,?,? WHERE ${guard}`)
+   .bind(next,h.heistType,h.title,row.participants_json,h.notes,author,author,now,now,h.familyCashPercent,h.familyDeliriumPercent,h.jobId,id,token));
  const results=await env.DB.batch(steps);
  assert(results[0].meta.changes===1,'Refresh the board. If still listed, '+(line?.member||'the unassigned balance')+' must have at least '+amount+' D to reverse this heist.',409);
  const record=relist?moHeistParse({...row,id:next,status:'planning',revision:1,income_cents:0,delirium_amount:0,
@@ -2727,7 +2748,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.4';
+const MO_RELEASE='2026.12.30.5';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3146,12 +3167,12 @@ async function deskNotice(env,route,b,result,origin){
  if(itemId&&route.startsWith('armoury-')){
   try{gear=(await env.DB.prepare('SELECT title FROM mo_armoury_items WHERE id=?').bind(itemId).first())?.title;}catch{}
  }
- const detail=data.voided?data.title+" · "+data.original+" · reversed "+data.reversed+" D"+(data.record?" · relisted "+data.record.id:""):[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
+ const detail=data.linkChanged?data.record.title+' · '+(data.jobTitle?'Linked job · '+data.jobTitle:'Job unlinked')+' · '+data.record.id:data.voided?data.title+" · "+data.original+" · reversed "+data.reversed+" D"+(data.record?" · relisted "+data.record.id:""):[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
   b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?(b.kind==='correct'?'Balance correction • '+b.expected+' D → '+b.target+' D':b.kind+' '+b.amount+' D'):'',
   route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
  ].filter(Boolean).join(' • ').slice(0,300);
  const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
- const sent=data.voided?await postDiscord(env,baseEmbed('Megan • HEIST VOIDED',0xcc3947,[
+ const sent=data.linkChanged?await postDiscord(env,baseEmbed('Megan • Job link updated',color,[F('Signed by',md(b.actor))],md(detail))):data.voided?await postDiscord(env,baseEmbed('Megan • HEIST VOIDED',0xcc3947,[
   F('Original report',data.original),F('D reversed',data.reversed?data.reversed+' D · '+md(data.holder||'Unassigned'):'0 D'),
   F('Replacement',data.record?'Planning · '+data.record.id:'None'),F('Signed by',md(data.deletedBy))
  ],'**'+md(data.title)+'**\nDisregard the original split. Joint cash unchanged.')):

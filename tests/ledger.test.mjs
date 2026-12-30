@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.4');
+  assert.equal(live.stateCacheVersion,'2026.12.30.5');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.4');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.5');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.4');
+  assert.equal(r.body.workerBuild,'2026.12.30.5');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -3012,7 +3012,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
    garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
- assert.match(html,/megan-heists\.js\?v=corrections-20261230/);
+ assert.match(html,/megan-heists\.js\?v=jobs-20261230/);
  assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
@@ -3227,7 +3227,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
  assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
  assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
- assert.match(html,/megan-heists\.js\?v=corrections-20261230/);
+ assert.match(html,/megan-heists\.js\?v=jobs-20261230/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
  assert.match(app,/data-go="ironcloud"/);
@@ -4561,5 +4561,52 @@ test('Remove only supports zero and unassigned D without a new plan',async()=>{
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.record,null);
   assert.equal(r.body.reversed,amount/5);
+ }
+});
+
+test('Glitch job links survive edits and relisting, sealed links never replay payouts',async()=>{
+ const actor='Glitch RP',id=rid(),jobId=rid(),save=b=>call('/api/v2/megan-heist-save',b);
+ const links=async()=>(await call('/api/v2/logistics')).body.heists.filter(h=>h.jobId===jobId);
+ const job={id:jobId,revision:0,actor,title:'Test job',status:'active',crew:'Megan and crew',tools:[],places:[],backpacks:[],objective:'Crew briefing'};
+ assert.equal((await call('/api/v2/logistics-save',job)).status,200);
+ const choices=(await call('/api/v2/megan-heists')).body.jobs;
+ assert.equal(choices.find(x=>x.id===jobId).crew,job.crew);
+ const plan={actor,id,revision:0,jobId,title:'Second run',heistType:'custom',status:'planning',participants:[{name:'Megan RP',percent:80}]};
+ assert.equal((await save({...plan,jobId:rid()})).status,409);
+ assert.equal((await save(plan)).body.record.jobId,jobId);
+ assert.equal((await links())[0].id,id);
+ await call('/api/v2/logistics-save',{...job,title:'Renamed',revision:1});
+ const done=await save({...plan,revision:1,jobId:undefined,status:'completed',income:1200,deliriumAmount:100,holder:actor});
+ assert.equal(done.body.record.jobId,jobId);
+ assert.equal((await links())[0].status,'completed');
+ const before=(await call('/api/v2/ironcloud')).body;
+ const update={action:'link-job',actor,id,revision:2,jobId:''};
+ assert.equal((await save(update)).body.record.jobId,'');
+ assert.equal((await links()).length,0);
+ assert.equal((await save(update)).status,409);
+ const attached=await save({...update,revision:3,jobId});
+ assert.equal(attached.body.record.jobId,jobId);
+ assert.equal(attached.body.record.incomeCents,120000);
+ assert.match(posted.at(-1).embeds[0].title,/Job link updated/);
+ assert.deepEqual((await call('/api/v2/ironcloud')).body,before);
+ const newId=rid(),r=await call('/api/v2/megan-heist-delete',{id,revision:4,actor,mode:'relist',newId});
+ assert.equal(r.body.record.jobId,jobId);
+ assert.deepEqual((await links()).map(x=>x.id),[newId]);
+});
+
+test('Job dossier launch selects the requested job or report in the ledger editor',async()=>{
+ const window={},nodes={app:{},'megan-heists-root':{addEventListener(){}},'mh-editor':{}};
+ const document={getElementById:id=>nodes[id]};
+ const script=readFileSync(new URL('../site/megan-heists.js',import.meta.url),'utf8');
+ Function('window','document',script)(window,document);
+ const jobs=[{id:'job1',title:'Test Brief',status:'ready'}];
+ const heists=[{id:'record1',jobId:'job1',title:'Existing split',status:'planning',participants:[]}];
+ const api=async path=>path==='ironcloud'?{balance:0}:{jobs,heists,familyCutRulesVersion:'family-20-v1'};
+ for(const [target,title] of [[{jobId:'job1'},'Test Brief'],[{id:'record1'},'Existing split']]){
+  window.MIDNIGHT_MEGAN_HEISTS.mount({target,api,connected:true,esc:String});
+  await new Promise(resolve=>setImmediate(resolve));
+  const html=nodes['mh-editor'].innerHTML;
+  assert.ok(html.includes('<h2>'+title+'</h2>'));
+  assert.match(html,/value="job1" selected/);
  }
 });

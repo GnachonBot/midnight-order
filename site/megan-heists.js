@@ -26,13 +26,59 @@ function payouts(cents,crew){
 function blank(){return {id:"",revision:0,heistType:"cayo_perico",title:"The Cayo Perico Heist",
    notes:"",status:"planning",incomeCents:0,deliriumAmount:0,
    familyCashPercent:20,familyDeliriumPercent:20,legacyAllocation:false,participants:[]};}
+function useJob(d,job){
+ d.jobId=job?.id||'';
+ if(job&&!d.id&&(!d.title||d.title===defaultTitle(d.heistType))){
+   d.title=job.title;d.heistType='custom';
+ }
+}
+function jobFields(d,sealed){
+ if(!H.jobs)return '<small>Update the Worker to link Glitch’s jobs.</small>';
+ const job=H.jobs.find(j=>j.id===d.jobId);
+ return '<label class="mh-field">GLITCH’S JOB<select class="mh-input" id="mh-job">'+
+  '<option value="">No linked job</option>'+
+  (d.jobId&&!job?'<option selected value="'+safe(d.jobId)+'">Unavailable job · '+safe(d.jobId)+'</option>':'')+
+  H.jobs.map(j=>'<option value="'+safe(j.id)+'" '+(j.id===d.jobId?'selected':'')+'>'+safe(j.title)+' · '+safe(j.status)+' · '+safe(j.id)+'</option>').join('')+
+  '</select></label><div id="mh-brief"></div><div class="mh-bottom-actions">'+
+  '<button type="button" class="mh-btn secondary" id="mh-open-job">View Glitch’s jobs ↗</button>'+
+  (sealed?'<button type="button" class="mh-btn" id="mh-link">Save job link</button>':'')+'</div>';
+}
+function showBrief(){
+ if(!$('mh-brief'))return;
+ const job=H.jobs.find(j=>j.id===value('#mh-job'));
+ $('mh-brief').textContent=job?[job.objective,job.crew?'Assigned crew · '+job.crew:''].filter(Boolean).join(' · '):'';
+ $('mh-open-job').textContent=job?'Open job dossier ↗':'View Glitch’s jobs ↗';
+}
+async function saveLink(){
+ const d=H.draft,actor=H.actor();
+ if(!actor||H.busy||d?.status!=='completed')return;
+ H.busy=true;
+ try{
+  const r=await H.api('megan-heist-save',{method:'POST',body:JSON.stringify({action:'link-job',actor,id:d.id,revision:d.revision,jobId:value('#mh-job')})});
+  H.rows=H.rows.map(x=>x.id===d.id?r.record:x);H.draft=structuredClone(r.record);
+  H.notify('Job link saved. Payouts unchanged.','success');
+ }catch(e){H.notify(e.message,'error');}
+ finally{H.busy=false;if(root())render();}
+}
 async function load(){
+  const generation=H.generation;
   if(!H.connected){H.error='Connect the updated Cloudflare Worker to save or view shared heists.';render();return;}
   try{
     const r=await H.api('megan-heists');
+    if(generation!==H.generation||!root())return;
+    H.jobs=r.jobs||null;
     H.canVoid=!!r.canVoidHeist;H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
     if(H.draft?.status==='completed'&&!H.rows.some(r=>r.id===H.draft.id)){
       H.selected='';H.draft=blank();
+    }
+    if(H.target){
+      const report=H.rows.find(x=>x.id===H.target.id),job=H.jobs?.find(j=>j.id===H.target.jobId);
+      if(report){H.selected=report.id;H.draft=structuredClone(report);}
+      else if(job){H.selected='';H.draft=blank();useJob(H.draft,job);}
+      else H.error='This file is unavailable. Sync Glitch’s jobs and check the Worker version.';
+      H.target=null;
+    }else if(H.draft?.status==='completed'){
+      H.draft=structuredClone(H.rows.find(x=>x.id===H.draft.id)||blank());
     }
     // Old heist Workers silently discard unknown Delirium cuts and income.
     // Validate IronCloud support before making the form writable.
@@ -45,9 +91,9 @@ async function load(){
       H.error='Heist files are read-only until the new IronCloud Worker is deployed: '+error.message;
     }
   }catch(e){H.error='The heist archive needs the updated Cloudflare Worker. '+e.message;}
-  render();
+  if(root()&&generation===H.generation)render();
 }
-function mount(opts){Object.assign(H,opts);H.ready=false;if(!H.draft)H.draft=blank();render();void load();}
+function mount(opts){H.generation=(H.generation||0)+1;Object.assign(H,opts);H.ready=false;if(!H.draft)H.draft=blank();render();void load();}
 function render(){
   const app=$('app');if(!app)return;
   app.innerHTML='<div id="megan-heists-root" class="mh-shell">'+
@@ -85,6 +131,7 @@ function renderEditor(){
  pane.innerHTML='<section class="mh-paper"><header class="mh-file-title"><span>CLASSIFIED / '+
    (sealed?'FINAL PAYOUT':'THE PLAN')+'</span><h2>'+safe(d.title||'New Heist')+'</h2>'+
    (sealed?'<span class="mh-sealed">✓ SEALED</span>':'<span class="mh-planning">IN PREPARATION</span>')+'</header>'+
+   jobFields(d,sealed)+
    '<div class="mh-fields"><label>SELECT A HEIST<select class="mh-input" id="mh-type"'+readOnly+'>'+opt+'</select></label>'+
    '<label>OPERATION NAME<input class="mh-input" id="mh-title" maxlength="100" value="'+safe(d.title)+'"'+readOnly+'></label></div>'+
    '<label class="mh-field">PLANNING / FINAL NOTES<textarea id="mh-notes" maxlength="1500" rows="2"'+readOnly+
@@ -136,12 +183,14 @@ function renderEditor(){
      (d.id?'<button type="button" class="mh-btn danger" id="mh-delete">Delete plan</button>':''))+
    '</div><p class="mh-footnote">'+(sealed?'Completed '+formatDate(d.completedAt)+' • Recorded by '+safe(d.updatedBy):
      'I keep the name of whoever last touched the plan.')+'</p></section>';
- pane.addEventListener('input',onInput);
- pane.addEventListener('change',onInput);
+ showBrief();
+ pane.oninput=onInput;
+ pane.onchange=onInput;
  refreshCuts();
 }
 function readForm(){
  const d=H.draft;if(!d||d.status==='completed')return;
+ if($('mh-job'))d.jobId=value('#mh-job');
  d.heistType=value('#mh-type')||'custom';d.title=value('#mh-title');
  d.notes=value('#mh-notes');
  d.familyCashPercent=Number(value('#mh-family-cash'));
@@ -193,6 +242,14 @@ function refreshCuts(){
  }
 }
 function onInput(e){
+ if(e.target.id==='mh-job'){
+   showBrief();
+   if(H.draft.status!=='completed'){
+    readForm();useJob(H.draft,H.jobs.find(j=>j.id===value('#mh-job')));
+    $('mh-title').value=H.draft.title;$('mh-type').value=H.draft.heistType;
+   }
+   return;
+ }
  if(!H.draft||H.draft.status==='completed')return;
  const familyField=e.target.matches('#mh-family-cash,#mh-family-cash-slider,#mh-family-d,#mh-family-d-slider');
  if(familyField){
@@ -250,7 +307,7 @@ async function save(status){
  try{
    const response=await H.api('megan-heist-save',{method:'POST',
      body:JSON.stringify({id:d.id||H.makeRef(),revision:d.revision||0,
-       heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
+       jobId:d.jobId,heistType:d.heistType,title:d.title,notes:d.notes,participants:crew,status,
        familyCashPercent:d.familyCashPercent,familyDeliriumPercent:d.familyDeliriumPercent,
        income:status==='completed'?d.incomeCents/100:0,
        deliriumAmount:status==='completed'?d.deliriumAmount:0,holder:d.holder||author,actor:author})});
@@ -291,6 +348,8 @@ async function removeCompleted(relist){
 }
 function onClick(e){
  if(H.busy)return;
+ if(e.target.closest('#mh-open-job')){void H.showJob(value('#mh-job'));return;}
+ if(e.target.closest('#mh-link')){void saveLink();return;}
  if(e.target.closest('#mh-relist,#mh-void')){void removeCompleted(!!e.target.closest('#mh-relist'));return;}
  const selected=e.target.closest('[data-mh-select]')?.dataset.mhSelect;
  if(selected){const hit=H.rows.find(x=>x.id===selected);if(hit){H.selected=selected;H.draft=structuredClone(hit);render();}return;}

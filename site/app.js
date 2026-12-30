@@ -14,6 +14,7 @@ let lastStateRefresh=0,stateRequest=null;
 let earningsTimer=null,earningsIndex=0;
 let dossierCache=null,dossierRequest=null;
 // Glitch's Logistics is a separate crew-shared D1 job board (not a bank report).
+let logisticsHeists=null,ledgerTarget=null;
 let logisticsJobs=[],logisticsMode='board',logisticsSelectedId='',logisticsEditingId='',
   logisticsNewId='',logisticsLoaded=false,logisticsPending=null,logisticsError='';
 let logisticsSoundEnabled=true,logisticsAudioCtx=null;
@@ -180,6 +181,7 @@ async function logisticsFetchJobs(){
   if(!S.connected){logisticsError='Cloudflare is not connected. Job dossiers cannot be loaded or saved.';if(S.view==='logistics'&&logisticsMode!=='edit')logisticsPage();return;}
   logisticsError='';
   logisticsPending=api('logistics').then(result=>{
+    logisticsHeists=result.heists||null;
     logisticsJobs=Array.isArray(result.jobs)?result.jobs:[];
     logisticsLoaded=true;
     logisticsError='';
@@ -205,12 +207,14 @@ function logisticsBoardMarkup(){
     <div><small>BACKPACKS ON MANIFESTS</small><strong>${packed}</strong></div>
   </div>`;
   const cards=jobs.map(job=>{
+    const linked=logisticsHeists?.filter(h=>h.jobId===job.id).length;
     const places=Array.isArray(job.places)?job.places:[],tools=Array.isArray(job.tools)?job.tools:[],bags=Array.isArray(job.backpacks)?job.backpacks:[];
     const bagCount=bags.reduce((n,row)=>n+(Number(row.quantity)||0),0);
     return `<article class="logi-job-card">
       <button type="button" class="logi-job-open" data-logi-open="${esc(job.id)}" aria-label="Open job dossier for ${esc(job.title)}">
         <div class="logi-card-top"><span class="logi-card-id">${esc(job.id)}</span>${logisticsStatusBadge(job.status)}</div>
         <h4>${esc(job.title)}</h4>
+        ${linked?'<strong>♛ '+linked+' linked heist'+(linked===1?'':'s')+'</strong>':''}
         <p class="logi-card-desc">${esc(job.objective||'Objective not set yet. Open the dossier to complete the brief.')}</p>
         <div class="logi-card-meta"><span>⌖ ${places.length} PLACES</span><span>⚒ ${tools.length} TOOLS</span><span>▣ ${bagCount} BACKPACKS</span></div>
         <div class="logi-card-footer"><span>Updated ${esc(date(job.updatedAt))}</span><strong>OPEN DOSSIER ↗</strong></div>
@@ -220,7 +224,7 @@ function logisticsBoardMarkup(){
   return summary+`<section class="card card-pad">
     <div class="logi-toolbar"><div><h3>Mission register</h3><p>Open a job name to see every location, tool and required storage backpack.</p></div>
       <div class="logi-actions">
-        <button type="button" class="button button-quiet" id="logi-refresh">↻ Sync jobs</button>
+        <button type="button" class="button button-quiet" data-go="heists">♛ Heist Ledger</button><button type="button" class="button button-quiet" id="logi-refresh">↻ Sync jobs</button>
         <button type="button" class="button" id="logi-create" ${S.connected?'':'disabled'}>＋ Create custom job</button>
       </div>
     </div></section>`+
@@ -258,6 +262,12 @@ function logisticsDossierMarkup(job){
         <span>UPDATED BY ${esc(job.updatedBy)} • ${esc(date(job.updatedAt))}</span>
         <span>REVISION ${Number(job.revision)||1}</span></div>
     </article>
+    <section class="logi-panel"><h3>♛ Heist Ledger</h3>
+      ${logisticsHeists?'<div class="logi-actions">'+logisticsHeists.filter(h=>h.jobId===job.id).map(h=>
+        '<button type="button" class="button button-quiet" data-report="'+esc(h.id)+'">'+(h.status==='completed'?'Completed':'Plan')+' · '+esc(h.title)+' · '+esc(h.id)+'</button>').join('')+
+        '<button type="button" class="button" id="logi-heist">＋ Start heist for this job</button></div><p>For an existing report, open the Heist Ledger and select this job.</p>':'<p>Sync jobs after updating the Worker to link heists.</p>'}
+      <button type="button" class="button button-quiet" data-go="heists">Open Heist Ledger ↗</button>
+    </section>
     <div class="logi-dossier-grid">
       <section class="logi-panel"><h3><span>01 /</span> Places to visit</h3>
         <div class="logi-checklist">${checks(places,'No locations have been registered for this job yet.')}</div></section>
@@ -361,6 +371,8 @@ function logisticsPage(animate=false){
       logisticsPlayGlitchSound();logisticsPage(true);
     }));
   }else if(logisticsMode==='dossier'){
+    $('logi-heist')?.addEventListener('click',()=>{ledgerTarget={jobId:activeJob.id};open('heists');});
+    APP.querySelectorAll('[data-report]').forEach(b=>b.onclick=()=>{ledgerTarget={id:b.dataset.report};open('heists');});
     $('logi-back')?.addEventListener('click',()=>{logisticsMode='board';logisticsPage();});
     $('logi-edit')?.addEventListener('click',()=>{
       logisticsEditingId=logisticsSelectedId;logisticsMode='edit';logisticsPage();
@@ -611,9 +623,18 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   if(enteringLogistics&&!window.MidnightEstate)logisticsPlayGlitchSound();
   if(enteringAlchemy&&!window.MidnightEstate)alchemistPlaySound();
   else if(view!=='molly')alchemistStopSound();if(view!=='dossiers'){document.body.classList.remove('dossier-mode');dossierStopAudio();}if(earningsTimer!==null){clearInterval(earningsTimer);earningsTimer=null;}if(!(view in LABELS))view='dashboard';S.view=view;document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===(view==='meth'?'molly':view)));$('breadcrumb-name').textContent=LABELS[view].toUpperCase();document.title=LABELS[view]+' | Midnight Order';closeMenu();
-  if(['container','housing','holders','handoff'].includes(view))void fieldPage(view);else if(view==='operations')window.mountOrders({app:APP,api,esc,makeRef,notify,refresh});else if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics')logisticsPage(enteringLogistics);
+  if(['container','housing','holders','handoff'].includes(view))void fieldPage(view);else if(view==='operations')window.mountOrders({app:APP,api,esc,makeRef,notify,refresh});else if(view==='dashboard')dashboard();else if(view==='names')memberNamesPage();else if(view==='dossiers')dossierPage();else if(view==='coke')cokeRunPage();else if(CFG.recipes?.[view])production(view,enteringAlchemy);else if(view==='supplies')supplies();else if(view==='medical')medicalPage();else if(view==='greenhouse')greenhousePage();else if(view==='logistics'){logisticsPage(enteringLogistics);if(enteringLogistics&&logisticsLoaded)void logisticsFetchJobs();}
   else if(view==='david')window.MIDNIGHT_DAVID_INTEL?.mount?.({api,actor,notify,page,offline,esc,makeRef,connected:S.connected});
-  else if(view==='heists')window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='heists'){
+    const target=ledgerTarget;ledgerTarget=null;
+    window.MIDNIGHT_MEGAN_HEISTS?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,target,
+      showJob:async id=>{
+        await logisticsFetchJobs();
+        if(S.view!=='heists')return;
+        if(id&&!logisticsFindJob(id))return notify('Job unavailable. Refresh the ledger.','error');
+        logisticsSelectedId=id||'';logisticsMode=id?'dossier':'board';open('logistics');
+      }});
+  }
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
@@ -1278,7 +1299,7 @@ async function loadVaultOverview(root){
     if(!root.isConnected)return;
     if(!Number.isSafeInteger(vault.balance)||!Array.isArray(vault.events))throw Error('Balance unavailable');
     balance.textContent=fmt(vault.balance)+' D';
-    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.4';
+    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.5';
     const next=vault.lastCollection?.due_at;
     slot('vault-next').textContent=!next?'No collection recorded':
       Date.parse(next)<=Date.now()?'Collection due now':'Next collection · '+date(next);
@@ -2837,7 +2858,7 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&['greenhouse','medical'].includes(S.view)));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
-const SITE_RELEASE='2026.12.30.4';
+const SITE_RELEASE='2026.12.30.5';
 function showRelease(state){
   const box=$('release-status');
   if(!box)return;
