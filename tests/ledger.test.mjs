@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.3');
+  assert.equal(live.stateCacheVersion,'2026.12.30.4');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.3');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.4');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.3');
+  assert.equal(r.body.workerBuild,'2026.12.30.4');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -3012,7 +3012,7 @@ test("Megan heist and Ana garage frontends are linked from dossiers and work wit
    garageCSS=readFileSync(new URL('../site/ana-garage.css',import.meta.url),'utf8');
  assert.match(html,/data-view="heists"/);
  assert.match(html,/data-view="garage"/);
- assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
+ assert.match(html,/megan-heists\.js\?v=corrections-20261230/);
  assert.match(html,/ana-garage\.js\?v=heist-garage-v3-20261217/);
  assert.match(app,/MIDNIGHT_MEGAN_HEISTS\?\.mount/);
  assert.match(app,/MIDNIGHT_ANA_GARAGE\?\.mount/);
@@ -3227,7 +3227,7 @@ test('New storefront, IronCloud terminal and two-currency heists are wired into 
  for(const route of ['shop','ironcloud','heists'])assert.match(html,new RegExp('data-view="'+route+'"'));
  assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
  assert.match(html,/ironcloud\.js\?v=family-only-v1-20261218/);
- assert.match(html,/megan-heists\.js\?v=family-cut-v1-20261218/);
+ assert.match(html,/megan-heists\.js\?v=corrections-20261230/);
  assert.match(app,/MIDNIGHT_IRONCLOUD\?\.mount/);
  assert.match(app,/MIDNIGHT_FAMILY_SHOP\?\.mount/);
  assert.match(app,/data-go="ironcloud"/);
@@ -4513,4 +4513,53 @@ test('Long zero-take heist dispatch keeps all 80 names within Discord limits',as
  const body=pages.flatMap(e=>e.fields.map(f=>f.value)).join('\n');
  for(const p of participants)assert.equal(body.split(p.name).length,2);
  assert.match(body,/\$0.00 · 0 D/);
+});
+
+test('Remove and relist reverses only the original D, keeps the plan and credits the correction once',async()=>{
+ const save=b=>call('/api/v2/megan-heist-save',b),remove=b=>call('/api/v2/megan-heist-delete',b);
+ const read=async()=>(await call('/api/v2/ironcloud')).body;
+ const before=await read(),bank=(await s()).bank.balanceCents;
+ const heist={id:rid(),revision:0,actor:'Megan RP',heistType:'custom',title:'Recheck',notes:'Crew list',status:'completed',income:250,deliriumAmount:102,holder:'Test Keeper',participants:[{name:'Crew RP',percent:80}]};
+ assert.equal((await save(heist)).status,200);
+ const request={id:heist.id,actor:'Rick RP',revision:1,mode:'relist',newId:rid()};
+ assert.equal((await remove({...request,revision:2})).status,409);
+ const reply=await remove(request);
+ assert.equal(reply.status,200,JSON.stringify(reply.body));
+ assert.equal(reply.body.record.status,'planning');
+ assert.equal(reply.body.record.notes,heist.notes);
+ assert.equal(reply.body.record.participants[0].name,'Crew RP');
+ assert.equal(reply.body.record.incomeCents,0);
+ assert.equal(reply.body.reversed,20);
+ assert.equal(reply.body.holder,'Test Keeper');
+ assert.match(posted.at(-1).embeds[0].title,/HEIST VOIDED/);
+ assert.match(JSON.stringify(posted.at(-1)),/Rick RP/);
+ const n=posted.length;
+ assert.equal((await remove({...request,newId:rid()})).status,409);
+ assert.equal(posted.length,n);
+ const board=(await call('/api/v2/megan-heists')).body.heists;
+ assert.ok(!board.some(h=>h.id===heist.id));
+ assert.ok(board.some(h=>h.id===request.newId&&h.status==='planning'));
+ assert.equal((await read()).balance,before.balance);
+ assert.ok(!(await read()).holders.some(h=>h.member==='Test Keeper'));
+ assert.equal((await save({...heist,id:request.newId,revision:1,deliriumAmount:50})).status,200);
+ assert.equal((await read()).balance,before.balance+10);
+ assert.equal((await s()).bank.balanceCents,bank);
+ assert.equal((await call('/api/v2/field-save',{action:'handover',id:rid(),actor:'Rick RP',from:heist.holder,to:'Second Keeper',amount:10})).status,200);
+ const cancel={id:request.newId,actor:'Rick RP',revision:2,mode:'void'};
+ assert.equal((await remove(cancel)).status,409);
+ assert.equal((await read()).balance,before.balance+10);
+ assert.equal((await call('/api/v2/field-save',{action:'handover',id:rid(),actor:'Rick RP',from:'Second Keeper',to:heist.holder,amount:10})).status,200);
+ assert.equal((await remove(cancel)).status,200);
+ assert.equal((await read()).balance,before.balance);
+});
+test('Remove only supports zero and unassigned D without a new plan',async()=>{
+ for(const amount of [0,100]){
+  const id=rid(),actor='Megan RP';
+  const save=await call('/api/v2/megan-heist-save',{id,actor,revision:0,status:'completed',heistType:'custom',title:'Duplicate',income:0,deliriumAmount:amount,participants:[{name:'Crew RP',percent:80}]});
+  assert.equal(save.status,200);
+  const r=await call('/api/v2/megan-heist-delete',{id,actor,mode:'void',revision:1});
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  assert.equal(r.body.record,null);
+  assert.equal(r.body.reversed,amount/5);
+ }
 });

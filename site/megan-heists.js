@@ -30,7 +30,10 @@ async function load(){
   if(!H.connected){H.error='Connect the updated Cloudflare Worker to save or view shared heists.';render();return;}
   try{
     const r=await H.api('megan-heists');
-    H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
+    H.canVoid=!!r.canVoidHeist;H.rows=Array.isArray(r.heists)?r.heists:[];H.loaded=true;H.error='';
+    if(H.draft?.status==='completed'&&!H.rows.some(r=>r.id===H.draft.id)){
+      H.selected='';H.draft=blank();
+    }
     // Old heist Workers silently discard unknown Delirium cuts and income.
     // Validate IronCloud support before making the form writable.
     try{
@@ -119,14 +122,15 @@ function renderEditor(){
       '<div class="mh-d-take">◈ '+Number(d.deliriumAmount||0).toLocaleString()+' D EARNED IN TOTAL</div>'+
       '<div class="mh-d-take">◈ '+Number(d.creditedToIronCloud||0).toLocaleString()+' D CREDITED TO IRONCLOUD'+(d.legacyAllocation?' (LEGACY WHOLE-TAKE CREDIT)':' • FAMILY SHARE ONLY')+'</div>'+
       (d.legacyAllocation?'<p class="mh-legacy-note">Historic sealed heist: created before the family-cut rule. Its original crew cuts and IronCloud credit are preserved rather than silently changed.</p>':'')+
-      '<p>Payouts are calculated exactly; completed statements cannot be edited.</p></div>':
+      '<p>Payouts are calculated exactly; use Remove &amp; relist to correct a completed split.</p></div>':
       '<section class="mh-finalize"><div><strong>MARK HEIST COMPLETE</strong><p>Enter the totals actually earned (both may be zero). Only the family’s share of D enters IronCloud; crew allocations are separate.</p></div>'+
       '<label>FINAL INCOME ($)<input id="mh-income" class="mh-input" type="number" min="0" max="1000000000" step="0.01" placeholder="0.00" value="'+(d.incomeCents?d.incomeCents/100:'')+'"></label>'+
       '<label>WHO HOLDS THE FAMILY D?<input class="mh-input" list="known-members" id="mh-holder" maxlength="50" placeholder="Defaults to the signer" value="'+safe(d.holder||'')+'"></label>'+
       '<label>DELIRIUM EARNED (D)<input id="mh-d-income" class="mh-input" type="number" min="0" max="100000000" step="1" placeholder="0" value="'+(d.deliriumAmount||'')+'"></label>'+
       '<div id="mh-live-preview" class="mh-live-preview">Allocate 100% including the family to see the projected cash split.</div>'+
       '<div id="mh-d-live-preview" class="mh-live-preview mh-d-preview">Allocate 100% including the family to see the projected Delirium split.</div></section>')+
-   '<div class="mh-bottom-actions">'+(sealed?'<button type="button" class="mh-btn secondary" id="mh-new-footer">＋ Next heist</button>':
+   '<div class="mh-bottom-actions">'+(sealed?'<button type="button" class="mh-btn secondary" id="mh-new-footer">＋ Next heist</button>'+
+     (H.canVoid&&H.ready?'<button type="button" class="mh-btn" id="mh-relist">Remove &amp; relist</button><button type="button" class="mh-btn danger" id="mh-void">Remove only</button>':'<small>Update the Worker to remove completed reports.</small>'):
      '<button type="button" class="mh-btn secondary" id="mh-save-plan">◈ Save plan</button>'+
      '<button type="button" class="mh-btn" id="mh-complete">✓ Complete & split</button>'+
      (d.id?'<button type="button" class="mh-btn danger" id="mh-delete">Delete plan</button>':''))+
@@ -266,7 +270,28 @@ async function deletePlan(){
    H.notify('Planning record deleted.','success');
  }catch(e){H.notify('Could not delete plan: '+e.message,'error');}
 }
+async function removeCompleted(relist){
+ const d=H.draft;
+ if(H.busy||!H.canVoid||!H.ready||d?.status!=='completed')return;
+ const author=H.actor();if(!author)return;
+ const action=relist?'Remove & relist':'Remove only';
+ if(!confirm(action+' — '+d.title+'?\n\nThis voids the original split and reverses '+d.creditedToIronCloud+' D. Joint cash stays unchanged. Discord will receive a correction.\n\n'+
+  (relist?'A saved plan will open with the same crew and cuts. Check the figures and holder before completing it again.':'No replacement will be created.')))return;
+ H.busy=true;
+ try{
+  const r=await H.api('megan-heist-delete',{method:'POST',body:JSON.stringify({id:d.id,revision:d.revision,actor:author,mode:relist?'relist':'void',newId:relist?H.makeRef():undefined})});
+  H.rows=H.rows.filter(x=>x.id!==d.id);
+  if(r.record)H.rows.unshift(r.record);
+  H.selected=r.record?.id||'';
+  H.draft=r.record?{...structuredClone(r.record),incomeCents:d.incomeCents,deliriumAmount:d.deliriumAmount,holder:r.holder}:blank();
+  H.error='';
+  H.notify((relist?'Removed and relisted as a plan. Review the figures.':'Heist removed.')+(r.discordPosted?'':' Discord correction failed.'),r.discordPosted?'success':'error');
+ }catch(e){H.notify('Could not remove heist. '+e.message,'error');}
+ finally{H.busy=false;render();}
+}
 function onClick(e){
+ if(H.busy)return;
+ if(e.target.closest('#mh-relist,#mh-void')){void removeCompleted(!!e.target.closest('#mh-relist'));return;}
  const selected=e.target.closest('[data-mh-select]')?.dataset.mhSelect;
  if(selected){const hit=H.rows.find(x=>x.id===selected);if(hit){H.selected=selected;H.draft=structuredClone(hit);render();}return;}
  if(e.target.closest('#mh-sync')){void load();return;}

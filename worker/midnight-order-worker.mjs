@@ -1371,9 +1371,9 @@ function moHeistParse(row){
 }
 async function moHeistList(env,origin){
   await moHeistEnsure(env);
-  const rows=await env.DB.prepare('SELECT * FROM mo_megan_heists ORDER BY updated_at DESC,id DESC LIMIT 250').all();
+  const rows=await env.DB.prepare("SELECT * FROM mo_megan_heists WHERE status IN ('planning','completed') ORDER BY updated_at DESC,id DESC LIMIT 250").all();
   return json({ok:true,heists:(rows.results||[]).map(moHeistParse),
-    familyCutRulesVersion:'family-20-v1',noBankChange:true,noStockChange:true},200,origin);
+    canVoidHeist:true,familyCutRulesVersion:'family-20-v1',noBankChange:true,noStockChange:true},200,origin);
 }
 async function moHeistSave(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor),revision=body.revision;
@@ -1465,10 +1465,48 @@ async function moHeistSave(env,body,origin){
   const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
   return json({ok:true,record:moHeistParse(row),familyHolder,noBankChange:true,noStockChange:true},200,origin);
 }
+async function voidHeist(env,body,origin,id,author){
+ const relist=body.mode==='relist',next=relist?mo2NewId(body.newId):null;
+ assert(next!==id,'Choose a new heist reference.');
+ await moIronEnsure(env);
+ const row=await env.DB.prepare("SELECT * FROM mo_megan_heists WHERE id=? AND revision=? AND status='completed'").bind(id,body.revision).first();
+ assert(row,'This heist changed or was already removed. Refresh the board.',409);
+ const h=moHeistParse(row);
+ const credit=await env.DB.prepare("SELECT id,delta FROM mo_iron_events WHERE source_id=? AND kind='heist'").bind('heist:'+id).first();
+ const amount=credit?.delta??0;
+ assert(amount===h.creditedToIronCloud,'The original D entry does not match this report. Review IronCloud before removing it.',409);
+ const line=credit?await env.DB.prepare('SELECT member_key,member,delta FROM mo_d_lines WHERE ref=?').bind(credit.id).first():null;
+ assert(!line||line.delta===amount,'Review the original holder entry before removing this report.',409);
+ const now=new Date().toISOString(),token=crypto.randomUUID(),ref='void:'+id;
+ // Only the request that changes this exact completed revision can issue a reversal or replacement.
+ const guard="EXISTS(SELECT 1 FROM mo_megan_heists WHERE id=? AND status='void' AND save_token=?)";
+ const available=line?'('+holderSQL+')':freeSQL;
+ const steps=[env.DB.prepare(`UPDATE mo_megan_heists SET status='void',revision=revision+1,updated_by=?,updated_at=?,save_token=?
+   WHERE id=? AND revision=? AND status='completed' AND ${available}>=?`)
+   .bind(author,now,token,id,body.revision,...(line?[line.member_key]:[]),amount)];
+ if(amount){
+  steps.push(env.DB.prepare(`INSERT INTO mo_iron_events(id,source_id,kind,delta,person,title,actor,notes,created_at)
+    SELECT ?,?,'heist_void',?,'',?,?,?,? WHERE ${guard}`)
+    .bind(ref,'void:heist:'+id,-amount,'Heist removed • '+h.title,author,'Reverses '+id,now,id,token));
+  if(line)steps.push(env.DB.prepare('INSERT INTO mo_d_lines(ref,member_key,member,delta) SELECT ?,?,?,? WHERE '+guard)
+   .bind(ref,line.member_key,line.member,-amount,id,token));
+ }
+ if(relist)steps.push(env.DB.prepare(`INSERT INTO mo_megan_heists
+   (id,heist_type,title,participants_json,status,notes,created_by,updated_by,created_at,updated_at,family_cash_percent,family_delirium_percent)
+   SELECT ?,?,?,?,'planning',?,?,?,?,?,?,? WHERE ${guard}`)
+   .bind(next,h.heistType,h.title,row.participants_json,h.notes,author,author,now,now,h.familyCashPercent,h.familyDeliriumPercent,id,token));
+ const results=await env.DB.batch(steps);
+ assert(results[0].meta.changes===1,'Refresh the board. If still listed, '+(line?.member||'the unassigned balance')+' must have at least '+amount+' D to reverse this heist.',409);
+ const record=relist?moHeistParse({...row,id:next,status:'planning',revision:1,income_cents:0,delirium_amount:0,
+   family_cash_percent:h.familyCashPercent,family_delirium_percent:h.familyDeliriumPercent,
+   created_by:author,updated_by:author,created_at:now,updated_at:now,completed_at:''}):null;
+ return json({ok:true,voided:true,original:id,title:h.title,record,reversed:amount,holder:line?.member||'',deletedBy:author,noBankChange:true,noStockChange:true},200,origin);
+}
 async function moHeistDelete(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor);
   assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid file revision');
   await moHeistEnsure(env);
+  if(body.mode==='void'||body.mode==='relist')return voidHeist(env,body,origin,id,author);
   const result=await env.DB.prepare(
     "DELETE FROM mo_megan_heists WHERE id=? AND revision=? AND status='planning'")
     .bind(id,body.revision).run();
@@ -2689,7 +2727,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.3';
+const MO_RELEASE='2026.12.30.4';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3108,12 +3146,16 @@ async function deskNotice(env,route,b,result,origin){
  if(itemId&&route.startsWith('armoury-')){
   try{gear=(await env.DB.prepare('SELECT title FROM mo_armoury_items WHERE id=?').bind(itemId).first())?.title;}catch{}
  }
- const detail=[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
+ const detail=data.voided?data.title+" · "+data.original+" · reversed "+data.reversed+" D"+(data.record?" · relisted "+data.record.id:""):[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
   b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?(b.kind==='correct'?'Balance correction • '+b.expected+' D → '+b.target+' D':b.kind+' '+b.amount+' D'):'',
   route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
  ].filter(Boolean).join(' • ').slice(0,300);
  const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
- const sent=route==='megan-heist-save'?await sendHeistReport(env,data.record,data.familyHolder,color):await postDiscord(env,baseEmbed(room+' • '+verb+' '+subject,color,[F('Signed by',md(b.actor),true)],md(detail||'Entry revised')));
+ const sent=data.voided?await postDiscord(env,baseEmbed('Megan • HEIST VOIDED',0xcc3947,[
+  F('Original report',data.original),F('D reversed',data.reversed?data.reversed+' D · '+md(data.holder||'Unassigned'):'0 D'),
+  F('Replacement',data.record?'Planning · '+data.record.id:'None'),F('Signed by',md(data.deletedBy))
+ ],'**'+md(data.title)+'**\nDisregard the original split. Joint cash unchanged.')):
+ route==='megan-heist-save'?await sendHeistReport(env,data.record,data.familyHolder,color):await postDiscord(env,baseEmbed(room+' • '+verb+' '+subject,color,[F('Signed by',md(b.actor),true)],md(detail||'Entry revised')));
  try{
   await deskLoad(env);
   await env.DB.prepare('INSERT INTO mo_room_log(actor,summary,delivery) VALUES(?,?,?)').bind(b.actor,summary,+sent).run();
