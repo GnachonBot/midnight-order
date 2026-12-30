@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.1');
+  assert.equal(live.stateCacheVersion,'2026.12.30.2');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.2');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.1');
+  assert.equal(r.body.workerBuild,'2026.12.30.2');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4427,4 +4427,49 @@ test('The family desk displays holder totals, escapes names and lists unsettled 
  await fieldAlerts(box);assert.match(box.innerHTML,/&lt;Ana/);assert.doesNotMatch(box.innerHTML,/Already paid/);
  assert.match(box.innerHTML,/David/);assert.match(box.innerHTML,/6000 D/);
  assert.match(holderList({holders:[{member:'Ice',amount:31}],unassigned:5}),/Ice.*31 D.*Unassigned.*5 D/);
+});
+
+test('Weekly housing is office-only, follows UK clock changes and bills each week once',async()=>{
+ const now=Date.now;
+ let clock=Date.parse('2027-03-22T07:00:00Z');
+ Date.now=()=>clock;
+ const admin=b=>call('/api/v2/operations',{password:env.TIFF_PASSWORD,action:'housing_schedule',actor:'Tiff',...b});
+ const read=async()=>(await call('/api/v2/field-alerts')).body.housing;
+ const tick=()=>worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
+ const plan={mode:'save',property:'Grove RP',reason:'Rent',amount:412.25,time:'09:05',day:0,id:rid(),revision:0};
+ const before=(await s()).bank.balanceCents;
+ try{
+  assert.equal((await admin({...plan,password:'wrong'})).status,403);
+  assert.equal((await admin({...plan,amount:0})).status,422);
+  const first=await admin(plan);
+  assert.equal(first.status,200,JSON.stringify(first.body));
+  assert.equal(first.body.next,Date.parse('2027-03-22T09:05Z'));
+  assert.equal((await admin({...plan,id:rid(),property:'grove rp'})).status,409);
+  assert.equal((await read()).length,1);
+  await tick();assert.equal((await s()).bank.balanceCents,before);
+  clock=Date.parse('2027-03-22T09:10Z');
+  await tick();await tick();
+  assert.equal((await s()).bank.balanceCents,before-41225);
+  const receipts=()=>posted.filter(x=>x.embeds?.[0].title.includes('WEEKLY HOUSING'));
+  assert.equal(receipts().length,1);
+  assert.equal((await admin({...plan,revision:1})).status,409);
+  const edit=await admin({...plan,revision:2,amount:400,day:1});
+  assert.equal(edit.body.next,Date.parse('2027-03-30T09:05Z'));
+  clock=Date.parse('2027-03-30T08:00Z');
+  await tick();assert.equal(receipts().length,1);
+  clock=Date.parse('2027-03-30T08:10Z');
+  await tick();assert.equal(receipts().length,2);
+  assert.equal((await s()).bank.balanceCents,before-81225);
+  const history=(await call('/api/v2/field')).body.records.filter(x=>x.scheduleId===plan.id);
+  assert.equal(history.length,2);assert.equal(history[0].property,plan.property);
+  assert.equal((await admin({mode:'pause',id:plan.id,revision:4})).status,200);
+  clock=Date.parse('2027-04-14T12:00Z');await tick();
+  assert.equal((await read()).length,0);
+  assert.equal((await admin({mode:'resume',id:plan.id,revision:5})).body.next,Date.parse('2027-04-20T09:05Z'));
+  await tick();assert.equal(receipts().length,2);
+  assert.equal((await admin({mode:'cancel',id:plan.id,revision:6})).status,200);
+  clock=Date.parse('2027-05-01T12:00Z');await tick();
+  assert.equal(receipts().length,2);
+  assert.equal((await s()).bank.balanceCents,before-81225);
+ }finally{Date.now=now;}
 });

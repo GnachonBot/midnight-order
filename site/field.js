@@ -14,13 +14,14 @@ function dueRows(weekly,office=false){
 }
 async function fieldAlerts(box){
  try{
-  const {weekly,records:pending}=await api('field-alerts');
+  const {weekly,records:pending,housing}=await api('field-alerts');
   if(!box.isConnected)return;
   const unpaid=weekly.due.filter(x=>!x.paidBy);
 
   box.innerHTML=(unpaid.length?`<section class="fl-alert"><b>Weekly dues outstanding · ${cash(unpaid.reduce((s,x)=>s+x.amount,0))}</b>
   ${dueRows(weekly)}<button class="small-link" data-go="operations">Confirm in Tiff’s office ↗</button></section>`:'')+
   (pending.length?`<button class="fl-alert" data-go="container">Container reimbursements · ${fmt(pending.length*6000)} D due to ${pending.map(r=>esc(r.payee)).join(', ')} ↗</button>`:'');
+  if(housing?.length)box.insertAdjacentHTML('beforeend',rentSummary(housing));
   box.hidden=!box.innerHTML;
  }catch{box.textContent='Weekly dues and run alerts unavailable. Refresh to retry.';}
 }
@@ -39,8 +40,9 @@ async function fieldPage(view){
  const from=move?`<label>From<select name="from" required><option value="">Select source</option>${data.unassigned>0?'<option value="__unassigned__">Unassigned · '+fmt(data.unassigned)+' D</option>':''}${holderOptions(data)}</select></label>`:'';
  const amount=`<label>${housing?'Amount spent ($)':move?'D transferred':'Completion fee ($)'}<input type="number" name="amount" required min="${move?1:housing?'0.01':0}" step="${move?1:'0.01'}" ${move||housing?'':'value="0"'}></label>`;
  root.innerHTML=`<div class="treasury-links">${Object.entries(fieldNames).map(([v,t])=>'<button type="button" data-go="'+v+'" '+(v===view?'aria-current="page"':'')+'>'+t+'</button>').join('')}</div>
+ ${housing?rentSummary(data.housing):''}
  <div class="fl-layout"><section class="card card-pad"><h2 class="panel-title">${move?'Assign or transfer D':housing?'Record a housing payment':'File a completed run'}</h2>
- <p>${move?'Assign older D once, or move it between members. The total stays the same.':housing?'Record money already taken from joint cash. Saving deducts it immediately.':(run?'The runner spent 6,000 D personally. Confirm reimbursement below after a holder pays them. ':'')+'Cash fees appear in Payments until confirmed. Use 0 for no fee.'}</p>
+ <p>${move?'Assign older D once, or move it between members. The total stays the same.':housing?'One-off costs only. Saving deducts cash immediately. Do not log a scheduled charge twice.':(run?'The runner spent 6,000 D personally. Confirm reimbursement below after a holder pays them. ':'')+'Cash fees appear in Payments until confirmed. Use 0 for no fee.'}</p>
  ${move?holderList(data):''}
  <form id="fl-entry">
  ${from}${move?person('Received by','to',''):person(housing?'Who took the cash?':run?'Runner to reimburse':'Member owed the fee','person')}
@@ -53,7 +55,7 @@ async function fieldPage(view){
  ${move?holderList(data)+'<button data-go="ironcloud" class="small-link">IronCloud history ↗</button>':rows.map(r=>`<article class="fl-report">
  <b>${esc(r.payee||r.person)} · ${housing?esc(r.property):fmt(r.guns)+' guns'}</b>
  <small>${date(r.created)} · Signed by ${esc(r.actor)} · ${esc(r.id)}</small>
- ${housing?esc(r.reason):(r.loot||[]).map(i=>'<div>'+fmt(i.quantity)+' × '+esc(i.item)+' → <b>'+esc(i.holder)+'</b></div>').join('')||'No items recovered'}
+ ${housing?(esc(r.reason)+(r.scheduleId?' · Weekly · '+esc(r.scheduledFor):' · One-off')):(r.loot||[]).map(i=>'<div>'+fmt(i.quantity)+' × '+esc(i.item)+' → <b>'+esc(i.holder)+'</b></div>').join('')||'No items recovered'}
  ${r.notes?'<p>'+esc(r.notes)+'</p>':''}
  <div class="${r.status==='unpaid'?'negative':'positive'}">${cash(r.amountCents)} · ${housing?'Deducted':r.amountCents?r.status.toUpperCase():'No fee'}</div>
  ${!housing&&r.amountCents&&r.status!=='paid'?'<button data-go="payment" class="small-link">Open Payments ↗</button>':''}
@@ -100,4 +102,73 @@ async function fieldPage(view){
    if(root.isConnected)void fieldPage(view);
   }catch(error){notify(error.message,'error');saving=false;if(e.submitter)e.submitter.disabled=false;}
  };
+}
+
+function rentDate(ms){
+ return new Date(ms).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UK';
+}
+function rentSummary(plans){
+ if(!plans?.length)return '';
+ const sum=plans.reduce((n,p)=>n+p.amountCents,0);
+ return `<section class="fl-office rent-summary"><b>Upcoming housing · ${cash(sum)} per week</b>
+ ${plans.map(p=>`<div class="fl-row"><div><b>${esc(p.property)}</b> · ${esc(p.reason)}<small>${rentDate(p.next)}</small></div><strong>${cash(p.amountCents)}</strong></div>`).join('')}
+ <button type="button" data-go="operations">Manage in Tiff’s office ↗</button></section>`;
+}
+function rentOffice(root,plans,save){
+ const panel=root.querySelector('#rent-office');
+ if(!panel)return;
+ const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+ const actor=()=>document.getElementById('rp-name').value.trim()||'Tiff';
+ const total=plans.filter(p=>p.state==='active').reduce((n,p)=>n+p.amountCents,0);
+ panel.innerHTML=`<h2>Weekly housing</h2><b>${cash(total)} per week · joint cash</b>
+ <p>Record rent or bills here once. Each scheduled payment deducts cash and sends a Discord receipt. Use Housing expenses for separate one-off costs.</p>
+ ${plans.map((p,i)=>`<article class="rent-item"><strong>${esc(p.property)} · ${esc(p.reason)}</strong>
+ <div>${cash(p.amountCents)} · ${days[p.day]} at ${p.time} UK</div>
+ <small>${p.state==='paused'?'Paused':'Next charge · '+rentDate(p.next)} · Set by ${esc(p.by)}</small>
+ <div class="fl-tools">${['edit',p.state==='paused'?'resume':'pause','cancel'].map(mode=>`<button type="button" data-rent="${i}" data-mode="${mode}">${mode==='cancel'?'Cancel schedule':mode[0].toUpperCase()+mode.slice(1)}</button>`).join('')}</div></article>`).join('')}
+ <button type="button" id="rent-new">+ Add weekly expense</button><div id="rent-editor"></div>`;
+ const editor=panel.querySelector('#rent-editor');
+ function edit(p){
+  editor.innerHTML=`<form class="rent-form"><h3>${p?'Edit weekly expense':'New weekly expense'}</h3>
+   <div class="op-grid">
+   <label>Property<input name="property" maxlength="70" required placeholder="Property name" value="${esc(p?.property||'')}"></label>
+   <label>Expense<input name="reason" maxlength="100" required value="${esc(p?.reason||'Rent')}"></label>
+   <label>Weekly cash ($)<input type="number" name="amount" min="0.01" step=".01" required value="${p?p.amountCents/100:''}"></label>
+   <label>Payment day<select name="day">${days.map((day,i)=>`<option value="${i}" ${i===(p?.day??0)?'selected':''}>${day}</option>`).join('')}</select></label>
+   <label>UK time<input type="time" name="time" required value="${p?.time||'09:00'}"></label>
+   <label>Start on or after (optional)<input type="date" name="start" value="${p?.start||''}"></label>
+   </div>
+   <output aria-live="polite"></output><small>Checks run every 10 minutes. Only one charge per schedule per Monday–Sunday week. Paused weeks are skipped.</small>
+   <div class="fl-tools"><button type="submit">Save weekly expense</button><button type="button">Discard</button></div></form>`;
+  const form=editor.querySelector('form'),f=form.elements;
+  const read=()=>({property:f.property.value.trim(),reason:f.reason.value.trim(),amount:f.amount.valueAsNumber,day:+f.day.value,time:f.time.value,start:f.start.value});
+  function preview(){
+   const v=read(),out=form.querySelector('output');
+   if(!v.time||!v.amount||v.amount<0){out.textContent='Enter a cost and time to see the next charge.';return;}
+   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts().map(x=>[x.type,x.value]));
+   const first=Math.max(Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,+parts.minute+1),v.start?Date.parse(v.start+'T00:00Z'):0);
+   const at=new Date(first),[h,m]=v.time.split(':').map(Number);
+   at.setUTCDate(at.getUTCDate()+(v.day+8-at.getUTCDay())%7);
+   at.setUTCHours(h,m,0,0);
+   if(+at<first)at.setUTCDate(at.getUTCDate()+7);
+   if(p?.lastWeek!=null&&+at<p.lastWeek+604800000)at.setUTCDate(at.getUTCDate()+7);
+   out.textContent=cash(Math.round(v.amount*100))+(p?.state==='paused'?' · Stays paused until resumed':' · Next deduction '+rentDate(+at));
+  }
+  form.oninput=preview;preview();
+  form.querySelector('[type=button]').onclick=()=>editor.replaceChildren();
+  form.onsubmit=e=>{
+   e.preventDefault();preview();
+   if(confirm('Save weekly housing for '+read().property+'?\n'+form.querySelector('output').textContent))
+    save({action:'housing_schedule',mode:'save',id:p?.id||makeRef(),revision:p?.revision||0,actor:actor(),...read()});
+  };
+  f.property.focus();
+ }
+ panel.querySelector('#rent-new').onclick=()=>edit(null);
+ panel.querySelectorAll('[data-rent]').forEach(btn=>btn.onclick=()=>{
+  const p=plans[+btn.dataset.rent],mode=btn.dataset.mode;
+  if(mode==='edit')return edit(p);
+  const effect=mode==='resume'?'Restarts at the next future payment.':mode==='cancel'?'Stops future payments. Past deductions stay in the bank history.':'Skips payments until resumed.';
+  if(confirm(mode.toUpperCase()+' '+p.property+' · '+p.reason+'?\n'+effect))
+   save({action:'housing_schedule',mode,id:p.id,revision:p.revision,actor:actor()});
+ });
 }

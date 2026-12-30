@@ -1016,13 +1016,103 @@ async function weeklyWrite(env,b,origin){
  d.reason=summary;check.message='Dues changed. Reopen the office to review the ledger.';
  return mo2Mutation(env,()=>mo2Commit(env,d,[],mo2Receipt('Weekly dues',d,d.bankDelta?mo2Signed(d.bankDelta):'Schedule only','',md(summary)),origin,check));
 }
+// Wall-clock milliseconds represent London calendar fields, independent of GMT/BST.
+const housingClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function housingNow(){
+ const p=Object.fromEntries(housingClock.formatToParts(Date.now()).map(x=>[x.type,x.value]));
+ return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
+}
+async function ensureHousing(env){
+ await env.DB.prepare(`CREATE TABLE IF NOT EXISTS mo_weekly_housing(
+ id TEXT PRIMARY KEY, label_key TEXT UNIQUE, settings TEXT NOT NULL, state TEXT NOT NULL,
+ revision INTEGER NOT NULL, next_wall INTEGER NOT NULL, last_week INTEGER, updated_by TEXT NOT NULL)`).run();
+}
+function housingRow(row){
+ return {...JSON.parse(row.settings),id:row.id,state:row.state,revision:row.revision,
+  next:row.next_wall,lastWeek:row.last_week,by:row.updated_by};
+}
+async function housingPlans(env,office=false){
+ await ensureHousing(env);
+ const result=await env.DB.prepare("SELECT * FROM mo_weekly_housing WHERE state "+(office?"IN ('active','paused')":"='active'")+" ORDER BY next_wall,id").all();
+ return (result.results||[]).map(housingRow);
+}
+function housingNext(config,now,last){
+ const first=Math.max(now+60000,config.start?Date.parse(config.start+'T00:00:00Z'):0);
+ const [hour,min]=config.time.split(':').map(Number);
+ const monday=weekStart(first);
+ let at=monday+config.day*86400000+(hour*60+min)*60000;
+ if(at<first)at+=WEEK_MS;
+ if(last!=null&&weekStart(at)<=last)at=last+WEEK_MS+config.day*86400000+(hour*60+min)*60000;
+ return at;
+}
+async function housingAdmin(env,b,origin){
+ await ensureHousing(env);
+ const id=mo2NewId(b.id),actor=name(b.actor||'Tiff'),now=housingNow();
+ const row=await env.DB.prepare('SELECT * FROM mo_weekly_housing WHERE id=?').bind(id).first();
+ assert((row?.revision||0)===b.revision,'That schedule changed. Reopen the office.',409);
+ const mode=b.mode;
+ assert(['save','pause','resume','cancel'].includes(mode)&&(!row?mode==='save':row.state!=='cancelled'),'Invalid schedule change.');
+ if(mode==='pause')assert(row.state==='active','Already paused.');
+ if(mode==='resume')assert(row.state==='paused','Already active.');
+ if(mode==='save'&&row?.state==='active')assert(row.next_wall>now,'A deduction is due. Wait for the scheduled check or pause it first.',409);
+ const config=mode==='save'?{
+  property:mo2Text(b.property,70,'Property',true),reason:mo2Text(b.reason,100,'Expense',true),
+  amountCents:mo2Cents(b.amount,'Weekly cost'),day:b.day,time:b.time,start:b.start||''
+ }:JSON.parse(row.settings);
+ assert(config.amountCents>0&&Number.isInteger(config.day)&&config.day>=0&&config.day<7,'Enter a weekly cost and day.');
+ assert(typeof config.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(config.time),'Choose a valid UK time.');
+ if(config.start){
+  const timestamp=Date.parse(config.start+'T00:00:00Z');
+  assert(/^\d{4}-\d{2}-\d{2}$/.test(config.start)&&Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===config.start,'Choose a valid start date.');
+ }
+ const state=mode==='cancel'?'cancelled':mode==='pause'||(mode==='save'&&row?.state==='paused')?'paused':'active';
+ const key=state==='cancelled'?null:JSON.stringify([moNameKey(config.property),moNameKey(config.reason)]);
+ const next=housingNext(config,now,row?.last_week);
+ const args=[key,JSON.stringify(config),state,next,actor,id];
+ const query=row?env.DB.prepare('UPDATE mo_weekly_housing SET label_key=?,settings=?,state=?,next_wall=?,updated_by=?,revision=revision+1 WHERE id=? AND revision=?').bind(...args,row.revision):
+  env.DB.prepare('INSERT INTO mo_weekly_housing(label_key,settings,state,next_wall,updated_by,id,revision) VALUES(?,?,?,?,?,?,1)').bind(...args);
+ let result;
+ try{result=await query.run();}catch(e){
+  if(/unique constraint/i.test(String(e)))fail('That property and expense already have a schedule. Edit it instead.',409);
+  throw e;
+ }
+ assert(result.meta.changes===1,'The schedule changed. Refresh before editing.',409);
+ return json({ok:true,scheduleSaved:true,state,next},200,origin);
+}
+async function billHousing(env){
+ if(!env.DB)return;
+ await ensureHousing(env);
+ const now=housingNow();
+ const due=await env.DB.prepare("SELECT * FROM mo_weekly_housing WHERE state='active' AND next_wall<=? ORDER BY next_wall LIMIT 10").bind(now).all();
+ // Process one missed instalment per schedule per tick. Each transaction advances
+ // the cursor and posts its ledger entry together, even when Discord is down.
+ for(const row of due.results||[]){
+  const plan=housingRow(row),when=new Date(plan.next).toISOString(),week=weekStart(plan.next);
+  const ref='MO-'+when.slice(0,10).replaceAll('-','')+'-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[v%32]).join('');
+  const d={id:ref,kind:'bank',action:'housing',actor:'Housing scheduler',person:plan.by,property:plan.property,
+   reason:plan.reason,amountCents:plan.amountCents,bankDelta:-plan.amountCents,status:'paid',scheduleId:plan.id,
+   scheduledFor:when.slice(0,16).replace('T',' ')+' UK',notes:'Weekly deduction · scheduled by '+plan.by};
+  const guard="id=? AND state='active' AND revision=? AND next_wall=? AND (last_week IS NULL OR last_week<?)";
+  const match=[plan.id,plan.revision,plan.next,week];
+  const insert=env.DB.prepare(MO2_EVENT_INSERT.replace('VALUES(?,?,?,?,?,?,?,?,?,?,?)','SELECT ?,?,?,?,?,?,?,?,?,?,? FROM mo_weekly_housing WHERE '+guard))
+    .bind(ref,'bank','',d.actor,'housing',0,d.amountCents,d.bankDelta,'paid',null,JSON.stringify(d),...match);
+  const advance=env.DB.prepare('UPDATE mo_weekly_housing SET last_week=?, next_wall=?,revision=revision+1 WHERE '+guard)
+    .bind(week,plan.next+WEEK_MS,...match);
+  const result=await env.DB.batch([insert,advance]);
+  if(!result[0].meta.changes)continue;
+  await mo2InvalidateStateCache(env,{ok:true});
+  const sent=await postDiscord(env,mo2Receipt('WEEKLY HOUSING • '+md(d.property),d,mo2Signed(d.bankDelta),'',md(d.reason)+' · '+d.scheduledFor));
+  await env.DB.prepare('UPDATE mo_events SET discord_status=? WHERE id=?').bind(sent?'posted':'failed',ref).run();
+ }
+}
+
 async function fieldAlertsRead(env,origin){
  const weekly=await weeklyBook(env);
  await moIronEnsure(env);
  const pending=await env.DB.prepare(`SELECT json_extract(e.details_json,'$.payee') AS payee
  FROM mo_events e WHERE e.action='container' AND NOT EXISTS
  (SELECT 1 FROM mo_iron_events i WHERE i.source_id='container:'||e.id)`).all();
- return json({ok:true,weekly,records:pending.results||[]},200,origin);
+ return json({ok:true,housing:await housingPlans(env),weekly,records:pending.results||[]},200,origin);
 }
 async function fieldRead(env,origin){
  await moIronEnsure(env);
@@ -1030,7 +1120,7 @@ async function fieldRead(env,origin){
  FROM mo_events e LEFT JOIN mo_iron_events i ON i.source_id='container:'||e.id
  WHERE e.action IN ('handoff','container','housing') ORDER BY e.rowid DESC`).all()).results||[];
  const weekly=await weeklyBook(env);
- return json({ok:true,weekly,...await dHolders(env),records:records.map(r=>({...JSON.parse(r.details_json),status:r.payment_status,created:r.created_at,reimbursement:r.reimbursement,signed:r.signed}))},200,origin);
+ return json({ok:true,housing:await housingPlans(env),weekly,...await dHolders(env),records:records.map(r=>({...JSON.parse(r.details_json),status:r.payment_status,created:r.created_at,reimbursement:r.reimbursement,signed:r.signed}))},200,origin);
 }
 async function fieldWrite(env,b,origin){
  if(['handover','reimburse'].includes(b.action))return holderMove(env,b,origin);
@@ -2598,7 +2688,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.1';
+const MO_RELEASE='2026.12.30.2';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3172,6 +3262,7 @@ async function honours(env,b,origin){
 async function deskAdmin(env,b,origin){
  assert(env.TIFF_PASSWORD,'The Donna’s key has not been set in Cloudflare.',503);
  assert(typeof b.password==='string'&&b.password===env.TIFF_PASSWORD,'The door stays shut. Check your password.',403);
+ if(b.action==='housing_schedule')return housingAdmin(env,b,origin);
  if(['weekly_plan','weekly_paid'].includes(b.action))return weeklyWrite(env,b,origin);
  const p=await deskLoad(env),map=await moMemberAliasMap(env);
  const member=b.member?moAliasDisplay(mo2Text(b.member,80,'Member',true),map):'';
@@ -3187,7 +3278,7 @@ async function deskAdmin(env,b,origin){
  }
  if(b.action==='read'){
   assert([1,7,30,90].includes(b.days),'Choose an activity period');
-  return json({ok:true,weekly:await weeklyBook(env),policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
+  return json({ok:true,housing:await housingPlans(env,true),weekly:await weeklyBook(env),policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
    goods:Object.fromEntries(Object.keys(MO_SHOP_PRICES).map(k=>[k,MO_SKU_LABELS[k]])),
    activity:await deskActivity(env,b.days,map)},200,origin);
  }
@@ -3220,7 +3311,7 @@ export default {
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
-    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
+    if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,weeklyHousing:true,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
     const routes={'/api/v2/field-alerts':'GET','/api/v2/field':'GET','/api/v2/field-save':'POST',"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
@@ -3234,7 +3325,7 @@ export default {
       "/api/v2/megan-heists":"GET","/api/v2/megan-heist-save":"POST","/api/v2/megan-heist-delete":"POST","/api/v2/ana-garage":"GET","/api/v2/ana-garage-save":"POST","/api/v2/ana-garage-delete":"POST","/api/v2/ana-garage-category":"POST"};
     if(!routes[path])return json({ok:false,error:"Route not found"},404,origin);
     if(request.method!==routes[path])return json({ok:false,error:"Method not allowed"},405,origin);
-    if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
+    if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,weeklyHousing:true,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
       if(path==='/api/v2/field-alerts')return await fieldAlertsRead(env,origin);
@@ -3359,7 +3450,7 @@ export default {
     // on ten-minute UTC marks. Change Cloudflare Cron to */10 * * * *
     // to also avoid the other nine scheduled Worker invocations.
     if(controller?.cron==='* * * * *' && new Date().getUTCMinutes()%10!==0)return;
-    const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env)]);
+    const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env),billHousing(env)]);
     if(ctx?.waitUntil)ctx.waitUntil(task);
     const settled=await task;
     for(const result of settled)if(result.status==='rejected')console.error('Midnight Order scheduled check failed',String(result.reason));

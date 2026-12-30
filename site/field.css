@@ -17,3 +17,12 @@ button.fl-alert{cursor:pointer;width:100%}
 .fl-alert .fl-row{padding:6px 0}
 #fl-alerts:empty,#fl-alerts[hidden]{display:none}
 @media(max-width:920px){.fl-layout{grid-template-columns:minmax(0,1fr)}}
+#rent-office .rent-item{padding:14px;border:1px solid #5c486a;border-radius:10px;display:grid;gap:6px;background:#17121e;overflow-wrap:anywhere}
+#rent-office .fl-tools{justify-content:flex-start}
+#rent-office [data-mode=cancel]{color:#ffc5c5;border-color:#804857}
+#rent-office small,.rent-summary small{color:#cbc0d6}
+#rent-office .rent-form output{display:block;color:#a2e4c4;font-weight:700;padding:12px 0}
+#rent-office .rent-form{display:grid;gap:12px}
+.rent-summary{gap:6px}
+.rent-summary .fl-row{padding:8px 0}
+.rent-summary strong{color:#f6ce94}

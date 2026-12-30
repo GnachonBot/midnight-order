@@ -26,7 +26,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    if(change){
     const result=await request(change);
     if(change.action==='bonus')ref=makeRef();
-    notify(result.alreadyProcessed?'Already recorded.':result.discordPosted?'Filed and sent to Discord.':'Filed. Discord delivery failed.','info');
+    notify(result.scheduleSaved?'Housing schedule saved.':result.alreadyProcessed?'Already recorded.':result.discordPosted?'Filed and sent to Discord.':'Filed. Discord delivery failed.','info');
     if(change.action==='bonus'||change.action==='weekly_paid')void refresh(false);
    }
    if(!root.isConnected||key!==password)return;
@@ -37,7 +37,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
   }catch(e){alert.textContent=e.message==='Route not found'?'The office is waiting for the new Worker.':e.message;}
   finally{busy=false;}
  }
- function draw({weekly,jobs,goods,groups={},policy:p,activity:a,window:w}){
+ function draw({housing,weekly,jobs,goods,groups={},policy:p,activity:a,window:w}){
   const allowances={...goods,...groups};
   const names=Object.fromEntries(a.members.map(m=>[m.name,m.name]));
   const target='<label>Applies to<select name="scope"><option value="family">Everyone · per person</option><option value="one">One member</option></select></label><label hidden>Member<input name="member" list="op-names" maxlength="80" disabled></label>';
@@ -45,6 +45,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
   root.innerHTML=header+`
   <div class="op-row"><p>My word stands until I lift it. A personal order takes priority over a family rule. — Tiff</p><button id="op-close">Lock room</button></div>
   <p role="alert"></p>
+  ${housing?'<section id="rent-office" class="fl-office"></section>':''}
   ${weekly?`<section class="fl-office"><h2>Weekly cash dues</h2>
   <p>Weeks start Monday at 00:00 UTC. The first schedule starts this week. Edits apply next Monday. Unpaid weeks stay on Overview.</p>
   <form id="op-dues"><label>Weekly cash per member ($)<input name="rate" type="number" min="0" step=".01" required value="${(weekly.plan?.amountCents||0)/100}"></label>
@@ -88,6 +89,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    <label>Reason<input name="reason" maxlength="100" required></label></div>
    <p>Hand over the cash first. This entry deducts it from the joint bank and sends a receipt to Discord.</p><button>Review bonus</button></form>`;
   find('close').onclick=lock;
+  if(housing)rentOffice(root,housing,load);
   if(weekly){
    find('dues').onsubmit=e=>{
     e.preventDefault();const f=e.target.elements,amount=Number(f.rate.value),members=f.roster.value.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
