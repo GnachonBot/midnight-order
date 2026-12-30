@@ -108,6 +108,7 @@ function statusPill(s){return `<span class="status-pill ${esc(s||'na')}">${({pai
 function jobName(e){
   if(e.action==='handoff'||e.action==='container')return e.action==='handoff'?'Gang hand-off':'Container run';
   if(e.action==='housing')return 'Housing · '+(e.details?.property||'Expense');
+  if(e.action==='weekly_skip'||e.action==='weekly_restore')return e.details?.reason||'Weekly dues adjustment';
   if(e.action==='weekly_plan')return 'Weekly dues schedule';
   if(e.action==='weekly_paid')return 'Weekly dues · '+(e.details?.week||'Paid');
   if(e.details?.mission)return 'Mission issue · '+e.details.mission;
@@ -1299,7 +1300,7 @@ async function loadVaultOverview(root){
     if(!root.isConnected)return;
     if(!Number.isSafeInteger(vault.balance)||!Array.isArray(vault.events))throw Error('Balance unavailable');
     balance.textContent=fmt(vault.balance)+' D';
-    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.5';
+    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.6';
     const next=vault.lastCollection?.due_at;
     slot('vault-next').textContent=!next?'No collection recorded':
       Date.parse(next)<=Date.now()?'Collection due now':'Next collection · '+date(next);
@@ -2858,7 +2859,7 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&['greenhouse','medical'].includes(S.view)));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
-const SITE_RELEASE='2026.12.30.5';
+const SITE_RELEASE='2026.12.30.6';
 function showRelease(state){
   const box=$('release-status');
   if(!box)return;

@@ -972,31 +972,80 @@ const WEEK_MS=604800000;
 function weekStart(t=Date.now()){
  const d=new Date(t);d.setUTCHours(0,0,0,0);return +d-((d.getUTCDay()+6)%7)*86400000;
 }
-async function weeklyBook(env){
- const rows=(await env.DB.prepare("SELECT details_json FROM mo_events WHERE action IN ('weekly_plan','weekly_paid') ORDER BY rowid").all()).results||[];
- const plans=[],settled=new Map(),due=[],week=weekStart();
+const duesZones=['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','America/Anchorage','Pacific/Honolulu','America/Puerto_Rico','Europe/London','UTC'];
+const duesClocks=new Map();
+function duesLocal(ms,zone){
+ if(!duesClocks.has(zone))duesClocks.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}));
+ const p=Object.fromEntries(duesClocks.get(zone).formatToParts(ms).map(x=>[x.type,x.value]));
+ return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
+}
+// Compare the offsets on either side of a clock change. Use the earlier occurrence
+// in autumn and advance by the missing hour in spring.
+function duesInstant(wall,zone){
+ if(!zone||zone==='UTC')return wall;
+ const choices=[wall-86400000,wall+86400000].map(t=>wall+t-duesLocal(t,zone)).sort((a,b)=>a-b);
+ return choices.find(t=>duesLocal(t,zone)===wall)??choices[1];
+}
+const dueStamp=t=>'<t:'+Math.floor(t/1000)+':F>';
+const duesDay=t=>new Date(t).toISOString().slice(0,10);
+async function weeklyBook(env,office=false,all=false){
+ const rows=(await env.DB.prepare("SELECT details_json FROM mo_events WHERE action IN ('weekly_plan','weekly_paid','weekly_skip','weekly_restore') ORDER BY rowid").all()).results||[];
+ const plans=[],settled=new Map(),due=[],upcoming=[],now=Date.now(),week=weekStart(now);
  for(const r of rows){
   const d=JSON.parse(r.details_json);
   if(d.action==='weekly_plan')plans.push(d);else settled.set(d.relatedId,d);
  }
  const latest=plans.at(-1);
- for(let i=0;i<plans.length;i++){
+ let end=Infinity,nextAt=null,lastAt=null;
+ for(let i=plans.length-1;i>=0;i--){
   const plan=plans[i];
-  for(let w=plan.start;w<=week&&w<(plans[i+1]?.start??Infinity);w+=WEEK_MS){
+  if(plan.members.length)for(let w=plan.start;;w+=WEEK_MS){
+   const at=duesInstant(w,plan.zone);
+   if(at>=end)break;
+   const future=at>now;
+   if(future)nextAt=at;
+   else lastAt=Math.max(lastAt??0,at);
    for(const [index,member] of plan.members.entries()){
-    const key=plan.id+'/'+w+'/'+index;
-    const paid=settled.get(key);
-    if(!paid||w===week)due.push({key,member,week:new Date(w).toISOString().slice(0,10),amount:plan.amountCents,paidBy:paid?.actor||''});
+    const key=plan.id+'/'+w+'/'+index,entry=settled.get(key);
+    const paidBy=entry?.action==='weekly_paid'?entry.actor:'';
+    const skippedBy=entry?.action==='weekly_skip'?entry.actor:'';
+    (future?upcoming:due).push({key,member,week:duesDay(w),at,amount:plan.amountCents,paidBy,skippedBy,
+     skipReason:skippedBy?entry.notes:'',last:entry?.id||''});
    }
+   if(future)break;
   }
+  end=Math.min(end,plan.replaceFrom??plan.start);
  }
- return {week,plan:latest||null,due};
+ due.sort((a,b)=>a.at-b.at);
+ const current=all?due:due.filter(x=>x.at===lastAt||(!x.paidBy&&(!x.skippedBy||office)));
+ return {week,plan:latest||null,due:current,upcoming,nextAt,lastAt,zones:duesZones};
+}
+function duesRoster(embed,heading,names){
+ // Wrap at whole names, respecting both the field and total message limits.
+ let space=5600-embed.title.length-embed.description.length-embed.fields.reduce((n,f)=>n+f.name.length+f.value.length,0);
+ let group;
+ for(let i=0;i<names.length;i++){
+  const label=md(names[i]);
+  if(space<label.length+120){embed.fields.push(F('More members',(names.length-i)+' more · full list in Tiff’s office'));break;}
+  if(!group||group.value.length+label.length+3>1024){
+   group=F(heading,label);embed.fields.push(group);space-=heading.length;
+  }else group.value+=' • '+label;
+  space-=label.length+3;
+ }
+ return embed;
+}
+function duesTotals(rows){
+ const total=list=>mo2Money(list.reduce((s,x)=>s+x.amount,0));
+ return [['Paid',rows.filter(x=>x.paidBy)],['Skipped',rows.filter(x=>x.skippedBy)],['Outstanding',rows.filter(x=>!x.paidBy&&!x.skippedBy)]]
+  .map(([label,list])=>label+' · '+list.length+' · '+total(list)).join('\n');
 }
 async function weeklyWrite(env,b,origin){
- const book=await weeklyBook(env);
+ const book=await weeklyBook(env,true,true);
  const d={id:mo2NewId(b.id),actor:name(b.actor||'Tiff'),kind:'stock',action:b.action,status:'na',amountCents:0};
  const duplicate=await mo2Existing(env,d.id);if(duplicate)return mo2Duplicate(duplicate,d.id,origin);
- let summary,check;
+ let summary,check,embed;
+ const signed=[F('Signed by',md(d.actor),true),F('Reference',d.id,true)];
+ const latestGuard="COALESCE((SELECT id FROM mo_events WHERE action='weekly_plan' ORDER BY rowid DESC LIMIT 1),'')=?";
  if(b.action==='weekly_plan'){
   const map=await moMemberAliasMap(env);
   assert(Array.isArray(b.members)&&b.members.length<=100,'Enter up to 100 members');
@@ -1004,19 +1053,87 @@ async function weeklyWrite(env,b,origin){
   assert(new Set(d.members.map(moNameKey)).size===d.members.length,'Remove duplicate members or aliases.');
   d.amountCents=mo2Cents(b.amount);
   assert((d.members.length&&d.amountCents>0)||(!d.members.length&&!d.amountCents),'Set an amount and names, or use zero and no names to pause.');
-  d.start=book.week+(book.plan?WEEK_MS:0);
+  if(b.zone!==undefined){
+   assert(duesZones.includes(b.zone),'Select a supported time zone.');
+   d.zone=b.zone;d.replaceFrom=Date.now()+1;
+   d.start=d.replaceFrom;
+   if(d.members.length){
+    const local=b.date+'T'+b.time;
+    assert(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local),'Select a date and time.');
+    d.start=Date.parse(local+':00Z');
+    assert(Number.isFinite(d.start)&&new Date(d.start).toISOString().slice(0,16)===local,'Invalid date or time.');
+    const first=duesInstant(d.start,d.zone);
+    assert(duesLocal(first,d.zone)===d.start,'This time does not exist on the selected day. Choose another time.');
+    assert(first>=d.replaceFrom,'Choose a first deadline in the future.');
+   }
+  }else{
+   assert(!book.plan?.zone,'Refresh the office to set a time zone.',409);
+   d.start=book.week+(book.plan?WEEK_MS:0);
+  }
   assert(b.previous===(book.plan?.id||''),'Refresh the office before changing dues.',409);
-  check={guard:"COALESCE((SELECT id FROM mo_events WHERE action='weekly_plan' ORDER BY rowid DESC LIMIT 1),'')=?",args:[b.previous]};
-  summary=mo2Money(d.amountCents)+' per member from '+new Date(d.start).toISOString().slice(0,10)+' · '+d.members.length+' members';
+  check={guard:latestGuard,args:[b.previous]};
+  const first=duesInstant(d.start,d.zone);
+  summary=d.members.length?mo2Money(d.amountCents)+' per member from '+duesDay(d.start)+' · '+d.members.length+' members':'Weekly cash dues paused';
+  embed=baseEmbed(d.members.length?'WEEKLY CASH DUES • SCHEDULE SET':'WEEKLY CASH DUES • PAUSED',0x9460b3,[
+   ...signed,F('Joint cash','No change · only confirmed payments credit the bank'),
+   ...(d.members.length?[F('First deadline',dueStamp(first)),F('Repeats every week',new Date(d.start).toLocaleDateString('en-US',{weekday:'long',timeZone:'UTC'})+' · '+new Date(d.start).toISOString().slice(11,16)+' · '+(d.zone||'UTC')),
+    F('Expected per cycle',d.members.length+' × '+money(d.amountCents)+' = '+money(d.members.length*d.amountCents))]:[])
+  ],'Previous unpaid dues remain outstanding.');
+  duesRoster(embed,'Members',d.members);
  }else{
-  const invoice=book.due.find(x=>x.key===b.key&&!x.paidBy);
-  assert(invoice&&b.confirmed===true,'Payment already recorded or no longer due.',409);
-  Object.assign(d,{kind:'bank',relatedId:b.key,person:invoice.member,week:invoice.week,amountCents:invoice.amount,bankDelta:invoice.amount,status:'paid'});
-  summary=invoice.member+' · '+invoice.week+' · Received '+mo2Money(invoice.amount);
-  check={guard:"NOT EXISTS(SELECT 1 FROM mo_events WHERE action='weekly_paid' AND related_id=?)",args:[b.key]};
+  const paid=b.action==='weekly_paid',restore=b.action==='weekly_restore';
+  const rows=paid?book.due:[...book.due,...book.upcoming];
+  const invoice=rows.find(x=>x.key===b.key&&!x.paidBy&&Boolean(x.skippedBy)===restore);
+  assert(invoice&&b.confirmed===true,'This due has changed. Refresh the office.',409);
+  Object.assign(d,{relatedId:b.key,person:invoice.member,week:invoice.week,dueAt:invoice.at,duesCents:invoice.amount});
+  if(paid)Object.assign(d,{kind:'bank',amountCents:invoice.amount,bankDelta:invoice.amount,status:'paid'});
+  if(!paid&&!restore)d.notes=mo2Text(b.reason,180,'Skip reason',true);
+  const verb=paid?'PAID':restore?'SKIP UNDONE':'SKIPPED';
+  summary=invoice.member+' · '+invoice.week+' · '+verb+' · '+money(invoice.amount);
+  check={guard:latestGuard+" AND COALESCE((SELECT id FROM mo_events WHERE action IN ('weekly_paid','weekly_skip','weekly_restore') AND related_id=? ORDER BY rowid DESC LIMIT 1),'')=?",args:[book.plan.id,b.key,invoice.last]};
+  const cycle=rows.filter(x=>x.at===invoice.at).map(x=>x===invoice?{...x,paidBy:paid?d.actor:'',skippedBy:!paid&&!restore?d.actor:''}:x);
+  embed=baseEmbed('WEEKLY CASH DUES • '+verb,paid?0xd4af37:0x9460b3,[
+   F('Member',md(d.person),true),F('Cash due',money(invoice.amount),true),F('Deadline',dueStamp(invoice.at)),
+   F('Joint cash',paid?mo2Signed(d.bankDelta):'No change'),...(d.notes?[F('Reason',md(d.notes))]:[]),
+   F('This cycle',duesTotals(cycle)),...(book.nextAt?[F('Next scheduled deadline',dueStamp(book.nextAt===invoice.at?duesInstant(Number(invoice.key.split('/')[1])+WEEK_MS,book.plan.zone):book.nextAt))]:[]),...signed
+  ],paid?'Cash received and credited.':restore?'This member owes the amount again.':'One date only. Future weeks are unchanged.');
+  duesRoster(embed,'Still to pay',cycle.filter(x=>!x.paidBy&&!x.skippedBy).map(x=>x.member));
  }
  d.reason=summary;check.message='Dues changed. Reopen the office to review the ledger.';
- return mo2Mutation(env,()=>mo2Commit(env,d,[],mo2Receipt('Weekly dues',d,d.bankDelta?mo2Signed(d.bankDelta):'Schedule only','',md(summary)),origin,check));
+ return mo2Mutation(env,()=>mo2Commit(env,d,[],embed,origin,check));
+}
+async function weeklyDispatch(env){
+ if(!env.DB||!env.DISCORD_WEBHOOK_URL)return;
+ const row=await env.DB.prepare("SELECT details_json FROM mo_events WHERE action='weekly_plan' ORDER BY rowid DESC LIMIT 1").first();
+ if(!row)return;
+ const plan=JSON.parse(row.details_json);
+ if(!plan.zone||!plan.members.length)return;
+ const now=Date.now();
+ let wall=plan.start+Math.floor((duesLocal(now,plan.zone)-plan.start)/WEEK_MS)*WEEK_MS;
+ if(duesInstant(wall,plan.zone)>now)wall-=WEEK_MS;
+ if(wall<plan.start)return;
+ const at=duesInstant(wall,plan.zone);
+ await env.DB.prepare('CREATE TABLE IF NOT EXISTS mo_dues_notices(deadline INTEGER PRIMARY KEY,claimed INTEGER)').run();
+ const claimed=await env.DB.prepare('INSERT OR IGNORE INTO mo_dues_notices(deadline,claimed) VALUES(?,?)').bind(at,now).run();
+ if(!claimed.meta.changes)return;
+ let sent=false;
+ try{
+  const book=await weeklyBook(env);
+  if(book.plan?.id!==plan.id)return;
+  const cycle=book.due.filter(x=>x.at===at),late=book.due.filter(x=>x.at<at&&!x.paidBy&&!x.skippedBy);
+  const unpaid=cycle.filter(x=>!x.paidBy&&!x.skippedBy);
+  const embed=baseEmbed('WEEKLY CASH DUES • '+(unpaid.length?'DUE NOW':'SETTLED'),unpaid.length?0xe24a4a:0xd4af37,[
+   F('Deadline',dueStamp(at)),F('Per member',money(plan.amountCents),true),F('Schedule set by',md(plan.actor),true),
+   F('This cycle',duesTotals(cycle)),F('Older unpaid dues',late.length+' · '+money(late.reduce((n,x)=>n+x.amount,0))),
+   F('Next deadline',dueStamp(book.nextAt)),F('Schedule reference',plan.id)
+  ],'Confirm cash in Tiff’s Operation Room. No automatic bank credit.');
+  duesRoster(embed,'Outstanding',unpaid.map(x=>x.member));
+  duesRoster(embed,'Paid',cycle.filter(x=>x.paidBy).map(x=>x.member));
+  duesRoster(embed,'Skipped',cycle.filter(x=>x.skippedBy).map(x=>x.member+' — '+x.skipReason));
+  sent=await postDiscord(env,embed);
+ }finally{
+  if(!sent)await env.DB.prepare('DELETE FROM mo_dues_notices WHERE deadline=? AND claimed=?').bind(at,now).run();
+ }
 }
 // Wall-clock milliseconds represent London calendar fields, independent of GMT/BST.
 const housingClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -2549,7 +2666,7 @@ async function mo4DeleteReport(env,body,origin){
       const parent=await env.DB.prepare('SELECT * FROM mo_events WHERE id=?').bind(row.related_id).first();
       if(parent&&parent.action!=='deleted')row=parent;
     }
-    assert(!['weekly_paid','weekly_plan','container'].includes(row.action),'Linked dues and container records cannot be deleted.',409);
+    assert(!['weekly_paid','weekly_plan','weekly_skip','weekly_restore','container'].includes(row.action),'Linked dues and container records cannot be deleted.',409);
   }else{
     row=await env.DB.prepare('SELECT * FROM reports WHERE id=?').bind(requested).first();
     scope='legacy';
@@ -2748,7 +2865,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.5';
+const MO_RELEASE='2026.12.30.6';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3365,7 +3482,7 @@ async function deskAdmin(env,b,origin){
  assert(env.TIFF_PASSWORD,'The Donna’s key has not been set in Cloudflare.',503);
  assert(typeof b.password==='string'&&b.password===env.TIFF_PASSWORD,'The door stays shut. Check your password.',403);
  if(b.action==='housing_schedule')return housingAdmin(env,b,origin);
- if(['weekly_plan','weekly_paid'].includes(b.action))return weeklyWrite(env,b,origin);
+ if(['weekly_plan','weekly_paid','weekly_skip','weekly_restore'].includes(b.action))return weeklyWrite(env,b,origin);
  const p=await deskLoad(env),map=await moMemberAliasMap(env);
  const member=b.member?moAliasDisplay(mo2Text(b.member,80,'Member',true),map):'';
  if(['bulletin','unseal','seal','birthday','trust'].includes(b.action))return homeAdmin(env,b,origin,member);
@@ -3380,7 +3497,7 @@ async function deskAdmin(env,b,origin){
  }
  if(b.action==='read'){
   assert([1,7,30,90].includes(b.days),'Choose an activity period');
-  return json({ok:true,housing:await housingPlans(env,true),weekly:await weeklyBook(env),policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
+  return json({ok:true,housing:await housingPlans(env,true),weekly:await weeklyBook(env,true),policy:p,window:deskWindow(p),jobs:deskJobs,groups:{[JOINT_POOL]:JOINT_LABEL},
    goods:Object.fromEntries(Object.keys(MO_SHOP_PRICES).map(k=>[k,MO_SKU_LABELS[k]])),
    activity:await deskActivity(env,b.days,map)},200,origin);
  }
@@ -3552,7 +3669,7 @@ export default {
     // on ten-minute UTC marks. Change Cloudflare Cron to */10 * * * *
     // to also avoid the other nine scheduled Worker invocations.
     if(controller?.cron==='* * * * *' && new Date().getUTCMinutes()%10!==0)return;
-    const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env),billHousing(env)]);
+    const task=Promise.allSettled([mo3SendDueReminders(env),moCheckInventoryAlerts(env),billHousing(env),weeklyDispatch(env)]);
     if(ctx?.waitUntil)ctx.waitUntil(task);
     const settled=await task;
     for(const result of settled)if(result.status==='rejected')console.error('Midnight Order scheduled check failed',String(result.reason));

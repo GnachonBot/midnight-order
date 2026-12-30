@@ -8,17 +8,98 @@ function holderList(d){
 function holderOptions(d,min=1){
  return d.holders.filter(h=>h.amount>=min).map(h=>`<option value="${esc(h.member)}">${esc(h.member)} · ${fmt(h.amount)} D</option>`).join('');
 }
-function dueRows(weekly,office=false){
- return weekly.due.filter(x=>office||!x.paidBy).map(x=>`<div class="fl-row"><div><b>${esc(x.member)}</b> · ${cash(x.amount)}<small>Week of ${x.week} · ${x.paidBy?'Paid · '+esc(x.paidBy):'Unpaid'}</small></div>
- ${office&&!x.paidBy?'<button type="button" data-week-paid="'+esc(x.key)+'">Confirm received</button>':''}</div>`).join('');
+const duesClocks=new Map();
+function duesLocal(ms,zone){
+ if(!duesClocks.has(zone))duesClocks.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}));
+ const p=Object.fromEntries(duesClocks.get(zone).formatToParts(ms).map(x=>[x.type,x.value]));
+ return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);
+}
+// Compare the offsets on either side of a clock change. Use the earlier occurrence
+// in autumn and advance by the missing hour in spring.
+function duesInstant(wall,zone){
+ if(!zone||zone==='UTC')return wall;
+ const choices=[wall-86400000,wall+86400000].map(t=>wall+t-duesLocal(t,zone)).sort((a,b)=>a-b);
+ return choices.find(t=>duesLocal(t,zone)===wall)??choices[1];
+}
+function dueLocal(at){
+ return new Date(at).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+}
+function dueRows(weekly,office=false,future=false){
+ return (future?weekly.upcoming:weekly.due).filter(x=>office||(!x.paidBy&&!x.skippedBy)).map(x=>{
+  const state=x.paidBy?'Paid · '+esc(x.paidBy):x.skippedBy?'Skipped by '+esc(x.skippedBy)+' · '+esc(x.skipReason):future?'Upcoming':'Unpaid';
+  const button=(action,label)=>'<button type="button" data-dues="'+action+'" data-invoice="'+esc(x.key)+'">'+label+'</button>';
+  return '<div class="fl-row"><div><b>'+esc(x.member)+'</b> · '+cash(x.amount)+'<small>'+esc(x.at?dueLocal(x.at):x.week)+' · '+state+'</small></div>'+
+   (office&&!x.paidBy?'<div class="fl-tools">'+(x.skippedBy?button('restore','Undo skip'):(future?'':button('paid','Confirm received'))+button('skip','Skip this date'))+'</div>':'')+'</div>';
+ }).join('');
+}
+function duesOffice(w){
+ if(!w.zones)return '<p>Update the Worker to set a weekly deadline and skip members.</p>';
+ const local=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const zone=w.plan?.zone||(w.zones.includes(local)?local:'America/New_York');
+ const labels=['Eastern','Central','Mountain','Pacific','Arizona','Alaska','Hawaii','Puerto Rico','United Kingdom','UTC'];
+ const next=w.nextAt?new Date(duesLocal(w.nextAt,zone)).toISOString():'';
+ const unpaid=w.due.filter(x=>!x.paidBy&&!x.skippedBy);
+ const earlier=w.due.filter(x=>x.skippedBy&&x.at<w.lastAt);
+ const expected=w.upcoming.filter(x=>!x.skippedBy);
+ return `<p>${w.nextAt?'Next deadline · <b>'+esc(dueLocal(w.nextAt))+'</b> · '+cash(expected.reduce((s,x)=>s+x.amount,0))+' expected':'No upcoming deadline'}</p>
+ <form id="op-dues" class="rent-form">
+ <div class="rent-grid">
+ <label>Weekly cash per member ($)<input name="rate" type="number" min=".01" step=".01" required value="${(w.plan?.amountCents||0)/100||''}"></label>
+ <label>Schedule time zone<select name="zone" required>${w.zones.map((z,i)=>'<option value="'+esc(z)+'" '+(z===zone?'selected':'')+'>'+esc(labels[i]+' · '+z.replaceAll('_',' '))+'</option>').join('')}</select></label>
+ <label>First due date<input name="first" type="date" required value="${next.slice(0,10)}"></label>
+ <label>Due time in selected zone<input name="time" type="time" required value="${next.slice(11,16)}"></label></div>
+ <label>Members · one per line<textarea name="roster" rows="4" required>${esc((w.plan?.members||[]).join('\n'))}</textarea></label>
+ <output aria-live="polite"></output>
+ <small>Repeats every seven days in the selected time zone. Everyone sees their own local time. Saving replaces future dates and their skips. Existing dues stay on the books.</small>
+ <div class="fl-tools"><button>Save weekly schedule</button>${w.nextAt?'<button type="button" id="op-pause-dues">Pause future dues</button>':''}</div></form>
+ <h3>Outstanding · ${cash(unpaid.reduce((s,x)=>s+x.amount,0))}</h3>
+ <small>Confirm only cash already received. Skip excuses one person for one date without changing joint cash.</small>
+ ${dueRows({...w,due:w.due.filter(x=>!earlier.includes(x))},true)||'<p>No payments due.</p>'}
+ ${earlier.length?'<details><summary>Previous skips · '+earlier.length+'</summary>'+dueRows({due:earlier},true)+'</details>':''}
+ ${w.nextAt?'<details><summary>Next deadline · skip members in advance</summary>'+dueRows(w,true,true)+'</details>':''}`;
+}
+function bindDues(root,w,save){
+ const form=root.querySelector('#op-dues');
+ if(!form)return;
+ const f=form.elements,out=form.querySelector('output');
+ const submit=body=>save({...body,id:makeRef(),actor:document.getElementById('rp-name').value.trim()||'Tiff'});
+ const schedule=()=>({action:'weekly_plan',previous:w.plan?.id||'',zone:f.zone.value,time:f.time.value,date:f.first.value,amount:Number(f.rate.value),members:f.roster.value.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean)});
+ function preview(){
+  const b=schedule();
+  out.textContent='Choose a date and time to preview the deadline.';
+  if(!b.date||!b.time)return false;
+  const wall=Date.parse(b.date+'T'+b.time+':00Z'),at=duesInstant(wall,b.zone);
+  if(duesLocal(at,b.zone)!==wall||at<=Date.now()){
+   out.textContent='Choose a valid future time in the selected zone.';return false;
+  }
+  out.textContent='Every '+new Date(wall).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long'})+' at '+b.time+' · '+b.zone+'\nFirst deadline in your time · '+dueLocal(at)+'\n'+b.members.length+' members · '+cash(Math.round(b.amount*100)*b.members.length)+' per week';
+  return true;
+ }
+ form.oninput=preview;preview();
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(preview()&&confirm(out.textContent+'\nReplace future dates and any future skips? Existing dues are unchanged.'))submit(schedule());
+ };
+ const pause=root.querySelector('#op-pause-dues');
+ if(pause)pause.onclick=()=>{if(confirm('Pause future dues? Existing unpaid cash stays due.'))submit({...schedule(),members:[],amount:0});};
+ root.querySelectorAll('[data-invoice]').forEach(btn=>btn.onclick=()=>{
+  const x=[...w.due,...w.upcoming].find(item=>item.key===btn.dataset.invoice);
+  const action=btn.dataset.dues,detail=x.member+' · '+cash(x.amount)+' · '+dueLocal(x.at);
+  let reason='';
+  if(action==='skip'){
+   reason=prompt('Skip only this date? '+detail+'\nEnter a reason for Discord (180 characters max).')?.trim();
+   if(!reason)return;
+  }else if(!confirm(detail+(action==='paid'?'\nConfirm cash received and credit joint cash?':'\nUndo this skip and make the amount payable again?')))return;
+  submit({action:'weekly_'+action,key:x.key,reason,confirmed:true});
+ });
 }
 async function fieldAlerts(box){
  try{
   const {weekly,records:pending,housing}=await api('field-alerts');
   if(!box.isConnected)return;
-  const unpaid=weekly.due.filter(x=>!x.paidBy);
+  const unpaid=weekly.due.filter(x=>!x.paidBy&&!x.skippedBy);
 
-  box.innerHTML=(unpaid.length?`<section class="fl-alert"><b>Weekly dues outstanding · ${cash(unpaid.reduce((s,x)=>s+x.amount,0))}</b>
+  box.innerHTML=(weekly.nextAt?'<section class="fl-alert">Next weekly dues · <b>'+esc(dueLocal(weekly.nextAt))+'</b> · '+cash(weekly.plan.amountCents)+' per member</section>':'')+(unpaid.length?`<section class="fl-alert"><b>Weekly dues outstanding · ${cash(unpaid.reduce((s,x)=>s+x.amount,0))}</b>
   ${dueRows(weekly)}<button class="small-link" data-go="operations">Confirm in Tiff’s office ↗</button></section>`:'')+
   (pending.length?`<button class="fl-alert" data-go="container">Container reimbursements · ${fmt(pending.length*6000)} D due to ${pending.map(r=>esc(r.payee)).join(', ')} ↗</button>`:'');
   if(housing?.length)box.insertAdjacentHTML('beforeend',rentSummary(housing));

@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.5');
+  assert.equal(live.stateCacheVersion,'2026.12.30.6');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.5');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.6');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.5');
+  assert.equal(r.body.workerBuild,'2026.12.30.6');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4609,4 +4609,68 @@ test('Job dossier launch selects the requested job or report in the ledger edito
   assert.ok(html.includes('<h2>'+title+'</h2>'));
   assert.match(html,/value="job1" selected/);
  }
+});
+
+test('Office dues use Eastern wall time through DST, skip one date, restore and send one detailed deadline alert',async()=>{
+ const original=Date.now;
+ let now=Date.parse('2027-03-04T13:00Z');
+ Date.now=()=>now;
+ const book=async()=>(await call('/api/v2/field-alerts')).body.weekly;
+ const admin=b=>call('/api/v2/operations',{actor:'Tiff RP',id:rid(),password:env.TIFF_PASSWORD,...b});
+ const tick=()=>worker.scheduled({cron:'*/10 * * * *'},env,{waitUntil(){}});
+ try{
+  const old=await book(),before=(await s()).bank.balanceCents;
+  const plan={action:'weekly_plan',previous:old.plan.id,zone:'America/New_York',date:'2027-03-07',time:'18:30',members:['Test Ana','Test Rick'],amount:125};
+  assert.equal((await admin({...plan,date:'2027-03-14',time:'02:30'})).status,422);
+  assert.equal((await admin({...plan,zone:'Mars'})).status,422);
+  const saved=await admin(plan);
+  assert.equal(saved.status,200,JSON.stringify(saved.body));
+  assert.match(JSON.stringify(posted.at(-1)),/America\/New_York/);
+  assert.match(JSON.stringify(posted.at(-1)),/Test Ana/);
+  const b=await book();
+  assert.equal(b.nextAt,Date.parse('2027-03-07T23:30Z'));
+  assert.deepEqual(b.due.map(x=>x.key),old.due.map(x=>x.key));
+  const skip={action:'weekly_skip',confirmed:true,key:b.upcoming[0].key,reason:'Away this week'};
+  assert.equal((await admin({...skip,password:'wrong'})).status,403);
+  assert.equal((await admin(skip)).status,200);
+  assert.match(JSON.stringify(posted.at(-1)),/Away this week/);
+  assert.equal((await admin(skip)).status,409);
+  assert.equal((await admin({...skip,action:'weekly_restore'})).status,200);
+  assert.equal((await admin(skip)).status,200);
+  now=b.nextAt;
+  const n=posted.length;
+  await tick();await tick();
+  const reminders=posted.slice(n).filter(x=>x.embeds[0].title.includes('WEEKLY CASH DUES'));
+  assert.equal(reminders.length,1);
+  assert.match(JSON.stringify(reminders),/Away this week/);
+  assert.match(JSON.stringify(reminders),/Test Rick/);
+  assert.match(JSON.stringify(reminders),/<t:\d+:F>/);
+  const active=await book();
+  assert.equal(active.nextAt,Date.parse('2027-03-14T22:30Z'));
+  assert.equal(active.due.find(x=>x.key===skip.key).skippedBy,'Tiff RP');
+  assert.equal((await admin({...skip,action:'weekly_paid'})).status,409);
+  assert.equal((await s()).bank.balanceCents,before);
+  const pay={action:'weekly_paid',confirmed:true,key:b.upcoming[1].key};
+  assert.equal((await admin(pay)).status,200);
+  assert.equal((await admin(pay)).status,409);
+  assert.equal((await s()).bank.balanceCents,before+12500);
+  now=active.nextAt;
+  assert.equal((await book()).due.filter(x=>x.at===now&&!x.skippedBy).length,2);
+  assert.equal((await admin({...plan,previous:b.plan.id,amount:0,members:[]})).status,200);
+  assert.equal((await book()).nextAt,null);
+ }finally{Date.now=original;}
+});
+
+test('Dues editor preserves the selected clock and Overview excludes skips',async()=>{
+ const script=readFileSync(new URL('../site/field.js',import.meta.url),'utf8');
+ const at=Date.parse('2027-11-07T05:30Z');
+ const weekly={zones:['America/New_York'],nextAt:at,plan:{zone:'America/New_York',amountCents:500,members:['Ana']},upcoming:[],due:[{member:'Excused RP',at,skippedBy:'Tiff',key:'skip',amount:500},{member:'Owes RP',at,key:'pay',amount:500}]};
+ const {duesOffice,fieldAlerts,duesInstant}=Function('api','esc','cash',script+';return {duesOffice,fieldAlerts,duesInstant}')(async()=>({weekly,records:[]}),String,String);
+ assert.equal(duesInstant(Date.parse('2027-11-07T01:30Z'),'America/New_York'),at);
+ const html=duesOffice(weekly);
+ assert.match(html,/value="01:30"/);
+ assert.match(html,/value="2027-11-07"/);
+ assert.match(html,/Undo skip/);
+ const box={isConnected:true};
+ await fieldAlerts(box);assert.match(box.innerHTML,/Owes RP/);assert.doesNotMatch(box.innerHTML,/Excused RP/);
 });

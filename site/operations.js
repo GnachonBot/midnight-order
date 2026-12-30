@@ -47,11 +47,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
   <p role="alert"></p>
   ${housing?'<section id="rent-office" class="fl-office"></section>':''}
   ${weekly?`<section class="fl-office"><h2>Weekly cash dues</h2>
-  <p>Weeks start Monday at 00:00 UTC. The first schedule starts this week. Edits apply next Monday. Unpaid weeks stay on Overview.</p>
-  <form id="op-dues"><label>Weekly cash per member ($)<input name="rate" type="number" min="0" step=".01" required value="${(weekly.plan?.amountCents||0)/100}"></label>
-  <label>Members · one per line<textarea name="roster" rows="4">${esc((weekly.plan?.members||[]).join('\n'))}</textarea></label>
-  <button>Set weekly dues</button></form><small>To pause, clear the names and enter 0. Confirm only cash already received. Each confirmation credits the bank once.</small>
-  ${dueRows(weekly,true)||'<p>No payments due.</p>'}</section>`:''}
+  ${duesOffice(weekly)}</section>`:''}
   <datalist id="op-names">${options(names)}</datalist>
   <div class="op-grid">
    <form id="op-stock"><small>01 / THE COUNTER</small><h2>Shop allowances</h2>${target}
@@ -90,16 +86,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    <p>Hand over the cash first. This entry deducts it from the joint bank and sends a receipt to Discord.</p><button>Review bonus</button></form>`;
   find('close').onclick=lock;
   if(housing)rentOffice(root,housing,load);
-  if(weekly){
-   find('dues').onsubmit=e=>{
-    e.preventDefault();const f=e.target.elements,amount=Number(f.rate.value),members=f.roster.value.split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
-    if(confirm('Set '+cash(Math.round(amount*100))+' per week for '+members.length+' members '+(weekly.plan?'from next Monday':'starting this week')+'?'))load({action:'weekly_plan',actor:document.getElementById('rp-name').value.trim()||'Tiff',previous:weekly.plan?.id||'',members,amount,id:makeRef()});
-   };
-   root.querySelectorAll('[data-week-paid]').forEach(btn=>btn.onclick=()=>{
-    const row=weekly.due.find(x=>x.key===btn.dataset.weekPaid);
-    if(confirm('Confirm '+cash(row.amount)+' received from '+row.member+' for '+row.week+'? This credits joint cash.'))load({action:'weekly_paid',actor:document.getElementById('rp-name').value.trim()||'Tiff',id:makeRef(),key:row.key,confirmed:true});
-   });
-  }
+  if(weekly)bindDues(root,weekly,load);
   const letter=makeRef();
   find('letter').onsubmit=e=>{e.preventDefault();load({action:'bulletin',id:letter,message:e.target.querySelector('textarea').value});};
   find('trust').onsubmit=e=>{e.preventDefault();const member=e.target.elements.member.value.trim();if(confirm('Award Trusted by the Donna to '+member+'?'))load({action:'trust',member});};

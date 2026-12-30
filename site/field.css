@@ -26,3 +26,10 @@ button.fl-alert{cursor:pointer;width:100%}
 .rent-summary{gap:6px}
 .rent-summary .fl-row{padding:8px 0}
 .rent-summary strong{color:#f6ce94}
+#op-dues{display:grid;gap:14px;min-width:0}
+#op-dues .rent-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px;min-width:0}
+#op-dues select{background:#0e0c14;color:#f2ecfa;border:1px solid #53435f;border-radius:8px;padding:11px;font:inherit;min-width:0;width:100%}
+#op-dues output{white-space:pre-line;line-height:1.65;color:#a2e4c4}
+.fl-office details>summary{cursor:pointer;padding:10px 0;font-weight:bold}
+.fl-office [data-dues=paid]{border-color:#60b799;color:#bbffdc}
+.fl-office [data-dues=skip],#op-pause-dues{color:#ffd6bd}
