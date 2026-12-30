@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.2');
+  assert.equal(live.stateCacheVersion,'2026.12.30.3');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.2');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.3');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.2');
+  assert.equal(r.body.workerBuild,'2026.12.30.3');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4472,4 +4472,45 @@ test('Weekly housing is office-only, follows UK clock changes and bills each wee
   assert.equal(receipts().length,2);
   assert.equal((await s()).bank.balanceCents,before-81225);
  }finally{Date.now=now;}
+});
+
+test('Heist dispatch separates planned cuts from exact rounded shares and names the family D holder',async()=>{
+ const save=b=>call('/api/v2/megan-heist-save',b);
+ const plan={id:rid(),revision:0,status:'planning',actor:'Rick RP',heistType:'diamond_casino',title:'First light',notes:'Crew notes @everyone',
+  participants:[{name:'Ice RP',percent:55,deliriumPercent:30},{name:'Frost RP',percent:25,deliriumPercent:50}]};
+ assert.equal((await save(plan)).body.discordPosted,true);
+ const preview=posted.at(-1).embeds[0];
+ assert.match(preview.title,/HEIST PLAN/);
+ assert.match(preview.description,/First light.*Diamond Casino/);
+ assert.match(JSON.stringify(preview),/55% cash · 30% D/);
+ assert.doesNotMatch(JSON.stringify(preview),/Total take|@everyone/);
+ const completion={...plan,revision:1,status:'completed',actor:'Ana RP',holder:'Tiff RP',income:100,deliriumAmount:7};
+ const n=posted.length;
+ assert.equal((await save(completion)).body.discordPosted,true);
+ const report=posted.at(-1).embeds[0],fields=Object.fromEntries(report.fields.map(f=>[f.name,f.value]));
+ assert.match(report.title,/COMPLETED/);
+ assert.equal(fields['Total take'],'$100.00 · 7 D');
+ assert.equal(fields['Family share'],'$20.00 (20%) · 1 D (20%)');
+ assert.equal(fields['Family D holder'],'Tiff RP');
+ assert.equal(fields['Signed by'],'Ana RP');
+ assert.equal(fields['Crew total'],'$80.00 · 6 D');
+ assert.equal(fields['Crew shares'],'**Ice RP** · $55.00 (55%) · 2 D (30%)\n**Frost RP** · $25.00 (25%) · 4 D (50%)');
+ assert.equal((await save(completion)).status,409);
+ assert.equal(posted.length,n+1);
+});
+
+test('Long zero-take heist dispatch keeps all 80 names within Discord limits',async()=>{
+ const n=posted.length;
+ const participants=Array.from({length:80},(_,i)=>({name:'Crew '+i+' '+ 'a'.repeat(60),percent:1}));
+ const res=await call('/api/v2/megan-heist-save',{id:rid(),actor:'Megan RP',revision:0,status:'completed',income:0,deliriumAmount:0,participants,heistType:'custom',title:'Long report',notes:'*'.repeat(1500)});
+ assert.equal(res.body.discordPosted,true,JSON.stringify(res.body).slice(0,140));
+ const pages=posted.slice(n).map(x=>x.embeds[0]);
+ assert.ok(pages.length>1);
+ for(const e of pages){
+  assert.ok(e.fields.length<=25&&e.fields.every(f=>f.value.length<=1024));
+  assert.ok(e.description.length+e.title.length+e.footer.text.length+e.fields.reduce((n,f)=>n+f.name.length+f.value.length,0)<=6000);
+ }
+ const body=pages.flatMap(e=>e.fields.map(f=>f.value)).join('\n');
+ for(const p of participants)assert.equal(body.split(p.name).length,2);
+ assert.match(body,/\$0.00 · 0 D/);
 });

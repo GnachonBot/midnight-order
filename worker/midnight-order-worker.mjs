@@ -1442,6 +1442,7 @@ async function moHeistSave(env,body,origin){
         now,status==='completed'?now:'',deliriumAmount,
         familyCashPercent,familyDeliriumPercent,saveToken,id,revision));
   }
+  const familyHolder=familyDeliriumCredit>0&&body.holder?await dName(env,body.holder):null;
   if(familyDeliriumCredit>0){
     statements.push(env.DB.prepare(`INSERT INTO mo_iron_events
       (id,source_id,kind,delta,person,title,actor,notes,created_at)
@@ -1450,7 +1451,7 @@ async function moHeistSave(env,body,origin){
       WHERE id=? AND status='completed' AND revision=? AND save_token=?)`)
       .bind(id,'heist:'+id,familyDeliriumCredit,title,author,
         'Family share only • crew shares not held in IronCloud',now,id,revision+1,saveToken));
-    if(body.holder)statements.push(dLine(env,id,await dName(env,body.holder),familyDeliriumCredit,'EXISTS(SELECT 1 FROM mo_megan_heists WHERE id=? AND save_token=?)',[id,saveToken]));
+    if(familyHolder)statements.push(dLine(env,id,familyHolder,familyDeliriumCredit,'EXISTS(SELECT 1 FROM mo_megan_heists WHERE id=? AND save_token=?)',[id,saveToken]));
   }
   let results;
   try{results=await env.DB.batch(statements);}
@@ -1462,7 +1463,7 @@ async function moHeistSave(env,body,origin){
   assert(results[0]?.meta?.changes===1&&(!familyDeliriumCredit||results[1]?.meta?.changes===1),
     'Heist revision changed, or this heist is already completed. Refresh.',409);
   const row=await env.DB.prepare('SELECT * FROM mo_megan_heists WHERE id=?').bind(id).first();
-  return json({ok:true,record:moHeistParse(row),noBankChange:true,noStockChange:true},200,origin);
+  return json({ok:true,record:moHeistParse(row),familyHolder,noBankChange:true,noStockChange:true},200,origin);
 }
 async function moHeistDelete(env,body,origin){
   const id=mo2NewId(body.id),author=name(body.actor);
@@ -2688,7 +2689,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.2';
+const MO_RELEASE='2026.12.30.3';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3056,6 +3057,44 @@ async function deskAllowance(env,buyer,items=[]){
  }
  return {limits,used,window,guard,args};
 }
+async function sendHeistReport(env,h,holder,color){
+ const done=h.status==='completed';
+ const type=h.heistType.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+ const heading='Megan • '+(done?'HEIST COMPLETED':h.revision>1?'PLAN UPDATED':'HEIST PLAN');
+ const split=(cashPct,dPct,cash,d)=>done?
+  money(cash)+' ('+cashPct+'%) · '+d.toLocaleString('en-US')+' D ('+dPct+'%)':
+  cashPct+'% cash · '+dPct+'% D';
+ const summary=[];
+ if(done)summary.push(F('Total take',money(h.incomeCents)+' · '+h.deliriumAmount.toLocaleString('en-US')+' D'));
+ summary.push(F(done?'Family share':'Proposed family share',split(h.familyCashPercent,h.familyDeliriumPercent,h.familyCashCents,h.familyDeliriumAmount)));
+ if(done){
+  if(h.familyDeliriumAmount)summary.push(F('Family D holder',holder?md(holder):'Unassigned'));
+  summary.push(F('Crew total',money(h.incomeCents-h.familyCashCents)+' · '+(h.deliriumAmount-h.familyDeliriumAmount).toLocaleString('en-US')+' D'));
+ }
+ const intro='**'+md(h.title)+'** · '+type+' · '+h.participants.length+' crew';
+ const description=intro+(h.notes?'\n\n**Notes**\n'+md(h.notes):'');
+ // Keep each member together and leave room for the header, signer and footer.
+ const pages=[{description,fields:summary}];
+ let page=pages[0],group;
+ let remaining=5100-description.length-summary.reduce((n,f)=>n+f.name.length+f.value.length,0);
+ for(const [i,p] of h.participants.entries()){
+  const line='**'+md(p.name)+'** · '+split(p.percent,p.deliriumPercent??p.percent,h.payouts[i]?.amountCents,h.deliriumPayouts[i]?.amount);
+  if(remaining<line.length+50){
+   page={description:intro,fields:[]};pages.push(page);remaining=5100-intro.length;group=null;
+  }
+  if(!group||group.value.length+1+line.length>1024){
+   group=F((done?'Crew shares':'Proposed crew shares')+(i?' (continued)':''),line);
+   page.fields.push(group);remaining-=group.name.length;
+  }else group.value+='\n'+line;
+  remaining-=line.length+1;
+ }
+ for(const [i,part] of pages.entries()){
+  part.fields.push(F('Signed by',md(h.updatedBy),true),F('Report',h.id,true));
+  const embed=baseEmbed(heading+(pages.length>1?' · '+(i+1)+'/'+pages.length:''),color,part.fields,part.description);
+  if(!await postDiscord(env,embed))return false;
+ }
+ return true;
+}
 async function deskNotice(env,route,b,result,origin){
  if(!result.ok)return result;
  const data=await result.clone().json();
@@ -3074,7 +3113,7 @@ async function deskNotice(env,route,b,result,origin){
   route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
  ].filter(Boolean).join(' • ').slice(0,300);
  const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
- const sent=await postDiscord(env,baseEmbed(room+' • '+verb+' '+subject,color,[F('Signed by',md(b.actor),true)],md(detail||'Entry revised')));
+ const sent=route==='megan-heist-save'?await sendHeistReport(env,data.record,data.familyHolder,color):await postDiscord(env,baseEmbed(room+' • '+verb+' '+subject,color,[F('Signed by',md(b.actor),true)],md(detail||'Entry revised')));
  try{
   await deskLoad(env);
   await env.DB.prepare('INSERT INTO mo_room_log(actor,summary,delivery) VALUES(?,?,?)').bind(b.actor,summary,+sent).run();
