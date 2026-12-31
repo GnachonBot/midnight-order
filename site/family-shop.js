@@ -64,7 +64,7 @@ function update(){
   'Choose available items, using whole quantities no higher than the shared stock.';
 }
 // Loans use the vault ledger and never enter a sales receipt.
-function weaponDesk(){
+function armouryDesk(){
  const form=$('fs-loan'),weapon=$('fs-weapon'),qty=$('fs-qty'),person=$('fs-member'),
    save=$('fs-issue'),status=$('fs-loan-status'),refresh=$('fs-reload');
  person.value=($('shop-buyer').value.trim()||$('rp-name').value.trim()).slice(0,70);
@@ -74,24 +74,29 @@ function weaponDesk(){
    qty.max=item?.available||0;
    save.disabled=busy||!item||!person.value.trim()||!qty.validity.valid;
  }
- async function loadWeapons(message=''){
+ async function loadEquipment(message=''){
    const previous=weapon.value;
    items=[];weapon.disabled=refresh.disabled=true;validate();
    status.textContent=message||'Checking the Armoury…';
    try{
      const data=await S.api('armoury');
      if(!form.isConnected)return;
-     items=data.items.filter(i=>i.type==='weapon'&&i.active&&i.available>0)
+     items=data.items.filter(i=>['weapon','armour'].includes(i.type)&&i.active&&i.condition!=='damaged'&&i.available>0)
        .sort((a,b)=>a.title.localeCompare(b.title));
-     weapon.replaceChildren(new Option(items.length?'Select weapon':'None available',''));
-     for(const i of items)weapon.add(new Option(i.title+' · '+(i.serial||i.location||i.id.slice(-6))+' · '+fmt(i.available)+' ready',i.id));
+     weapon.replaceChildren(new Option(items.length?'Select equipment':'None available',''));
+     for(const [type,label] of [['armour','Body armour'],['weapon','Weapons']]){
+       const group=document.createElement('optgroup');
+       group.label=label;
+       for(const i of items.filter(i=>i.type===type))group.append(new Option(i.title+' · '+(i.serial||i.location||i.id.slice(-6))+' · '+fmt(i.available)+' ready',i.id));
+       if(group.children.length)weapon.append(group);
+     }
      if(items.some(i=>i.id===previous))weapon.value=previous;
      weapon.disabled=!items.length;
      status.textContent=message||'Loan only · Return in Iron Armoury. No charge.';
-   }catch{status.textContent=(message+' Could not refresh weapons. Check the Armoury.').trim();}
+   }catch{status.textContent=(message+' Could not refresh equipment. Check the Armoury.').trim();}
    finally{refresh.disabled=false;validate();}
  }
- refresh.onclick=()=>void loadWeapons();
+ refresh.onclick=()=>void loadEquipment();
  form.oninput=validate;
  form.onsubmit=async e=>{
    e.preventDefault();validate();
@@ -101,19 +106,19 @@ function weaponDesk(){
    busy=true;save.disabled=refresh.disabled=weapon.disabled=qty.disabled=person.disabled=true;
    status.textContent='Recording loan…';
    try{
-     await S.api('armoury-checkout',{method:'POST',body:JSON.stringify({
+     const response=await S.api('armoury-checkout',{method:'POST',body:JSON.stringify({
        id:S.makeRef(),actor,itemId:item.id,quantity,person:member,purpose:'Family Shop'
      })});
      const msg='Checked out '+quantity+' × '+item.title+' to '+member+'.';
-     S.notify(msg,'success');qty.value='1';weapon.value='';
-     await loadWeapons(msg);
+     S.notify(response.discordPosted===false?msg+' Check Discord delivery.':msg,response.discordPosted===false?'info':'success');qty.value='1';weapon.value='';
+     await loadEquipment(msg);
    }catch(err){
      items=[];refresh.disabled=false;
      status.textContent='Loan unconfirmed. Check Iron Armoury before retrying. '+err.message;
    }finally{busy=qty.disabled=person.disabled=false;validate();}
  };
- if(S.connected)void loadWeapons();
- else status.textContent='Connect to the Armoury to check out weapons.';
+ if(S.connected)void loadEquipment();
+ else status.textContent='Connect to the Armoury to check out equipment.';
 }
 function render(){
  const app=$('app');if(!app)return;
@@ -128,13 +133,13 @@ function render(){
     '<span>✚ OTHER MEDICAL <b>$50 EACH</b></span>'+ 
     '<span>✚ BANDAGES <b>FREE</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span><span>◫ STOCK ON HAND <b id="shop-stock-count">0</b></span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
-   '<form id="fs-loan" aria-label="Weapon checkout">'+
-    '<div><b>WEAPON CHECKOUT</b><small id="fs-loan-status" role="status"></small></div>'+
-    '<label>WEAPON<select id="fs-weapon" required disabled></select></label>'+
+   '<form id="fs-loan" aria-label="Weapon and body armour checkout">'+
+    '<div><b>RICK’S ARMOURY · WEAPONS &amp; BODY ARMOUR</b><small id="fs-loan-status" role="status"></small></div>'+
+    '<label>LOAN EQUIPMENT<select id="fs-weapon" required disabled></select></label>'+
     '<label>ISSUE TO<input id="fs-member" list="known-members" maxlength="70" required></label>'+
     '<label>QTY<input id="fs-qty" type="number" min="1" step="1" required value="1"></label>'+
     '<button id="fs-issue" type="submit" disabled>Check out</button>'+
-    '<button type="button" id="fs-reload" disabled aria-label="Refresh weapons">↻</button>'+
+    '<button type="button" id="fs-reload" disabled aria-label="Refresh equipment">↻</button>'+
     '<button type="button" data-go="armoury">Armoury ↗</button></form>'+
    '<div id="shop-backend-status" class="fs-warning">'+
      (!S.connected?'The Cloudflare Worker is disconnected; shopping receipts cannot be saved.':
@@ -202,11 +207,11 @@ function render(){
  $('shop-edit-buyer').onclick=()=>input.focus();
  $('shop-edit-buyer').textContent='Set or change buyer ↑';
  $('shop-seller').value=document.getElementById('rp-name')?.value||'';
- products();update();weaponDesk();
+ products();update();armouryDesk();
 }
 function products(){
  const target=$('shop-products');
- target.innerHTML=S.items.filter(x=>S.filter==='all'||x.group===S.filter).map(x=>{
+ target.innerHTML=(S.filter==='gear'?'<article class="fs-product gear"><span class="fs-item-group">RICK’S IRON ARMOURY</span><h3>Body armour</h3><div class="fs-price">LOAN</div><p>Return through Rick’s Armoury.</p><button type="button" class="button" id="fs-borrow">Choose armour ↑</button></article>':'')+S.items.filter(x=>S.filter==='all'||x.group===S.filter).map(x=>{
   const qty=Math.max(0,Math.floor(count(x.sku)));
   const icon=x.group==='joints'?'❧':x.group==='medical'?'✚':x.group==='gear'?'⛨':'⚗';
   return '<article class="fs-product '+safe(x.group)+(x.price===0?' fs-free':'')+'"><div class="fs-product-top"><span class="fs-item-icon">'+icon+'</span>'+
@@ -238,6 +243,11 @@ async function verify(){
 }
 function click(e){
  const filter=e.target.closest('[data-shop-filter]')?.dataset.shopFilter;
+ if(e.target.closest('#fs-borrow')){
+  $('fs-loan').scrollIntoView({block:'center'});
+  if(!$('fs-weapon').disabled)$('fs-weapon').focus();
+  return;
+ }
  if(filter){
   S.filter=filter;root().querySelectorAll('[data-shop-filter]').forEach(b=>b.classList.toggle('active',b.dataset.shopFilter===filter));
   products();update();return;

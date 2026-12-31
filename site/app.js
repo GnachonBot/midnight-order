@@ -639,7 +639,7 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   }
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
-  else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
+  else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,stock:()=>S.remote.stock,syncStock:loadState,connected:S.connected});
   else if(view==='shop')window.MIDNIGHT_FAMILY_SHOP?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,
     stock:()=>S.remote.stock,config:CFG,refresh});
   else if(view==='mollybuy')mollybuy();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
@@ -2893,6 +2893,7 @@ async function refresh(redraw=false){
   if(['dashboard','activity','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
   if(['handoff','container','housing','holders'].includes(S.view))return;
+  if(S.view==='armoury'){window.MIDNIGHT_IRON_ARMOURY?.syncPlates?.();return;}
   if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='medical'){syncMedicalLive();return;}
   if(S.view==='greenhouse'){syncGreenhouseLive();return;}

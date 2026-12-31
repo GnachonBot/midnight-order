@@ -4719,3 +4719,39 @@ test('Heist cash follows the exact custom split, credits once and reverses only 
  assert.equal((await remove(old)).body.bankDeltaCents,0);
  assert.equal((await s()).bank.balanceCents,before);
 });
+
+test('Family Shop lists available body armour, issues it against Rick’s vault and accepts its return',async()=>{
+ const before=await s(),itemId=rid(),actor='Rick RP';
+ const created=await call('/api/v2/armoury-item',{actor,id:itemId,revision:0,type:'armour',category:'protective',title:'Test vest',condition:'ready',initialStock:1,attachments:[]});
+ assert.equal(created.status,200);
+ const nodes=Object.fromEntries(['fs-loan','fs-weapon','fs-qty','fs-member','fs-issue','fs-loan-status','fs-reload','shop-buyer','rp-name'].map(k=>[k,{value:'',isConnected:true}]));
+ const group=()=>({children:[],append(x){this.children.push(x)},replaceChildren(x){this.children=[x]}});
+ const dropdown=Object.assign(nodes['fs-weapon'],group());
+ nodes['shop-buyer'].value='Megan RP';
+ Object.assign(nodes['fs-qty'],{valueAsNumber:1,validity:{valid:true}});
+ const script=readFileSync(new URL('../site/family-shop.js',import.meta.url),'utf8');
+ const setup=Function('document','Option',script.slice(script.indexOf('const S='),script.indexOf('function render()'))+';return opts=>{Object.assign(S,opts);armouryDesk()}');
+ const api=async(path,options)=>(await call('/api/v2/'+path,options?JSON.parse(options.body):undefined)).body;
+ setup({getElementById:id=>nodes[id],createElement:group},function(label,value){this.value=value})({api,actor:()=>actor,notify:()=>{},makeRef:rid,connected:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ const listed=()=>dropdown.children.find(x=>x.label==='Body armour')?.children.some(o=>o.value===itemId);
+ assert.ok(listed());
+ dropdown.value=itemId;
+ await nodes['fs-loan'].onsubmit({preventDefault(){}});
+ assert.ok(!listed());
+ const vault=await api('armoury'),loan=vault.loans.find(x=>x.itemId===itemId);
+ assert.equal(loan.person,'Megan RP');assert.equal(loan.purpose,'Family Shop');
+ assert.equal(vault.items.find(x=>x.id===itemId).available,0);
+ assert.equal((await call('/api/v2/armoury-checkin',{id:rid(),loanId:loan.id,actor,revision:1,quantity:1})).status,200);
+ assert.equal((await api('armoury')).items.find(x=>x.id===itemId).available,1);
+ assert.deepEqual((await s()).bank,before.bank);
+});
+test('Armoury plate count uses the shop ledger and rejects stale counts after a sale',async()=>{
+ const actor='Rick RP',sku='gear:armour_plate',expectedQuantity=(await s()).stock[sku]||0;
+ const count={actor,sku,expectedQuantity,exactQuantity:expectedQuantity+4,reason:'Iron Armoury · shared plate count'};
+ assert.equal((await call('/api/v2/stock-set',{...count,id:rid()})).status,200);
+ const purchase=await call('/api/v2/shop-buy',{id:rid(),actor,seller:actor,buyer:'Test RP',items:[{sku,quantity:1}],paymentStatus:'paid'});
+ assert.equal(purchase.body.totalCents,90000);
+ assert.equal((await call('/api/v2/stock-set',{...count,expectedQuantity:expectedQuantity+4,id:rid()})).status,409);
+ assert.equal((await s()).stock[sku],expectedQuantity+3);
+});
