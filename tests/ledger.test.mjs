@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.30.7');
+  assert.equal(live.stateCacheVersion,'2026.12.31.1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.30.7');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.31.1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.30.7');
+  assert.equal(r.body.workerBuild,'2026.12.31.1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -3738,7 +3738,7 @@ test('Armour Plates $900 appear on Family Shop shelves and in shared Stock inven
  assert.match(shop,/ARMOUR PLATES <b>\$900 EACH<\/b>/);
  assert.match(shop,/v\.priceRulesVersion==='armour-plates-900-v1'/);
  assert.match(app,/shopEquipmentRows/);
- assert.match(app,/SHOP • ARMOUR PLATES STOCK/);
+ assert.match(app,/SHOP • ARMOUR PLATES &amp; REPAIR KITS/);
  assert.match(css,/\.fs-product\.gear/);
  assert.match(html,/family-shop\.js\?v=armour-plates-900-v1-20261219/);
  assert.match(html,/config\.js\?v=armour-plates-900-v1-20261219/);
@@ -4754,4 +4754,32 @@ test('Armoury plate count uses the shop ledger and rejects stale counts after a 
  assert.equal(purchase.body.totalCents,90000);
  assert.equal((await call('/api/v2/stock-set',{...count,expectedQuantity:expectedQuantity+4,id:rid()})).status,409);
  assert.equal((await s()).stock[sku],expectedQuantity+3);
+});
+
+test('Rick and the Family Shop share $900 armour repair kits separately from plates and loans',async()=>{
+ const sku='gear:armour_repair_kit',actor='Rick RP',before=await s();
+ assert.equal(before.capabilities.armourRepairKits,true);
+ assert.equal((await call('/api/v2/shop-catalog')).body.prices[sku],90000);
+ const count={actor,sku,expectedQuantity:before.stock[sku]||0,exactQuantity:4,reason:'Iron Armoury · Armour Repair Kits count'};
+ assert.equal((await call('/api/v2/stock-set',{...count,id:rid(),exactQuantity:1.5})).status,422);
+ assert.equal((await call('/api/v2/stock-set',{...count,id:rid()})).status,200);
+ assert.match(JSON.stringify(posted.at(-1)),/Armour Repair Kits/);
+ const buy={id:rid(),buyer:'Megan RP',actor,paymentStatus:'paid',items:[{sku,quantity:2}]};
+ const sale=await call('/api/v2/shop-buy',buy);
+ assert.equal(sale.body.totalCents,180000);
+ assert.match(JSON.stringify(posted.at(-1)),/Armour Repair Kits/);
+ assert.equal((await call('/api/v2/shop-buy',buy)).body.alreadyProcessed,true);
+ assert.equal((await call('/api/v2/stock-set',{...count,id:rid(),expectedQuantity:4,exactQuantity:5})).status,409);
+ assert.equal((await call('/api/v2/shop-buy',{...buy,id:rid(),mission:true,missionName:'RP mission'})).body.totalCents,0);
+ assert.equal((await call('/api/v2/shop-buy',{...buy,id:rid()})).status,409);
+ const after=await s();
+ assert.equal(after.stock[sku]||0,0);
+ assert.equal(after.stock['gear:armour_plate'],before.stock['gear:armour_plate']);
+ assert.equal(after.bank.balanceCents,before.bank.balanceCents+180000);
+ const config=readFileSync(new URL('../site/config.js',import.meta.url),'utf8');
+ const gear=Function('window',config+';return window.MIDNIGHT_CONFIG.shopEquipment;')({});
+ const source=readFileSync(new URL('../site/iron-armoury.js',import.meta.url),'utf8');
+ const buttons=Function('A','esc','num',source.slice(source.indexOf('const gearCount'),source.indexOf('async function countGear'))+';return gearButtons()')({ready:true,shopGear:gear,stock:()=>({[sku]:7}),hasRepairKits:()=>true},String,String);
+ assert.ok(buttons.includes('id="ia-count-'+sku+'">7</strong>'));
+ assert.ok(buttons.includes('Armour Repair Kits · $900 each'));
 });

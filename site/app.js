@@ -639,7 +639,7 @@ function open(view,scroll=true){if(view==='weed')view='greenhouse';if(view==='mo
   }
   else if(view==='garage')window.MIDNIGHT_ANA_GARAGE?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
   else if(view==='ironcloud')window.MIDNIGHT_IRONCLOUD?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected});
-  else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,stock:()=>S.remote.stock,syncStock:loadState,connected:S.connected});
+  else if(view==='armoury')window.MIDNIGHT_IRON_ARMOURY?.mount?.({api,actor,notify,esc,makeRef,stock:()=>S.remote.stock,shopGear:CFG.shopEquipment,hasRepairKits:()=>S.remote.capabilities?.armourRepairKits,syncStock:loadState,connected:S.connected});
   else if(view==='shop')window.MIDNIGHT_FAMILY_SHOP?.mount?.({api,actor,notify,esc,makeRef,connected:S.connected,
     stock:()=>S.remote.stock,config:CFG,refresh});
   else if(view==='mollybuy')mollybuy();else if(view==='stock')stockPage();else if(view==='bank')bankPage();else if(view==='audit')moneyAuditPage();else if(view==='payment')paymentPage();else historyPage();
@@ -1301,7 +1301,7 @@ async function loadVaultOverview(root){
     if(!root.isConnected)return;
     if(!Number.isSafeInteger(vault.balance)||!Array.isArray(vault.events))throw Error('Balance unavailable');
     balance.textContent=fmt(vault.balance)+' D';
-    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.30.7';
+    if(slot('fl-holdings'))slot('fl-holdings').innerHTML=vault.holders?holderList(vault):'Holder tracking needs Worker 2026.12.31.1';
     const next=vault.lastCollection?.due_at;
     slot('vault-next').textContent=!next?'No collection recorded':
       Date.parse(next)<=Date.now()?'Collection due now':'Next collection · '+date(next);
@@ -2668,9 +2668,9 @@ function stockPage(){
 <section class="card card-pad"><h3 class="panel-title">Ingredients and supplies</h3>${table(ingredientRows)}</section>
 </div>
 <section class="card card-pad" style="margin-top:19px">
-  <div class="history-tools"><h3 class="panel-title">⛨ FAMILY SHOP • ARMOUR PLATES STOCK</h3>
+  <div class="history-tools"><h3 class="panel-title">⛨ FAMILY SHOP • ARMOUR PLATES &amp; REPAIR KITS</h3>
     <button type="button" class="button button-quiet" data-go="shop">Open Family Shop →</button></div>
-  <p class="panel-desc">Armour Plates sell for $900 each. Set or add whole-number stock here before a sale. Shop plates are separate from the Iron Armoury clock-out ledger.</p>
+  <p class="panel-desc">Armour Plates and Armour Repair Kits sell for $900 each. These counts are shared with Rick’s Iron Armoury. Sales deduct stock without creating a loan.</p>
   ${table(shopEquipmentRows)}
 </section>
 <section class="card card-pad medical-stock-page">
@@ -2863,7 +2863,7 @@ async function deleteReport(reportId){
 }
 async function api(path,opt={}){if(!worker)throw Error('Cloudflare Worker URL missing from config.js');const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);try{const r=await fetch(worker+'/api/v2/'+path,{...opt,cache:'no-store',headers:{'Content-Type':'application/json',...(opt.headers||{})},signal:controller.signal});let d={};try{d=await r.json();}catch{}if(!r.ok||d.ok!==true)throw Error(d.error||`Cloudflare returned ${r.status}`);if(opt.method==='POST'){try{const {paymentStatus,status,action}=JSON.parse(opt.body||'{}');window.MidnightEstate?.receipt(path,d,{paymentStatus,status,action});}catch{}}if(d.discordPosted===false&&!d.alreadyProcessed)setTimeout(()=>notify('Saved in the books. Discord delivery failed.','error'),450);return d;}catch(e){if(e.name==='AbortError')throw Error('Request timed out; check history before retrying');throw e;}finally{clearTimeout(timer);}}
 async function send(path,payload,key){if(S.busy)return;if(!S.connected){notify('The updated Cloudflare Worker and D1 schema must be installed before posting.','error');return;}const username=actor();if(!username)return;S.busy=true;const buttons=[...APP.querySelectorAll('button')].filter(x=>!x.disabled);buttons.forEach(x=>x.disabled=true);try{const result=await api(path,{method:'POST',body:JSON.stringify({...payload,actor:username,id:refFor(key,path==='payment'?'PC':'MO')})});refDone(key);if(result.unchanged){notify(path==='stock-set'?'Stock already matches that exact quantity. No correction was needed.':path==='coke-confirm'?'These bags were already counted. No duplicate stock added.':'ALREADY MARKED '+(result.paymentStatus||'paid').toUpperCase()+' — bank balance was not changed.','success');}else notify(result.discordPosted?(path==='discord-overview'?'Full stock and money overview posted to Discord ✓':path==='delete'?'Report deleted and Discord notified ✓':path==='payment'?'Payment status saved • bank updated exactly once ✓':'Saved and posted to Discord! ✓'):(path==='discord-overview'?'Discord overview could not be posted; check the webhook. The bank and stock are unchanged.':path==='delete'?'Report deleted, but Discord delivery failed. Check webhook.':'Recorded in bank/stock database, but Discord delivery failed. Check webhook. '),result.discordPosted?'success':'error');try{await refresh(!(path==='stock-set'&&['greenhouse','medical'].includes(S.view)));}catch(error){notify('Stock/payment saved, but the page could not refresh: '+error.message+'. Refresh before making another correction.','error');}return result;}catch(e){notify('Report not confirmed: '+e.message+' — check history before retrying.','error');}finally{S.busy=false;buttons.forEach(b=>b.disabled=false);}}
-const SITE_RELEASE='2026.12.30.7';
+const SITE_RELEASE='2026.12.31.1';
 function showRelease(state){
   const box=$('release-status');
   if(!box)return;
@@ -2893,7 +2893,7 @@ async function refresh(redraw=false){
   if(['dashboard','activity','names'].includes(S.view)){open(S.view,false);return;}
    if(S.view==='dossiers'){return;} // Do not destroy an open dossier editor on automatic polling.
   if(['handoff','container','housing','holders'].includes(S.view))return;
-  if(S.view==='armoury'){window.MIDNIGHT_IRON_ARMOURY?.syncPlates?.();return;}
+  if(S.view==='armoury'){window.MIDNIGHT_IRON_ARMOURY?.syncGear?.();return;}
   if(S.view==='stock'){syncStockLive();return;}
   if(S.view==='medical'){syncMedicalLive();return;}
   if(S.view==='greenhouse'){syncGreenhouseLive();return;}

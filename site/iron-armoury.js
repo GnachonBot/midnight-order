@@ -19,30 +19,40 @@ const goods=()=>datum().items.filter(x=>(A.category==='all'||A.category===x.cate
 const pending=()=>datum().loans.filter(x=>x.remaining>0);
 const servicing=()=>datum().repairs.filter(x=>x.status==='open');
 const option=(v,label,current)=>'<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(label)+'</option>';
-const plateSku='gear:armour_plate';
-function plateCount(){return Number(A.stock?.()?.[plateSku]??0);}
-function syncPlates(){
- const count=$('ia-plate-count');
- if(count)count.textContent=num(plateCount());
+const gearCount=sku=>Number(A.stock?.()?.[sku]??0);
+function syncGear(){
+ for(const {sku} of A.shopGear||[]){
+  const count=$('ia-count-'+sku);
+  if(count)count.textContent=num(gearCount(sku));
+ }
 }
-async function countPlates(){
+function gearButtons(){
+ return (A.shopGear||[]).map(({sku,name,price})=>{
+  const kit=sku==='gear:armour_repair_kit',enabled=!kit||A.hasRepairKits?.();
+  return '<button type="button" class="ia-button" data-ia-gear="'+esc(sku)+'" title="'+esc(name)+' · $'+num(price)+' each" '+(enabled&&A.ready?'':'disabled')+'>'+
+   (kit?'⚒ Repair kits':'⛨ Shop plates')+' · '+(enabled?'<strong id="ia-count-'+esc(sku)+'">'+num(gearCount(sku))+'</strong> · Edit':'Update Worker')+'</button>';
+ }).join('');
+}
+async function countGear(sku){
+ const item=A.shopGear.find(x=>x.sku===sku);
+ if(!item)return;
  if(A.busy||!A.connected||!A.ready)return;
  const actor=A.actor();if(!actor)return;
- const expectedQuantity=plateCount();
- const input=prompt('Armour Plates · enter the exact number in shared shop stock.',String(expectedQuantity));
+ const expectedQuantity=gearCount(sku);
+ const input=prompt(item.name+' · enter the exact number in shared shop stock.',String(expectedQuantity));
  if(input===null)return;
  const exactQuantity=Number(input);
  if(!input.trim()||!Number.isInteger(exactQuantity)||exactQuantity<0||exactQuantity>1000000)return A.notify('Enter a whole count from 0 to 1,000,000.','error');
  if(exactQuantity===expectedQuantity)return;
- if(!confirm('Update Family Shop armour plates from '+expectedQuantity+' to '+exactQuantity+'? This changes shared stock and sends a Discord receipt.'))return;
+ if(!confirm('Update Family Shop '+item.name+' from '+expectedQuantity+' to '+exactQuantity+'? This changes shared stock and sends a Discord receipt.'))return;
  A.busy=true;
  try{
-  const result=await A.api('stock-set',{method:'POST',body:JSON.stringify({actor,id:A.makeRef(),sku:plateSku,exactQuantity,expectedQuantity,reason:'Iron Armoury · shared plate count'})});
-  A.notify(result.discordPosted?'Armour plates updated in the shop and sent to Discord.':'Plate count saved. Check Discord delivery.',result.discordPosted?'success':'info');
+  const result=await A.api('stock-set',{method:'POST',body:JSON.stringify({actor,id:A.makeRef(),sku,exactQuantity,expectedQuantity,reason:'Iron Armoury · '+item.name+' count'})});
+  A.notify(item.name+(result.discordPosted?' updated in the shop and sent to Discord.':' saved. Check Discord delivery.'),result.discordPosted?'success':'info');
  }catch(e){A.notify(e.message,'error');}
  finally{
   A.busy=false;
-  try{await A.syncStock();syncPlates();}catch{A.notify('Reload the vault to verify the plate count.','error');}
+  try{await A.syncStock();syncGear();}catch{A.notify('Reload the vault to verify shared shop counts.','error');}
  }
 }
 function activate(opts){Object.assign(A,opts);A.ready=false;A.error='';render();void load();}
@@ -79,7 +89,7 @@ function render(){
    '<button type="button" class="ia-button" id="ia-sync">↻ RELOAD VAULT</button></div>'+
    '<div class="ia-status"><span class="ia-led"></span>'+(A.ready?'D1 VAULT SYNCED':'ARCHIVE NOT CONNECTED')+
    '<small>Body armour loans · Family Shop</small></div>'+
-   '<div class="ia-actions"><button type="button" class="ia-button" id="ia-count-plates" title="Set the shared Family Shop plate count" '+(A.ready?'':'disabled')+'>⛨ Shop plates · <strong id="ia-plate-count">'+num(plateCount())+'</strong> · Edit</button>'+
+   '<div class="ia-actions">'+gearButtons()+
    '<button type="button" class="ia-button primary" data-go="shop">Family Shop ↗</button></div></div>'+
   '<nav class="ia-tabs" aria-label="Armoury sections">'+
    [['vault','▣ THE VAULT'],['issued','⇢ OUT ON LOAN'],['repairs','⚒ REPAIR BAY'],
@@ -208,8 +218,9 @@ function click(e){
  if(tab){A.tab=tab;render();return;}
  const item=e.target.closest('[data-ia-item]')?.dataset.iaItem;
  if(item){A.selected=item;render();return;}
- if(e.target.closest('#ia-count-plates')){void countPlates();return;}
- if(e.target.closest('#ia-sync')){void A.syncStock().then(syncPlates).catch(()=>A.notify('Plate count unavailable.','error'));void load();return;}
+ const gear=e.target.closest('[data-ia-gear]');
+ if(gear){void countGear(gear.dataset.iaGear);return;}
+ if(e.target.closest('#ia-sync')){void A.syncStock().then(syncGear).catch(()=>A.notify('Shop counts unavailable.','error'));void load();return;}
  if(e.target.closest('#ia-new')){open('file');return;}
  if(e.target.closest('#ia-category-add')){void addCategory();return;}
  const op=e.target.closest('[data-ia-op]')?.dataset.iaOp;
@@ -363,5 +374,5 @@ async function addCategory(){
   A.notify('Custom Armoury category registered.','success');await load();
  }catch(e){A.notify('Cannot add category: '+e.message,'error');}
 }
-window.MIDNIGHT_IRON_ARMOURY=Object.freeze({mount:activate,syncPlates});
+window.MIDNIGHT_IRON_ARMOURY=Object.freeze({mount:activate,syncGear});
 })();

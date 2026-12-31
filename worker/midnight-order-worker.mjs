@@ -203,13 +203,14 @@ const MO2_GREENHOUSE_JOINT_SKUS = new Set(Object.keys(MO2_GREENHOUSE_JOINTS));
 // This rule is never a product. Only real varieties can be sold or stocked.
 const JOINT_POOL='group:joints',JOINT_LABEL='All joints combined';
 const MO2_GREENHOUSE_SUPPLIES = new Set(['ing:rolling_paper','ing:water','ing:plant_nutrition']);
-const MO2_SHOP_EQUIPMENT=Object.freeze({'gear:armour_plate':'Armour Plates'});
+const MO2_SHOP_EQUIPMENT=Object.freeze({'gear:armour_plate':'Armour Plates','gear:armour_repair_kit':'Armour Repair Kits'});
 const MO2_SHOP_EQUIPMENT_SKUS=new Set(Object.keys(MO2_SHOP_EQUIPMENT));
 const MO2_SKUS = new Set([...Object.values(MO2_RECIPES).flat(),'product:weed','product:molly','ing:rolling_paper',...MO2_MEDICAL_SKUS,...MO2_GREENHOUSE_JOINT_SKUS,...MO2_SHOP_EQUIPMENT_SKUS]);
 const MO_SHOP_PRICES=Object.freeze({
   'product:molly':10000,
   ...Object.fromEntries([...MO2_MEDICAL_SKUS].map(sku=>[sku,5000])),
   'med:bandages':0, // Bandages are free to members at the Family Shop.
+  'gear:armour_repair_kit':90000,
   'gear:armour_plate':90000, // GTA RP Armour Plates are $900 each.
   ...Object.fromEntries([...MO2_GREENHOUSE_JOINT_SKUS].map(sku=>[sku,1000]))
 });
@@ -286,7 +287,7 @@ function mo2Duplicate(x,id,origin){return json({ok:true,recorded:true,reportId:i
 // equivalent. Physical chest brick records are NOT silently changed.
 const MO_TARGET_MOLLY=500,MO_TARGET_METH_BAGS=100,MO_COKE_PLANNING_YIELD=10;
 const MO_SKU_LABELS={
-  'gear:armour_plate':'Armour Plates',
+  ...MO2_SHOP_EQUIPMENT,
   ...MO2_MEDICAL_CATALOG,
   'joint:og_kush':'OG Kush Joints','joint:gelato':'Gelato Joints','joint:shake':'Shake Joints',
   'joint:ak47':'AK47 Joint','joint:purple_haze':'Purple Haze Joint',
@@ -2279,7 +2280,7 @@ async function mo2Supplies(env,body,origin){
 }
 
 /* Shared RP storefront: Molly, all six Medical Bay items and five joints.
- * Family Shop prices: Armour Plates $900, Molly $100, bandages free, joints $10, other medical $50.
+ * Family Shop prices: Armour Plates and Armour Repair Kits $900 each, Molly $100, bandages free, joints $10, other medical $50.
  * These are outgoing stock sales, NOT Medical Bay supplier purchases.
  */
 async function moShopBuy(env,body,origin){
@@ -2887,7 +2888,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.30.7';
+const MO_RELEASE='2026.12.31.1';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3092,7 +3093,7 @@ async function mo2BuildState(env,origin){
   const collections=(dRows.results||[]).map(x=>({id:x.id,actor:x.actor,collectedAt:x.collected_at,dueAt:x.due_at,remindedAt:x.reminded_at,discordPosted:x.discord_status==='posted'}));
   for(const x of collections)entries.push({id:x.id,kind:'d_collection',product:'',actor:x.actor,action:'collected',quantity:0,amountCents:0,bankDeltaCents:0,paymentStatus:'na',relatedId:null,details:{dueAt:x.dueAt,remindedAt:x.remindedAt},discordPosted:x.discordPosted,createdAt:x.collectedAt});
   entries.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))||String(b.id).localeCompare(String(a.id)));
-  return json({ok:true,version:7,workerBuild:MO_RELEASE,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{fieldReports:true,stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
+  return json({ok:true,version:7,workerBuild:MO_RELEASE,stateCacheVersion:MO_STATE_CACHE_SCHEMA_VERSION,capabilities:{armourRepairKits:true,fieldReports:true,stockExact:true,discordOverview:true,inventoryAlerts:true,familyDossiers:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true},readiness,memberEarnings,memberAliases,dCollection:collections[0]||null,dCollections:collections,stock,cokeEstimate,bank:{balanceCents:Number(stats?.balance)||0,inCents:Number(stats?.income)||0,outCents:Number(stats?.spent)||0,owedCents:Number(stats?.owed)||0,receivableCents:Number(stats?.receivable)||0},events:entries,paymentLedger,legacy:legacy.results||[],settings:{methWagePerBatchCents:MO2_WAGES.meth,mollyWagePerBatchCents:MO2_WAGES.molly,cokeWagePerRunCents:MO2_WAGES.coke,mollySalePerPillCents:10000}},200,origin);
 }
 
 

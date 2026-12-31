@@ -129,7 +129,7 @@ function render(){
    '<p>One basket, one buyer, one receipt. Check the order before signing.</p>'+
    '<div class="fs-pricing"><span>◈ ALL JOINTS <b>$10 EACH</b></span>'+
     '<span>⚗ MOLLY <b>$100 EACH</b></span>'+
-    '<span>⛨ ARMOUR PLATES <b>$900 EACH</b></span>'+ 
+    '<span>⛨ ARMOUR PLATES <b>$900 EACH</b></span><span>⚒ ARMOUR REPAIR KITS <b>$900 EACH</b></span>'+ 
     '<span>✚ OTHER MEDICAL <b>$50 EACH</b></span>'+ 
     '<span>✚ BANDAGES <b>FREE</b></span>'+
     '<span>✓ SHARED STOCK & BANK</span><span>◫ STOCK ON HAND <b id="shop-stock-count">0</b></span></div></div><div class="fs-shop-seal" aria-hidden="true">MO<small>SHOP</small></div></header>'+
@@ -231,11 +231,11 @@ async function verify(){
    S.missions=v.missions===true;$('shop-mission-wrap').hidden=!S.missions;
    S.allowances=v.allowances===true;$('shop-buyer')?.oninput();
    // Keep existing checkout working during the separate Worker rollout.
-   S.items=S.items.filter(i=>!['med:medical_kit','med:trauma_kit'].includes(i.sku)||i.sku in (v.prices||{}));
+   S.items=S.items.filter(i=>!['med:medical_kit','med:trauma_kit','gear:armour_repair_kit'].includes(i.sku)||i.sku in (v.prices||{}));
    products();
    S.ready=v.priceRulesVersion==='armour-plates-900-v1'&&
      S.items.every(item=>v.prices?.[item.sku]===item.price*100);
-   S.error=S.ready?'':'The Cloudflare Worker has outdated Family Shop prices. Checkout is disabled until Armour Plates are $900, Molly $100 and bandages free on the server.';
+   S.error=S.ready?'':'The Cloudflare Worker has outdated Family Shop prices. Checkout is disabled until armour plates and repair kits are $900, Molly $100 and bandages free on the server.';
  }catch(e){$('shop-buyer')?.oninput();S.error='The updated Family Shop Worker has not been deployed. Checkout is disabled to prevent an incorrect charge: '+e.message;}
  const banner=$('shop-backend-status');
  if(banner){banner.textContent=S.error||(S.ready?'✓ Prices checked • the shelves and books are open.':'');banner.classList.toggle('fs-backend-ok',S.ready);}

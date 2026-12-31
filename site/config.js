@@ -21,7 +21,8 @@ window.MIDNIGHT_CONFIG = {
   ],
   // Separate Family Shop gear stock. This is not the Armoury loan ledger.
   shopEquipment: [
-    {sku:"gear:armour_plate",name:"Armour Plates",price:900}
+    {sku:"gear:armour_plate",name:"Armour Plates",price:900},
+    {sku:"gear:armour_repair_kit",name:"Armour Repair Kits",price:900}
   ],
   // Greenhouse: distinct finished-joint stock. Rolling one joint uses one
   // Rolling Paper; Water and Plant Nutrition keep the existing Weed recipe stock.
