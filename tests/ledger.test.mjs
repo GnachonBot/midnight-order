@@ -4843,7 +4843,7 @@ test('Vault quick actions render guns first and update the same row without a se
  let saves=0;
  Object.assign(ui.A,{ready:true,data,esc:String,actor:()=>who,notify(){},makeRef:rid,api:async(path,{body})=>{
   const b=JSON.parse(body);assert.equal(path,'armoury-stock');saves++;
-  Object.assign(item,{revision:item.revision+1,available:b.ready,repairing:b.repairing,total:b.ready+b.repairing});
+  Object.assign(item,{revision:item.revision+1,available:b.ready,repairing:b.repairing,total:b.ready+b.repairing+item.out});
   return {vault:data};
  }});
  ui.render();
@@ -4856,6 +4856,16 @@ test('Vault quick actions render guns first and update the same row without a se
  await click('send');assert.deepEqual([item.available,item.repairing,item.total],[1,2,3]);
  await click('back');assert.deepEqual([item.available,item.repairing,item.total],[2,1,3]);
  assert.equal(saves,3);
+ item.out=1;item.total++;
+ await click('plus');assert.deepEqual([item.available,item.repairing,item.out,item.total],[3,1,1,5]);
+ await click('minus');assert.deepEqual([item.available,item.repairing,item.out,item.total],[2,1,1,4]);
+ await click('minus');await click('minus');await click('minus');
+ assert.deepEqual([item.available,item.repairing,item.out,item.total],[0,1,1,2]);
+ assert.match(html(),/data-fast="minus"[^>]*disabled/);
+ assert.equal(saves,7);
+ item.total=1000000;item.available=999998;
+ await click('plus');assert.equal(saves,7);
+
  ui.input({target:{matches:()=>false,id:'ia-search',value:'test gun'}});
  assert.doesNotMatch(html(),/Armour/);assert.match(html(),/Test gun/);
 });

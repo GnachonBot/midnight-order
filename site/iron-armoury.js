@@ -131,7 +131,7 @@ function vault(){
  <select aria-label="Category" id="ia-category-filter">${option('all','All categories',A.category)+datum().categories.map(c=>option(c.id,c.name,A.category)).join('')}</select>
  <select aria-label="Availability" id="ia-status-filter">${[['all','All statuses'],['ready','Ready'],['repair','In repair'],['out','Out on loan'],['archived','Archived']].map(([v,l])=>option(v,l,A.status)).join('')}</select>
  </div>
- <div class="ia-guide"><span id="ia-found"></span><span>${datum().quickCounts?'Repair / Return move one. + Broken adds one new unit. Edit either count to correct stock.':'Update the Worker to enable quick counts.'}</span></div>
+ <div class="ia-guide"><span id="ia-found"></span><span>${datum().quickCounts?'±1 changes ready stock. Repair / Return move one. + Broken adds a new unit.':'Update the Worker to enable quick counts.'}</span></div>
  <div class="ia-register-list"><div class="ia-line ia-column" aria-hidden="true"><span>Equipment</span><span>Ready</span><span>Repair</span><span>Out</span><span>Total</span><span>Quick actions</span></div><div id="ia-results"></div></div>
  </section>`;
 }
@@ -144,11 +144,13 @@ function rows(){
   const quick=x.active&&datum().quickCounts;
   const cell=(key,label,n)=>'<label class="ia-cell '+key+'"><small>'+label+'</small><input type="number" min="0" max="1000000" required step="1" inputmode="numeric" aria-label="'+esc(x.title)+' '+label+'" name="'+key+'" value="'+n+'" '+(quick?'':'disabled')+'></label>';
   const btn=(key,text,enabled)=>'<button type="button" class="ia-button" data-fast="'+key+'" '+(enabled?'':'disabled')+'>'+text+'</button>';
+  const step=(key,text,label,enabled)=>'<button type="button" data-fast="'+key+'" aria-label="'+label+' '+esc(x.title)+' in ready stock" '+(enabled?'':'disabled')+'>'+text+'</button>';
+  const ready=cell('ready','Ready',x.available);
   return `<article class="ia-line" data-row="${esc(x.id)}">
    <button class="ia-ident" type="button" data-ia-item="${esc(x.id)}" aria-expanded="${A.selected===x.id}">
     <b>${A.selected===x.id?'▾':'▸'} ${esc(x.title)}</b><small>${esc([!x.active?'ARCHIVED':'',category(x.category),x.serial||x.location||x.id.slice(-6),x.condition==='damaged'?'DAMAGED':''].filter(Boolean).join(' · '))}</small>
    </button>
-   ${cell('ready','Ready',x.available)}${cell('repair','Repair',x.repairing)}
+   ${quick?'<div class="ia-stepper">'+step('minus','−1','Remove one',x.available>0)+ready+step('plus','+1','Add one',x.total<1000000)+'</div>':ready}${cell('repair','Repair',x.repairing)}
    <span class="ia-cell"><small>Out</small>${num(x.out)}</span>
    <button type="button" class="ia-cell ia-owned" title="Edit total owned" data-fast="stock"><small>Total</small><b>${num(x.total)}</b></button>
    <div class="ia-fast">${quick?btn('send','Repair 1',x.available>0)+btn('back','Return 1',x.repairing>0)+btn('broken','+ Broken',x.total<1000000):''}${btn('checkout','Loan',x.active&&x.available>0)}${btn('file','Edit',true)}</div>
@@ -186,10 +188,12 @@ async function quickAction(btn){
  if(A.busy||!A.ready||!datum().quickCounts)return;
  const actor=A.actor();if(!actor)return;
  const move=action==='send'?1:action==='back'?-1:0;
- const ready=move?item.available-move:row.querySelector('[name=ready]').valueAsNumber;
- const repairing=action==='broken'?item.repairing+1:move?item.repairing+move:row.querySelector('[name=repair]').valueAsNumber;
+ const step=action==='plus'?1:action==='minus'?-1:0;
+ if(step&&(!item.active||drafts.has(item.id)||item.available+step<0||item.total+step>1000000))return;
+ const ready=step?item.available+step:move?item.available-move:row.querySelector('[name=ready]').valueAsNumber;
+ const repairing=step?item.repairing:action==='broken'?item.repairing+1:move?item.repairing+move:row.querySelector('[name=repair]').valueAsNumber;
  if(!Number.isInteger(ready)||!Number.isInteger(repairing)||Math.min(ready,repairing)<0)return;
- A.busy=true;btn.textContent='Saving…';root().setAttribute('aria-busy','true');
+ A.busy=true;btn.textContent=step?'…':'Saving…';root().setAttribute('aria-busy','true');
  try{
   const response=await A.api('armoury-stock',{method:'POST',body:JSON.stringify({quickVault:true,mode:'counts',actor,id:A.makeRef(),itemId:item.id,
     revision:item.revision,expectedOut:item.out,expectedRepair:item.repairing,ready,repairing})});

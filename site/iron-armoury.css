@@ -1,5 +1,8 @@
 /* IRON ARMOURY — classified GTA V RP vault, purple-black steel & bronze */
-body:has(#iron-armoury-root){overflow:hidden}
+body:has(#iron-armoury-root) .main-col{display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr)}
+body:has(#iron-armoury-root) #iron-armoury-root{height:100%;min-height:0;grid-template-columns:minmax(0,1fr)}
+#iron-armoury-root:has(.ia-register){display:block;scroll-padding-bottom:24px}
+.ia-work:has(.ia-register){overflow:visible;padding-bottom:max(24px,env(safe-area-inset-bottom));container-type:inline-size}
 body:has(#iron-armoury-root) #app{max-width:none!important;padding:0!important;margin:0!important;min-height:0!important}
 body:has(#iron-armoury-root) .footer{display:none}
 .ia-root{--ia-ink:#eadcf6;--ia-sheen:#a58cf2;--ia-gold:#e9bf80;display:grid;
@@ -130,7 +133,7 @@ body:has(#iron-armoury-root) .footer{display:none}
 .ia-metric{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 13px}
 .ia-metric strong{font-size:21px}
 .ia-actions{flex-wrap:wrap}
-.ia-register{display:grid;grid-template-rows:auto auto minmax(0,1fr);height:100%;min-width:0}
+.ia-register{display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
 .ia-find{display:flex;gap:8px;flex-wrap:wrap;padding:4px 6px}
 .ia-find :is(input,select),.ia-cell input{font:inherit;min-width:0;box-sizing:border-box;color:#faf5ff;border:1px solid #675478;border-radius:7px;background:#16111f;padding:9px}
 .ia-find input{flex:2 1 210px;font-size:14px}
@@ -138,11 +141,11 @@ body:has(#iron-armoury-root) .footer{display:none}
 .ia-find [aria-pressed=true]{border-color:#edc18a;background:#453226;color:#ffda9b}
 .ia-guide,.ia-edits{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px;color:#d1bddc;font-size:12px}
 #ia-found{font-weight:bold;color:#f1c68e}
-.ia-register-list{overflow:auto;scrollbar-width:thin;min-height:0;border-radius:10px;border:1px solid #4f405c;background:#161220}
-.ia-line{display:grid;grid-template-columns:minmax(170px,1fr) repeat(2,90px) 64px 72px 344px;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #433451;font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+.ia-register-list{min-height:0;border-radius:10px;border:1px solid #4f405c;background:#161220}
+.ia-line{display:grid;grid-template-columns:minmax(160px,1fr) 150px 84px 54px 58px 344px;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid #433451;font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
 .ia-line:nth-child(even){background:#1e1829}
 .ia-line:focus-within,.ia-line:hover{background:#30243e}
-.ia-column,.ia-column:hover{position:sticky;top:0;z-index:1;background:#352743;text-transform:uppercase;font-size:10px;font-weight:800;letter-spacing:.1em;color:#d9c7e5;grid-template-columns:minmax(170px,1fr) repeat(2,90px) 64px 72px 344px}
+.ia-column,.ia-column:hover{position:sticky;top:0;z-index:1;background:#352743;text-transform:uppercase;font-size:10px;font-weight:800;letter-spacing:.1em;color:#d9c7e5;grid-template-columns:minmax(160px,1fr) 150px 84px 54px 58px 344px}
 .ia-column span:first-child{text-align:left}
 .ia-ident,.ia-owned{background:none;border:0;cursor:pointer;color:#fff;padding:2px;text-align:left}
 .ia-ident b{display:block;overflow-wrap:anywhere;font-size:15px}
@@ -166,21 +169,30 @@ body:has(#iron-armoury-root) .footer{display:none}
 .ia-expanded .ia-file-actions{position:static;grid-row:1}
 .ia-dialog:has(#ia-gun-ready){height:auto;max-height:92dvh;width:min(520px,100%)}
 #ia-gun-total{font-size:13px;color:#f1c68e}
+ .ia-stepper{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;gap:4px;align-items:end}
+.ia-stepper button{height:36px;border-radius:7px;font-size:13px;font-family:inherit;font-weight:700;padding:0;cursor:pointer;color:#9bf2cd;background:#16382f;border:1px solid #468268;touch-action:manipulation}
+.ia-stepper [data-fast=minus]{color:#ffc496;border-color:#926446;background:#38261f}
+.ia-stepper button:enabled:hover{filter:brightness(1.35)}
+.ia-stepper button:disabled{opacity:.35;cursor:default}
+.ia-line:has(.ia-edits:not([hidden])) .ia-stepper button{visibility:hidden}
 @media(max-width:1050px){
- .ia-line{grid-template-columns:minmax(0,1fr) repeat(4,minmax(53px,10%));gap:7px;padding:8px}
- .ia-fast{grid-column:1/-1;justify-content:flex-start}
- .ia-column span:last-child,.ia-status,.ia-head .ia-kicker{display:none}
+ .ia-status,.ia-head .ia-kicker{display:none}
  .ia-tabs{overflow-x:auto}.ia-tabs button{flex-shrink:0}
  .ia-metric{display:grid;justify-content:center;text-align:center}
 }
-@media(max-width:650px){
- .ia-line{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px}
+@container(max-width:942px){
+ .ia-line,.ia-column:hover{grid-template-columns:minmax(0,1fr) 142px repeat(3,minmax(53px,10%));gap:7px;padding:8px}
+ .ia-fast{grid-column:1/-1;justify-content:flex-start}
+ .ia-column span:last-child{display:none}
+}
+@container(max-width:650px){
+ .ia-line{grid-template-columns:minmax(116px,1.9fr) repeat(3,minmax(0,1fr));gap:6px;padding:10px}
+ .ia-stepper{grid-template-columns:31px minmax(0,1fr) 31px;gap:2px}
  .ia-column{display:none}.ia-ident{grid-column:1/-1}
  .ia-cell small{display:block;margin-bottom:3px;text-transform:uppercase;font-size:10px;color:#ccb9da}
  .ia-fast .ia-button{flex:1;padding:10px 5px}
  .ia-find{gap:5px}.ia-find select{flex:1 1 28%;padding:7px 3px}
- .ia-register{height:auto}.ia-register-list{overflow:visible}
- .ia-work:has(.ia-register){overflow:visible}
- .ia-root:has(.ia-register){grid-template-rows:auto;height:auto;max-height:calc(100dvh - 62px);min-height:0}
+}
+@media(max-width:650px){
  .ia-form-grid{grid-template-columns:1fr}.ia-field{min-width:0}
 }
