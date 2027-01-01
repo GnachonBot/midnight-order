@@ -1,6 +1,6 @@
 (()=>{"use strict";
 const A={api:null,actor:null,notify:null,makeRef:null,esc:null,connected:false,
- data:null,ready:false,error:'',tab:'vault',query:'',category:'all',type:'all',
+ data:null,ready:false,error:'',tab:'vault',status:'all',query:'',category:'all',type:'all',
  selected:'',modal:null,busy:false};
 const TYPES=[['weapon','WEAPONS','⚔'],['armour','BODY ARMOUR','⛨'],
  ['ammo','AMMUNITION','◉'],['attachment','ATTACHMENTS','✧'],
@@ -55,11 +55,11 @@ async function countGear(sku){
   try{await A.syncStock();syncGear();}catch{A.notify('Reload the vault to verify shared shop counts.','error');}
  }
 }
-function activate(opts){Object.assign(A,opts);A.ready=false;A.error='';render();void load();}
-async function load(){
+function activate(opts){Object.assign(A,opts);A.ready=false;A.error='';A.modal=null;render();void load();}
+async function load(full=false){
  if(!A.connected){A.ready=false;A.error='Cloudflare disconnected. The Armoury needs the updated Worker.';render();return;}
  try{
-  const result=await A.api('armoury');
+  const result=await A.api(full?'armoury':'armoury?quick=1');
   if(!root())return;
   if(result.armouryVersion!=='vault-v1')throw Error('The Armoury backend is outdated');
   A.data=result;A.ready=true;A.error='';
@@ -69,6 +69,8 @@ async function load(){
 }
 function render(){
  const app=$('app');if(!app)return;
+ const top=root()?.querySelector('.ia-register-list')?.scrollTop||0;
+ const outer=root()?.scrollTop||0;
  const d=datum(),stored=d.items.reduce((s,x)=>s+x.total,0),
    available=d.items.reduce((s,x)=>s+x.available,0),
    outstanding=d.items.reduce((s,x)=>s+x.out,0),
@@ -84,7 +86,8 @@ function render(){
     '<div class="ia-metric ia-metric-'+i+'"><span>'+x[2]+' '+x[0]+'</span><strong>'+num(x[1])+'</strong></div>').join('')+'</section>'+
   (A.error?'<div class="ia-warning">'+esc(A.error)+'</div>':'')+
   '<div class="ia-tools"><div class="ia-actions">'+
-   '<button type="button" class="ia-button primary" id="ia-new">＋ NEW EQUIPMENT</button>'+
+   '<button type="button" class="ia-button primary" id="ia-gun">＋ Add gun</button>'+
+   '<button type="button" class="ia-button" id="ia-new">＋ Equipment</button>'+
    '<button type="button" class="ia-button" id="ia-category-add">◇ CUSTOM CATEGORY</button>'+
    '<button type="button" class="ia-button" id="ia-sync">↻ RELOAD VAULT</button></div>'+
    '<div class="ia-status"><span class="ia-led"></span>'+(A.ready?'D1 VAULT SYNCED':'ARCHIVE NOT CONNECTED')+
@@ -97,39 +100,109 @@ function render(){
      '<button type="button" data-ia-tab="'+id+'" class="'+(A.tab===id?'active':'')+'">'+label+
      (id==='issued'&&pending().length?' <b>'+pending().length+'</b>':
       id==='repairs'&&servicing().length?' <b>'+servicing().length+'</b>':'')+'</button>').join('')+
+  (d.compact&&['issued','repairs'].includes(A.tab)?'<button type="button" id="ia-older">Load older records</button>':'')+
   '</nav>'+
   '<div class="ia-work">'+(A.tab==='vault'?vault():A.tab==='issued'?issued():A.tab==='repairs'?workshop():history())+'</div>'+
   '<footer class="ia-footer">THE IRONKEEPER • EVERY PIECE SIGNED OUT / EVERY RETURN ACCOUNTED FOR / NO REAL-WORLD WEAPON INFORMATION</footer>'+
   '<div class="ia-modal" id="ia-modal" hidden role="dialog" aria-modal="true" aria-label="Edit Armoury records"><div class="ia-dialog">'+
    '<div class="ia-dialog-bar"><span>⌘ IRON ARMOURY // CLASSIFIED FILE</span><button type="button" data-ia-close aria-label="Close editor">✕</button></div>'+
    '<div class="ia-dialog-scroll" id="ia-form-wrap"></div></div></div></main>';
+ rows();
+ const list=root().querySelector('.ia-register-list');if(list)list.scrollTop=top;
+ root().scrollTop=outer;
  root().addEventListener('click',click);
  root().addEventListener('input',input);
  root().addEventListener('change',change);
  root().addEventListener('submit',e=>{if(e.target.id==='ia-form'){e.preventDefault();void save();}});
- root().addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ia-modal').hidden)close();});
+ root().addEventListener('keydown',e=>{if(e.target.matches('.ia-cell input')){
+  const row=e.target.closest('[data-row]');
+  if(e.key==='Enter'&&!row.querySelector('.ia-edits').hidden)row.querySelector('[data-fast=apply]').click();
+  if(e.key==='Escape'){drafts.delete(row.dataset.row);rows();}
+ }else if(e.key==='Escape'&&!$('ia-modal').hidden&&!A.busy)close();});
  if(A.modal)showModal();
 }
+const drafts=new Map();
 function vault(){
- const d=datum(),item=selected(),list=goods();
- return '<div class="ia-vault-grid"><section class="ia-collection">'+
- '<div class="ia-filters"><label>SEARCH VAULT<input id="ia-search" type="search" maxlength="140" placeholder="Item, category, attachment, locker…" value="'+esc(A.query)+'"></label>'+
- '<label>ITEM TYPE<select id="ia-type-filter">'+option('all','ALL TYPES',A.type)+
-   TYPES.map(t=>option(t[0],t[1],A.type)).join('')+'</select></label>'+
- '<label>CATEGORY<select id="ia-category-filter">'+option('all','ALL CATEGORIES',A.category)+
-  d.categories.map(c=>option(c.id,c.name,A.category)).join('')+'</select></label></div>'+
- '<div class="ia-list-heading"><span>REGISTERED EQUIPMENT</span><small>'+list.length+' FILES • '+d.items.length+' TOTAL</small></div>'+
- '<div class="ia-card-grid">'+(list.length?list.map(x=>
-  '<button type="button" class="ia-equipment '+esc(x.type)+(A.selected===x.id?' selected':'')+
-  '" data-ia-item="'+esc(x.id)+'"><div class="ia-item-crest"><span>'+icon(x.type)+'</span><small>'+esc(category(x.category))+'</small></div>'+
-  '<strong>'+esc(x.title)+'</strong><small class="ia-item-serial">'+esc(x.serial||x.id)+'</small>'+
-  '<div class="ia-item-metrics"><span><b>'+num(x.available)+'</b> READY</span>'+
-  '<span><b>'+num(x.out)+'</b> OUT</span><span><b>'+num(x.repairing)+'</b> REPAIR</span></div>'+
-  '<em class="'+(!x.active?'retired':x.available>0?'ready':'empty')+'">'+
-  (!x.active?'ARCHIVED':x.available>0?'ISSUE READY':'NONE AVAILABLE')+'</em></button>').join(''):
-  '<div class="ia-empty">No equipment files found. Add the first item to open the vault.</div>')+'</div></section>'+
- '<aside class="ia-info">'+(item?details(item):'<div class="ia-empty ia-empty-file"><span>⌬</span><h3>SELECT AN EQUIPMENT FILE</h3>'+
-  '<p>Choose an item in the locker to see attachments, current stock, who has it, and any workshop repairs.</p></div>')+'</aside></div>';
+ return `<section class="ia-register">
+ <div class="ia-find">
+ <input aria-label="Search vault" id="ia-search" type="search" maxlength="140" placeholder="Search name, serial, locker…" value="${esc(A.query)}">
+ <button class="ia-button" data-guns aria-pressed="${A.type==='weapon'}">Guns only</button>
+ <select aria-label="Equipment type" id="ia-type-filter">${option('all','All equipment',A.type)+TYPES.map(t=>option(t[0],t[1],A.type)).join('')}</select>
+ <select aria-label="Category" id="ia-category-filter">${option('all','All categories',A.category)+datum().categories.map(c=>option(c.id,c.name,A.category)).join('')}</select>
+ <select aria-label="Availability" id="ia-status-filter">${[['all','All statuses'],['ready','Ready'],['repair','In repair'],['out','Out on loan'],['archived','Archived']].map(([v,l])=>option(v,l,A.status)).join('')}</select>
+ </div>
+ <div class="ia-guide"><span id="ia-found"></span><span>${datum().quickCounts?'Repair / Return move one. + Broken adds one new unit. Edit either count to correct stock.':'Update the Worker to enable quick counts.'}</span></div>
+ <div class="ia-register-list"><div class="ia-line ia-column" aria-hidden="true"><span>Equipment</span><span>Ready</span><span>Repair</span><span>Out</span><span>Total</span><span>Quick actions</span></div><div id="ia-results"></div></div>
+ </section>`;
+}
+function rows(){
+ const target=$('ia-results');if(!target)return;
+ const list=goods().filter(x=>A.status==='all'||(A.status==='archived'?!x.active:A.status==='repair'?x.repairing:A.status==='out'?x.out:x.active&&x.available))
+ .sort((a,b)=>Number(b.active)-Number(a.active)||Number(b.type==='weapon')-Number(a.type==='weapon')||a.title.localeCompare(b.title,undefined,{numeric:true})||a.id.localeCompare(b.id));
+ $('ia-found').textContent=list.length+' of '+datum().items.length+' files';
+ target.innerHTML=list.map(x=>{
+  const quick=x.active&&datum().quickCounts;
+  const cell=(key,label,n)=>'<label class="ia-cell '+key+'"><small>'+label+'</small><input type="number" min="0" max="1000000" required step="1" inputmode="numeric" aria-label="'+esc(x.title)+' '+label+'" name="'+key+'" value="'+n+'" '+(quick?'':'disabled')+'></label>';
+  const btn=(key,text,enabled)=>'<button type="button" class="ia-button" data-fast="'+key+'" '+(enabled?'':'disabled')+'>'+text+'</button>';
+  return `<article class="ia-line" data-row="${esc(x.id)}">
+   <button class="ia-ident" type="button" data-ia-item="${esc(x.id)}" aria-expanded="${A.selected===x.id}">
+    <b>${A.selected===x.id?'▾':'▸'} ${esc(x.title)}</b><small>${esc([!x.active?'ARCHIVED':'',category(x.category),x.serial||x.location||x.id.slice(-6),x.condition==='damaged'?'DAMAGED':''].filter(Boolean).join(' · '))}</small>
+   </button>
+   ${cell('ready','Ready',x.available)}${cell('repair','Repair',x.repairing)}
+   <span class="ia-cell"><small>Out</small>${num(x.out)}</span>
+   <button type="button" class="ia-cell ia-owned" title="Edit total owned" data-fast="stock"><small>Total</small><b>${num(x.total)}</b></button>
+   <div class="ia-fast">${quick?btn('send','Repair 1',x.available>0)+btn('back','Return 1',x.repairing>0)+btn('broken','+ Broken',x.total<1000000):''}${btn('checkout','Loan',x.active&&x.available>0)}${btn('file','Edit',true)}</div>
+   <div class="ia-edits" hidden><span></span>${btn('apply','Save counts',true)}${btn('reset','Cancel',true)}</div>
+   ${A.selected===x.id?'<div class="ia-expanded">'+details(x)+'</div>':''}
+  </article>`;
+ }).join('')||'<div class="ia-empty">No matching equipment. <button class="ia-button" data-clear>Clear filters</button></div>';
+ if(drafts.size)for(const row of target.querySelectorAll('[data-row]')){
+  const d=drafts.get(row.dataset.row);if(!d)continue;
+  const item=list.find(x=>x.id===row.dataset.row);
+  if(d.revision!==item.revision||d.out!==item.out||d.repair!==item.repairing){
+   drafts.delete(item.id);A.notify(item.title+' changed. Review the updated counts.','info');continue;
+  }
+  const a=row.querySelector('[name=ready]');
+  a.value=d.a;row.querySelector('[name=repair]').value=d.b;quickChange(a);
+ }
+}
+function quickChange(el){
+ const row=el.closest('[data-row]'),item=datum().items.find(x=>x.id===row.dataset.row);
+ const a=row.querySelector('[name=ready]'),b=row.querySelector('[name=repair]');
+ const edit=row.querySelector('.ia-edits'),ready=a.valueAsNumber,repair=b.valueAsNumber,total=ready+repair+item.out;
+ const valid=a.validity.valid&&b.validity.valid&&total<=1000000;
+ edit.hidden=ready===item.available&&repair===item.repairing;
+ if(edit.hidden)drafts.delete(item.id);
+ else drafts.set(item.id,{a:a.value,b:b.value,revision:item.revision,out:item.out,repair:item.repairing});
+ row.querySelector('.ia-fast').hidden=!edit.hidden;
+ edit.querySelector('[data-fast=apply]').disabled=!valid;
+ edit.querySelector('span').textContent=valid?'Owned '+item.total+' → '+total+' · '+item.out+' out'+(repair<item.repairing?' · oldest repairs first':''):'Enter whole counts totalling up to 1,000,000.';
+}
+async function quickAction(btn){
+ const row=btn.closest('[data-row]'),item=datum().items.find(x=>x.id===row.dataset.row);
+ const action=btn.dataset.fast;
+ if(['file','checkout','stock'].includes(action)){open(action,item);return;}
+ if(action==='reset'){drafts.delete(item.id);rows();return;}
+ if(A.busy||!A.ready||!datum().quickCounts)return;
+ const actor=A.actor();if(!actor)return;
+ const move=action==='send'?1:action==='back'?-1:0;
+ const ready=move?item.available-move:row.querySelector('[name=ready]').valueAsNumber;
+ const repairing=action==='broken'?item.repairing+1:move?item.repairing+move:row.querySelector('[name=repair]').valueAsNumber;
+ if(!Number.isInteger(ready)||!Number.isInteger(repairing)||Math.min(ready,repairing)<0)return;
+ A.busy=true;btn.textContent='Saving…';root().setAttribute('aria-busy','true');
+ try{
+  const response=await A.api('armoury-stock',{method:'POST',body:JSON.stringify({quickVault:true,mode:'counts',actor,id:A.makeRef(),itemId:item.id,
+    revision:item.revision,expectedOut:item.out,expectedRepair:item.repairing,ready,repairing})});
+  drafts.delete(item.id);
+  A.notify(item.title+' · '+ready+' ready · '+repairing+' in repair','success');
+  await accept(response);
+ }catch(e){A.notify(e.message,'error');if(root())await load();}
+ finally{A.busy=false;root()?.removeAttribute('aria-busy');}
+}
+async function accept(response){
+ if(!root())return;
+ if(!response.vault){await load();return;}
+ A.data=response.vault;A.ready=true;A.error='';render();
 }
 function details(item){
  const all=datum(),issued=all.loans.filter(x=>x.itemId===item.id&&x.remaining>0),
@@ -180,7 +253,7 @@ function workshop(){
      return '<article class="ia-record"><div class="ia-record-icon">⚒</div><div class="ia-record-info">'+
      '<strong>'+esc(item?.title||'Unknown equipment')+'</strong><small>STARTED BY '+esc(x.startedBy)+' • '+date(x.startedAt)+'</small>'+
      '<p>'+esc(x.problem)+'</p>'+(x.resolution?'<small>FINISHED: '+esc(x.resolution)+'</small>':'')+'</div>'+
-     '<div class="ia-record-count"><b>'+num(x.quantity)+'</b><small>IN SERVICE</small></div>'+
+     '<div class="ia-record-count"><b>'+num(x.quantity)+'</b><small>'+(x.status==='open'?'IN SERVICE':'RETURNED')+'</small></div>'+
      (x.status==='open'?'<button type="button" class="ia-button primary" data-ia-fix="'+esc(x.id)+'">✓ FINISH REPAIR</button>':
       '<span class="ia-done">✓ REPAIRED</span>')+'</article>';
    }).join(''):'<div class="ia-empty">No repairs recorded. Select equipment and open a workshop job.</div>')+'</div></section>';
@@ -201,23 +274,32 @@ function history(){
  }).join(''):'<div class="ia-empty">The first equipment record will start the permanent logbook.</div>')+'</div></section>';
 }
 function input(e){
- if(e.target.id==='ia-search'){A.query=e.target.value;const el=root()?.querySelector('.ia-card-grid');if(el){
-  // Preserve the search input and rerender only the gear grid.
-  const focusStart=e.target.selectionStart;const focusEnd=e.target.selectionEnd;
-  const filtered=goods(),previous=A.query;
-  render();const inp=$('ia-search');if(inp){inp.focus();try{inp.setSelectionRange(focusStart,focusEnd);}catch{}}
-  A.query=previous;
- }return;}
+ if(e.target.matches('.ia-cell input')){quickChange(e.target);return;}
+ if(e.target.id==='ia-search'){A.query=e.target.value;rows();}
+}
+function resetFilters(){
+ A.category=A.type=A.status='all';A.query='';
 }
 function change(e){
- if(e.target.id==='ia-category-filter'){A.category=e.target.value;render();}
- if(e.target.id==='ia-type-filter'){A.type=e.target.value;render();}
+ if(e.target.id==='ia-category-filter')A.category=e.target.value;
+ else if(e.target.id==='ia-type-filter')A.type=e.target.value;
+ else if(e.target.id==='ia-status-filter')A.status=e.target.value;
+ else return;
+ root().querySelector('[data-guns]').setAttribute('aria-pressed',String(A.type==='weapon'));
+ rows();
 }
 function click(e){
+ if(A.busy)return;
+ const fast=e.target.closest('[data-fast]');
+ if(fast){void quickAction(fast);return;}
+ if(e.target.closest('#ia-older')){void load(true);return;}
+ if(e.target.closest('#ia-gun')){open('gun');return;}
+ if(e.target.closest('[data-clear]')){resetFilters();render();return;}
+ if(e.target.closest('[data-guns]')){A.type=A.type==='weapon'?'all':'weapon';A.category='all';render();return;}
  const tab=e.target.closest('[data-ia-tab]')?.dataset.iaTab;
  if(tab){A.tab=tab;render();return;}
  const item=e.target.closest('[data-ia-item]')?.dataset.iaItem;
- if(item){A.selected=item;render();return;}
+ if(item){A.selected=A.selected===item?'':item;rows();return;}
  const gear=e.target.closest('[data-ia-gear]');
  if(gear){void countGear(gear.dataset.iaGear);return;}
  if(e.target.closest('#ia-sync')){void A.syncStock().then(syncGear).catch(()=>A.notify('Shop counts unavailable.','error'));void load();return;}
@@ -248,12 +330,20 @@ function showModal(){
  box.hidden=false;const item=m.mode==='file'?m.record:(
     m.mode==='checkin'?datum().items.find(x=>x.id===m.record.itemId):
     m.mode==='repair-finish'?datum().items.find(x=>x.id===m.record.itemId):m.record);
- const title=({file:item?'EDIT EQUIPMENT':'NEW EQUIPMENT FILE',stock:'SET TOTAL OWNED',
+ const title=({gun:'Add a gun',file:item?'EDIT EQUIPMENT':'NEW EQUIPMENT FILE',stock:'SET TOTAL OWNED',
   checkout:'CLOCK OUT EQUIPMENT',checkin:'CLOCK EQUIPMENT BACK IN',
   repair:'OPEN REPAIR JOB','repair-finish':'COMPLETE WORKSHOP REPAIR'})[m.mode];
  let html='<form id="ia-form" class="ia-form"><div class="ia-form-head"><span>IRONKEEPER / '+esc(m.mode.toUpperCase())+
   '</span><h2>'+title+'</h2><p>'+esc(item?.title||'New family vault entry')+'</p></div>';
- if(m.mode==='file'){
+ if(m.mode==='gun'){
+  html+=field('ia-title','GUN NAME','','text','required maxlength="95" placeholder="Enter a name"')+
+   '<div class="ia-form-grid">'+field('ia-gun-ready','READY',1,'number','required min="0" max="1000000" step="1"')+
+   field('ia-gun-broken','BROKEN · SEND TO REPAIR',0,'number','required min="0" max="1000000" step="1" '+(datum().quickCounts?'':'disabled'))+'</div>'+
+   '<div class="ia-actions"><button type="button" class="ia-button" id="ia-all-broken" '+(datum().quickCounts?'':'disabled')+'>All broken</button><span id="ia-gun-total" aria-live="polite"></span></div>'+
+   '<div class="ia-form-grid"><label class="ia-field"><span>CATEGORY</span><select id="ia-file-category">'+datum().categories.map(c=>option(c.id,c.name,'sidearms')).join('')+'</select></label>'+
+   field('ia-serial','SERIAL (OPTIONAL)','','text','maxlength="90"')+'</div>'+
+   '<p class="ia-form-note">Already on the list? Edit the existing row to add more ready or broken units.</p>';
+ }else if(m.mode==='file'){
   const d=m.record||{title:'',type:'weapon',category:'sidearms',serial:'',
    attachments:[],condition:'ready',location:'',notes:'',initialStock:0,active:true};
   html+='<div class="ia-form-grid">'+field('ia-title','EQUIPMENT NAME *',d.title,'text','maxlength="95" required')+
@@ -286,7 +376,7 @@ function showModal(){
  }else if(m.mode==='repair'){
    html+='<p class="ia-form-note">'+num(item.available)+' ready for servicing. Reserved items disappear from available inventory until repaired.</p>'+
     field('ia-quantity','QUANTITY TO SERVICE',1,'number','min="1" max="'+item.available+'" step="1"')+
-    area('ia-problem','REPAIR ISSUE *','',500)+area('ia-repair-notes','WORKSHOP NOTES','',600);
+    area('ia-problem','REPAIR ISSUE (OPTIONAL)','',500)+area('ia-repair-notes','WORKSHOP NOTES','',600);
  }else if(m.mode==='repair-finish'){
    html+='<p class="ia-form-note">Closing a '+num(m.record.quantity)+'-item workshop job returns those items to available stock.</p>'+
      '<div class="ia-form-notice">'+esc(m.record.problem)+'</div>'+
@@ -295,6 +385,14 @@ function showModal(){
  html+='<div class="ia-form-actions"><button type="submit" class="ia-button primary" id="ia-save">✦ CONFIRM & SAVE</button>'+
    '<button type="button" class="ia-button" data-ia-close>CANCEL</button></div></form>';
  pane.innerHTML=html;pane.scrollTop=0;
+ if(m.mode==='gun'){
+  const ready=$('ia-gun-ready'),broken=$('ia-gun-broken');
+  const tally=()=>{const total=Number(ready.value)+Number(broken.value);$('ia-gun-total').textContent=total+' total · '+Number(broken.value)+' to repair';
+    $('ia-save').disabled=total<1||total>1000000;};
+  ready.oninput=broken.oninput=tally;
+  $('ia-all-broken').onclick=()=>{broken.value=Number(broken.value)+Number(ready.value);ready.value=0;tally();broken.select();};
+  tally();
+ }
  pane.querySelector('input:not([type=checkbox])')?.focus();
  if(m.mode==='stock'){
    const input=$('ia-quantity');
@@ -313,7 +411,12 @@ async function save(){
  const who=A.actor();if(!who)return;
  const m=A.modal,body={actor:who,id:m.ref},q=number('ia-quantity');
  let action;
- if(m.mode==='file'){
+ if(m.mode==='gun'){
+  const ready=number('ia-gun-ready'),broken=number('ia-gun-broken');
+  if(!get('ia-title')||!Number.isInteger(ready+broken)||ready+broken<1||ready+broken>1000000)return A.notify('Enter a gun name and a valid count.','error');
+  action='armoury-item';
+  Object.assign(body,{title:get('ia-title'),revision:0,category:get('ia-file-category'),type:'weapon',initialStock:ready+broken,initialRepair:broken,condition:'ready',serial:get('ia-serial'),attachments:[],notes:'',location:''});
+ }else if(m.mode==='file'){
   const title=get('ia-title'),type=get('ia-type'),cat=get('ia-file-category'),
    raw=get('ia-attachments'),attachments=raw.split(',').map(x=>x.trim()).filter(Boolean);
   if(!title||!cat||attachments.length>16||new Set(attachments.map(x=>x.toLowerCase())).size!==attachments.length){
@@ -345,7 +448,7 @@ async function save(){
   action='armoury-checkin';Object.assign(body,{loanId:m.record.id,revision:m.record.revision,
    quantity:q,notes:get('ia-notes-return')});
  }else if(m.mode==='repair'){
-  const problem=get('ia-problem');if(!problem||!Number.isInteger(q)||q<1||q>m.record.available){
+  const problem=get('ia-problem')||'Sent from vault';if(!Number.isInteger(q)||q<1||q>m.record.available){
    A.notify('Enter the problem and a valid quantity.','error');return;
   }
   action='armoury-repair-start';Object.assign(body,{itemId:m.record.id,quantity:q,
@@ -354,14 +457,18 @@ async function save(){
   action='armoury-repair-finish';Object.assign(body,{repairId:m.record.id,
     revision:m.record.revision,resolution:get('ia-resolution')});
  }else return;
- A.busy=true;if($('ia-save'))$('ia-save').disabled=true;
+ A.busy=true;if($('ia-save')){$('ia-save').disabled=true;$('ia-save').textContent='Saving…';}
  try{
-  await A.api(action,{method:'POST',body:JSON.stringify(body)});
-  if(action==='armoury-item')A.selected=body.id;
+  const result=await A.api(action,{method:'POST',body:JSON.stringify({...body,quickVault:true})});
+  if(action==='armoury-item'){
+   A.selected=body.id;
+   if(!body.revision){A.tab='vault';resetFilters();if(m.mode==='gun'){A.type='weapon';A.selected='';}}
+  }
   close();A.notify('Armoury record saved in the shared vault.','success');
-  await load();
+  await accept(result);
+  if(action==='armoury-item'&&!body.revision)root()?.querySelector('[data-row="'+body.id+'"]')?.scrollIntoView({block:'nearest'});
  }catch(e){A.notify('Armoury save could not be confirmed: '+e.message+'. Check the vault before retrying.','error');}
- finally{A.busy=false;if($('ia-save'))$('ia-save').disabled=false;}
+ finally{A.busy=false;if($('ia-save')){$('ia-save').disabled=false;$('ia-save').textContent='Save';}}
 }
 async function addCategory(){
  if(!A.ready){A.notify('Deploy the updated Armoury Worker first.','error');return;}

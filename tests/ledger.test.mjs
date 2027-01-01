@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2026.12.31.1');
+  assert.equal(live.stateCacheVersion,'2027.01.01.1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2026.12.31.1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2027.01.01.1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2026.12.31.1');
+  assert.equal(r.body.workerBuild,'2027.01.01.1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4782,4 +4782,80 @@ test('Rick and the Family Shop share $900 armour repair kits separately from pla
  const buttons=Function('A','esc','num',source.slice(source.indexOf('const gearCount'),source.indexOf('async function countGear'))+';return gearButtons()')({ready:true,shopGear:gear,stock:()=>({[sku]:7}),hasRepairKits:()=>true},String,String);
  assert.ok(buttons.includes('id="ia-count-'+sku+'">7</strong>'));
  assert.ok(buttons.includes('Armour Repair Kits · $900 each'));
+});
+
+test('Quick gun intake reserves broken units immediately and supports direct counts and partial returns',async()=>{
+ const itemId=rid(),actor='Rick RP',before=await s();
+ const intake={id:itemId,revision:0,actor,title:'Range RP',type:'weapon',category:'sidearms',initialStock:5,initialRepair:3,quickVault:true,attachments:[]};
+ assert.equal((await call('/api/v2/armoury-item',{...intake,initialRepair:6})).status,422);
+ const created=await call('/api/v2/armoury-item',intake);
+ assert.equal(created.status,200,JSON.stringify(created.body).slice(0,160));
+ const item=v=>v.items.find(x=>x.id===itemId),read=async()=>item((await call('/api/v2/armoury')).body);
+ const counts=x=>[x.available,x.repairing,x.out,x.total];
+ assert.deepEqual(counts(item(created.body.vault)),[2,3,0,5]);
+ assert.match(JSON.stringify(posted.at(-1)),/Ready 2 · Repair 3/);
+ const issue=n=>call('/api/v2/armoury-checkout',{id:rid(),actor,itemId,person:'Test RP',purpose:'Family Shop',quantity:n});
+ assert.equal((await issue(3)).status,409);
+ const change=(x,ready,repairing)=>({id:rid(),actor,itemId,mode:'counts',quickVault:true,revision:x.revision,expectedRepair:x.repairing,expectedOut:x.out,ready,repairing});
+ const submit=b=>call('/api/v2/armoury-stock',b);
+ const stale=change(await read(),3,2);
+ assert.equal((await issue(1)).status,200);
+ assert.equal((await submit(stale)).status,409);
+ const partial=change(await read(),2,2);
+ const fixed=await submit(partial);
+ assert.equal(fixed.status,200,JSON.stringify(fixed.body).slice(0,160));
+ assert.deepEqual(counts(item(fixed.body.vault)),[2,2,1,5]);
+ assert.equal((await submit(partial)).body.alreadyProcessed,true);
+ assert.equal((await submit({...partial,id:rid()})).status,409);
+ assert.equal((await submit(change(await read(),2,4))).status,200);
+ assert.deepEqual(counts(await read()),[2,4,1,7]);
+ assert.equal((await submit(change(await read(),1,5))).status,200);
+ assert.equal((await submit(change(await read(),5,1))).status,200);
+ assert.deepEqual(counts(await read()),[5,1,1,7]);
+ assert.equal((await submit(change(await read(),6,0))).status,200);
+ assert.deepEqual(counts(await read()),[6,0,1,7]);
+ assert.equal((await submit(change(await read(),-1,0))).status,422);
+ assert.equal((await submit(change(await read(),1.5,0))).status,422);
+ assert.equal((await s()).bank.balanceCents,before.bank.balanceCents);
+ assert.deepEqual((await s()).stock,before.stock);
+});
+test('All broken deliveries have no available equipment until returned, even with Discord pending',async()=>{
+ const id=rid(),actor='Rick RP',jobs=[];
+ const request=new Request(url+'/api/v2/armoury-item',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({id,actor,revision:0,title:'Damaged RP delivery',category:'sidearms',type:'weapon',condition:'damaged',initialStock:2,quickVault:true,attachments:[]})});
+ const response=await worker.fetch(request,env,{waitUntil:p=>jobs.push(p)});
+ const data=await response.json();
+ assert.equal(response.status,200,JSON.stringify(data).slice(0,120));
+ assert.equal(jobs.length,1);await Promise.all(jobs);
+ const repair=data.vault.repairs.find(r=>r.itemId===id);
+ assert.equal(repair.quantity,2);assert.equal(data.vault.items.find(x=>x.id===id).available,0);
+ const finish=await call('/api/v2/armoury-repair-finish',{id:rid(),repairId:repair.id,revision:repair.revision,actor,quickVault:true});
+ assert.equal(finish.body.vault.items.find(x=>x.id===id).available,2);
+});
+
+test('Vault quick actions render guns first and update the same row without a second request',async()=>{
+ const src=readFileSync(new URL('../site/iron-armoury.js',import.meta.url),'utf8');
+ const fakeRoot={querySelector:()=>null,addEventListener(){},setAttribute(){},removeAttribute(){}};
+ const nodes={app:{},'iron-armoury-root':fakeRoot,'ia-results':{},'ia-found':{}};
+ const document={getElementById:id=>nodes[id]};
+ const ui=Function('document',src.slice(src.indexOf('const A='),src.indexOf('window.MIDNIGHT_IRON_ARMOURY='))+';return {A,render,quickAction,input}')(document);
+ const item={title:'Test gun',type:'weapon',category:'sidearms',id:rid(),active:true,total:2,available:2,repairing:0,out:0,revision:1};
+ const data={quickCounts:true,loans:[],repairs:[],categories:[],events:[],items:[{...item,title:'Armour',type:'armour',id:rid()},item]};
+ let saves=0;
+ Object.assign(ui.A,{ready:true,data,esc:String,actor:()=>who,notify(){},makeRef:rid,api:async(path,{body})=>{
+  const b=JSON.parse(body);assert.equal(path,'armoury-stock');saves++;
+  Object.assign(item,{revision:item.revision+1,available:b.ready,repairing:b.repairing,total:b.ready+b.repairing});
+  return {vault:data};
+ }});
+ ui.render();
+ const html=()=>nodes['ia-results'].innerHTML;
+ assert.ok(html().indexOf('Test gun')<html().indexOf('Armour'));
+ assert.match(html(),/Repair 1/);assert.match(html(),/Return 1/);
+ const row={dataset:{row:item.id},querySelector:()=>({valueAsNumber:item.available})};
+ const click=fast=>ui.quickAction({dataset:{fast},closest:()=>row});
+ await click('broken');assert.deepEqual([item.available,item.repairing,item.total],[2,1,3]);
+ await click('send');assert.deepEqual([item.available,item.repairing,item.total],[1,2,3]);
+ await click('back');assert.deepEqual([item.available,item.repairing,item.total],[2,1,3]);
+ assert.equal(saves,3);
+ ui.input({target:{matches:()=>false,id:'ia-search',value:'test gun'}});
+ assert.doesNotMatch(html(),/Armour/);assert.match(html(),/Test gun/);
 });

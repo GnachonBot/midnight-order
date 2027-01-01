@@ -1693,7 +1693,14 @@ const MO_ARM_DDL=[
  "CREATE TABLE IF NOT EXISTS mo_armoury_repairs(id TEXT PRIMARY KEY,item_id TEXT NOT NULL,quantity INTEGER NOT NULL,problem TEXT NOT NULL,notes TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'open',started_by TEXT NOT NULL,started_at TEXT NOT NULL,finished_by TEXT NOT NULL DEFAULT '',finished_at TEXT NOT NULL DEFAULT '',resolution TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 1,last_action_id TEXT NOT NULL DEFAULT '')",
  "CREATE TABLE IF NOT EXISTS mo_armoury_events(id TEXT PRIMARY KEY,item_id TEXT NOT NULL,kind TEXT NOT NULL,quantity INTEGER NOT NULL,person TEXT NOT NULL DEFAULT '',actor TEXT NOT NULL,details TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL)"
 ];
-async function moArmEnsure(env){for(const ddl of MO_ARM_DDL)await env.DB.prepare(ddl).run();}
+const preparedVaults=new WeakMap();
+async function moArmEnsure(env){
+ if(!preparedVaults.has(env.DB)){
+  const ready=Promise.all(MO_ARM_DDL.map(sql=>env.DB.prepare(sql).run())).catch(error=>{preparedVaults.delete(env.DB);throw error;});
+  preparedVaults.set(env.DB,ready);
+ }
+ await preparedVaults.get(env.DB);
+}
 function moArmCount(n,label,zero=false){
  assert(Number.isInteger(n)&&n>=(zero?0:1)&&n<=1000000,
   label+' must be whole between '+(zero?'0':'1')+' and 1,000,000');
@@ -1714,19 +1721,20 @@ function moArmRepair(r){return {id:r.id,itemId:r.item_id,quantity:Number(r.quant
  startedBy:r.started_by,startedAt:r.started_at,
  finishedBy:r.finished_by,finishedAt:r.finished_at,
  resolution:r.resolution,revision:Number(r.revision)};}
-async function moArmList(env,origin){
- await moArmEnsure(env);
+async function moArmList(env,origin,compact=false,prepared=false){
+ if(!prepared)await moArmEnsure(env);
+ const limit=compact?100:2000;
  const [items,cats,loans,repairs,events]=await Promise.all([
   env.DB.prepare("SELECT * FROM mo_armoury_items ORDER BY updated_at DESC,id DESC LIMIT 500").all(),
   env.DB.prepare("SELECT id,name FROM mo_armoury_categories ORDER BY name LIMIT 120").all(),
-  env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE returned<quantity OR id IN (SELECT id FROM mo_armoury_loans ORDER BY out_at DESC,id DESC LIMIT 2000) ORDER BY out_at DESC,id DESC").all(),
-  env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE status='open' OR id IN (SELECT id FROM mo_armoury_repairs ORDER BY started_at DESC,id DESC LIMIT 2000) ORDER BY started_at DESC,id DESC").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_loans WHERE returned<quantity OR id IN (SELECT id FROM mo_armoury_loans ORDER BY out_at DESC,id DESC LIMIT "+limit+") ORDER BY out_at DESC,id DESC").all(),
+  env.DB.prepare("SELECT * FROM mo_armoury_repairs WHERE status='open' OR id IN (SELECT id FROM mo_armoury_repairs ORDER BY started_at DESC,id DESC LIMIT "+limit+") ORDER BY started_at DESC,id DESC").all(),
   env.DB.prepare("SELECT * FROM mo_armoury_events ORDER BY created_at DESC,id DESC LIMIT 250").all()
  ]);
  const out={},repairing={};
  for(const r of loans.results||[])out[r.item_id]=(out[r.item_id]||0)+Number(r.quantity)-Number(r.returned);
  for(const r of repairs.results||[])if(r.status==='open')repairing[r.item_id]=(repairing[r.item_id]||0)+Number(r.quantity);
- return json({ok:true,armouryVersion:'vault-v1',
+ return json({ok:true,armouryVersion:'vault-v1',quickCounts:true,compact,
   categories:[...MO_ARM_DEFAULT,...(cats.results||[])],
   items:(items.results||[]).map(r=>({...moArmItem(r),out:out[r.id]||0,
    repairing:repairing[r.id]||0,
@@ -1766,13 +1774,19 @@ async function moArmItemSave(env,body,origin){
   notes=mo2Text(body.notes??'',1200,'Equipment notes'),active=body.active!==false;
  assert(['ready','used','damaged'].includes(condition),'Select equipment condition');
  const initial=revision===0?moArmCount(body.initialStock??0,'Initial stock',true):0;
+ const broken=moArmCount(body.initialRepair??(condition==='damaged'?initial:0),'Broken on arrival',true);
+ assert(broken<=initial,'Broken quantity exceeds opening stock.');
+ if(broken)await deskJob(env,'armoury-repair-start',body);
+ const countsSummary=revision===0?title+' · Ready '+(initial-broken)+' · Repair '+broken+' · Total '+initial:'';
  const now=new Date().toISOString();
  if(revision===0){
   try{await env.DB.batch([
    env.DB.prepare("INSERT INTO mo_armoury_items(id,title,item_type,category,serial,attachments_json,item_condition,location,notes,stock_qty,active,revision,last_action_id,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)")
-    .bind(id,title,type,category,serial,JSON.stringify(attachments),condition,location,notes,initial,active?1:0,id,who,who,now,now),
+    .bind(id,title,type,category,serial,JSON.stringify(attachments),broken?'ready':condition,location,notes,initial,active?1:0,id,who,who,now,now),
    env.DB.prepare("INSERT INTO mo_armoury_events(id,item_id,kind,quantity,person,actor,details,created_at) VALUES(?,?,'created',?,'',?,?,?)")
-    .bind(id,id,initial,who,'New equipment file',now)
+    .bind(id,id,initial,who,countsSummary,now),
+   ...(broken?[env.DB.prepare("INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,started_by,started_at,last_action_id) VALUES(?,?,?,'Broken on arrival',?,?,?)")
+    .bind(id,id,broken,who,now,id)]:[])
   ]);}catch(e){if(/UNIQUE constraint|PRIMARY KEY constraint/i.test(String(e)))
     fail('This equipment reference already exists. Refresh.',409);throw e;}
  }else{
@@ -1781,9 +1795,64 @@ async function moArmItemSave(env,body,origin){
   assert(r.meta?.changes===1,'This equipment file changed elsewhere. Refresh.',409);
  }
  const row=await env.DB.prepare("SELECT * FROM mo_armoury_items WHERE id=?").bind(id).first();
- return json({ok:true,item:moArmItem(row),noBankChange:true},200,origin);
+ return json({ok:true,item:moArmItem(row),countsSummary,noBankChange:true},200,origin);
+}
+// One vault transaction covers owned stock, the repair queue and the audit entry.
+// A new broken delivery increases stock and repairs together. Transfers keep stock fixed.
+async function moArmCounts(env,b,origin){
+ const id=mo2NewId(b.id),item=mo2NewId(b.itemId),actor=name(b.actor);
+ const ready=moArmCount(b.ready,'Ready',true),repair=moArmCount(b.repairing,'In repair',true);
+ const out=moArmCount(b.expectedOut,'Checked out',true),prior=moArmCount(b.expectedRepair,'Previous repairs',true);
+ const total=moArmCount(ready+repair+out,'Total owned',true);
+ assert(Number.isInteger(b.revision)&&b.revision>0,'Invalid revision');
+ await moArmEnsure(env);
+ const [row,duplicate,jobs]=await Promise.all([
+  env.DB.prepare('SELECT * FROM mo_armoury_items WHERE id=?').bind(item).first(),
+  env.DB.prepare('SELECT item_id FROM mo_armoury_events WHERE id=?').bind(id).first(),
+  env.DB.prepare("SELECT id,quantity,revision FROM mo_armoury_repairs WHERE item_id=? AND status='open' ORDER BY started_at,id").bind(item).all()
+ ]);
+ if(duplicate){
+  assert(duplicate.item_id===item,'Reference already used.',409);
+  return json({ok:true,alreadyProcessed:true},200,origin);
+ }
+ const stale='Counts changed. Reload the vault before editing this row.';
+ assert(row?.active&&row.revision===b.revision&&jobs.results.reduce((s,r)=>s+r.quantity,0)===prior,stale,409);
+ const change=repair-prior,delta=total-row.stock_qty;
+ assert(change||delta,'Counts are already up to date.');
+ if(change>0)await deskJob(env,'armoury-repair-start',b);
+ const now=new Date().toISOString(),token=crypto.randomUUID();
+ const guard='EXISTS(SELECT 1 FROM mo_armoury_items WHERE id=? AND last_action_id=?)';
+ const q=[env.DB.prepare(`UPDATE mo_armoury_items SET stock_qty=?,revision=revision+1,last_action_id=?,updated_by=?,updated_at=?,
+   item_condition=CASE WHEN item_condition='damaged' AND ?>0 THEN 'ready' ELSE item_condition END
+   WHERE id=? AND active=1 AND revision=? AND stock_qty=?
+   AND (SELECT COALESCE(SUM(quantity-returned),0) FROM mo_armoury_loans WHERE item_id=?)=?
+   AND (SELECT COALESCE(SUM(quantity),0) FROM mo_armoury_repairs WHERE item_id=? AND status='open')=?
+   AND (SELECT GROUP_CONCAT(id||':'||revision,',') FROM (SELECT id,revision FROM mo_armoury_repairs WHERE item_id=? AND status='open' ORDER BY started_at,id)) IS ?`)
+   .bind(total,token,actor,now,ready,item,b.revision,row.stock_qty,item,out,item,prior,item,jobs.results.map(j=>j.id+':'+j.revision).join(',')||null)];
+ if(change>0)q.push(env.DB.prepare(`INSERT INTO mo_armoury_repairs(id,item_id,quantity,problem,started_by,started_at,last_action_id)
+  SELECT ?,?,?,?,?,?,? WHERE ${guard}`).bind(id,item,change,delta>0?'Broken on arrival':'Sent from vault',actor,now,id,item,token));
+ if(change<0){
+  // Close the oldest jobs first. Only the last affected job can be partial.
+  let left=-change;
+  for(const job of jobs.results){
+   if(!left)break;
+   const moved=Math.min(left,job.quantity);
+   if(moved===job.quantity)q.push(env.DB.prepare(`UPDATE mo_armoury_repairs SET status='finished',finished_by=?,finished_at=?,resolution=?,revision=revision+1,last_action_id=? WHERE id=? AND ${guard}`)
+    .bind(actor,now,delta<0?'Repair count corrected':'Returned to vault',id,job.id,item,token));
+   else q.push(env.DB.prepare(`UPDATE mo_armoury_repairs SET quantity=quantity-?,revision=revision+1,last_action_id=? WHERE id=? AND ${guard}`).bind(moved,id,job.id,item,token));
+   left-=moved;
+  }
+ }
+ const summary=row.title+' · Ready '+(row.stock_qty-out-prior)+' → '+ready+' · Repair '+prior+' → '+repair+' · Out '+out+' · Total '+row.stock_qty+' → '+total;
+ const kind=delta?'stock':change>0?'repair_start':'repair_done';
+ q.push(env.DB.prepare(`INSERT INTO mo_armoury_events(id,item_id,kind,quantity,actor,details,created_at) SELECT ?,?,?,?,?,?,? WHERE ${guard}`)
+  .bind(id,item,kind,delta||Math.abs(change),actor,summary,now,item,token));
+ const results=await env.DB.batch(q);
+ assert(results[0].meta.changes===1,stale,409);
+ return json({ok:true,countsSummary:summary,noBankChange:true},200,origin);
 }
 async function moArmStock(env,body,origin){
+ if(body.mode==='counts')return moArmCounts(env,body,origin);
  const id=mo2NewId(body.id),itemId=mo2NewId(body.itemId),who=name(body.actor);
  assert(Number.isInteger(body.revision)&&body.revision>=1,'Invalid equipment revision');
  const delta=body.delta;
@@ -2888,7 +2957,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2026.12.31.1';
+const MO_RELEASE='2027.01.01.1';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3308,10 +3377,10 @@ async function deskNotice(env,route,b,result,origin){
  if(itemId&&route.startsWith('armoury-')){
   try{gear=(await env.DB.prepare('SELECT title FROM mo_armoury_items WHERE id=?').bind(itemId).first())?.title;}catch{}
  }
- const detail=data.linkChanged?data.record.title+' · '+(data.jobTitle?'Linked job · '+data.jobTitle:'Job unlinked')+' · '+data.record.id:data.voided?data.title+" · "+data.original+" · reversed "+data.reversed+" D"+(data.record?" · relisted "+data.record.id:""):[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
+ const detail=data.countsSummary|| (data.linkChanged?data.record.title+' · '+(data.jobTitle?'Linked job · '+data.jobTitle:'Job unlinked')+' · '+data.record.id:data.voided?data.title+" · "+data.original+" · reversed "+data.reversed+" D"+(data.record?" · relisted "+data.record.id:""):[b.title||b.name||b.summary||gear||itemId||b.id||b.runId,b.status,b.person||b.member||data.loan?.person,
   b.quantity?'× '+b.quantity:'',b.delta?'Δ '+b.delta:'',route==='ironcloud-checkout'?(b.kind==='correct'?'Balance correction • '+b.expected+' D → '+b.target+' D':b.kind+' '+b.amount+' D'):'',
   route==='megan-heist-save'&&b.status==='completed'?'Family: '+mo2Money(data.record.familyCashCents)+' / '+data.record.familyDeliriumAmount+' D':''
- ].filter(Boolean).join(' • ').slice(0,300);
+ ].filter(Boolean).join(' • ').slice(0,300));
  const summary=[room,verb,subject,detail].filter(Boolean).join(' · ');
  const sent=data.linkChanged?await postDiscord(env,baseEmbed('Megan • Job link updated',color,[F('Signed by',md(b.actor))],md(detail))):data.voided?await postDiscord(env,baseEmbed('Megan • HEIST VOIDED',0xcc3947,[
   F('Original report',data.original),F('D reversed',data.reversed?data.reversed+' D · '+md(data.holder||'Unassigned'):'0 D'),
@@ -3551,7 +3620,7 @@ async function deskAdmin(env,b,origin){
 }
 
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);const path=url.pathname.replace(/\/+$/g,"")||"/";
     const origin=request.headers.get("Origin")||"";
     const allowed=String(env.ALLOWED_ORIGIN||"").replace(/\/+$/g,"");
@@ -3582,7 +3651,7 @@ export default {
       if(path==="/api/v2/david-intel")return await moDavidList(env,origin);
       if(path==="/api/v2/megan-heists")return await moHeistList(env,origin);
       if(path==="/api/v2/ironcloud")return await moIronList(env,origin);
-      if(path==="/api/v2/armoury")return await moArmList(env,origin);
+      if(path==="/api/v2/armoury")return await moArmList(env,origin,url.searchParams.has('quick'));
       // Explicit checkout-price handshake: older Workers still charge $50 for
       // bandages and must not be trusted by the updated free-bandages frontend.
       if(path==="/api/v2/shop-catalog")return json({
@@ -3680,6 +3749,19 @@ export default {
       return json({ok:false,error:"Unknown route"},404,origin);
       };
       const result=await dispatch();
+      if(route.startsWith('armoury-')&&body.quickVault===true&&result.ok){
+        const saved=await result.clone().json();
+        const notice=deskNotice(env,route,body,result,origin);
+        if(ctx?.waitUntil)ctx.waitUntil(notice);
+        else await notice;
+        try{
+          const vault=await moArmList(env,origin,true,true);
+          return json({...saved,vault:await vault.json()},200,origin);
+        }catch(error){
+          console.error('Vault refresh after save failed',String(error));
+          return json(saved,200,origin);
+        }
+      }
       if(Object.hasOwn(deskRooms,route.split('-')[0]))return await deskNotice(env,route,body,result,origin);
       return result;
     }catch(error){
