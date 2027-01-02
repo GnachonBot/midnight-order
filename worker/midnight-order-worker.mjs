@@ -2957,7 +2957,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2027.01.02.1';
+const MO_RELEASE='2027.01.02.2';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3578,9 +3578,9 @@ async function bladeRegister(env,origin,b){
  id INTEGER PRIMARY KEY,title TEXT NOT NULL,lore TEXT NOT NULL,recipient TEXT NOT NULL,
  holder TEXT UNIQUE,revision INTEGER NOT NULL)`).run();
  if(b){
-  assert(Number.isInteger(b.id)&&b.id>=1&&b.id<=10,'Choose a knife.');
+  assert(Number.isInteger(b.id)&&b.id>=1&&b.id<=12,'Choose a knife.');
   assert(Number.isInteger(b.revision)&&b.revision>=0,'Invalid register revision.');
-  const title=text(b.title,64,'knife name'),lore=text(b.lore,1800,'forging story');
+  const title=text(b.title,64,'knife name'),lore=text(b.lore,1800,'knife history');
   const recipient=text(b.recipient,50,'recipient',{required:false});
   const map=await moMemberAliasMap(env);
   const holder=recipient?deskKey(recipient,map):null;

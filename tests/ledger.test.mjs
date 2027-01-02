@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2027.01.02.1');
+  assert.equal(live.stateCacheVersion,'2027.01.02.2');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2027.01.02.1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2027.01.02.2');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2027.01.02.1');
+  assert.equal(r.body.workerBuild,'2027.01.02.2');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4876,7 +4876,7 @@ test('Knife gifts are office-only, versioned and unique per member',async()=>{
  assert.deepEqual((await read()).body.blades,[]);
  assert.equal((await save({password:'wrong'})).status,403);
  assert.equal((await save({lore:'  '})).status,422);
- assert.equal((await save({id:11})).status,422);
+ assert.equal((await save({id:13})).status,422);
  assert.equal((await save({})).status,200);
  assert.equal((await save({id:2,recipient:' robin '})).status,409);
  assert.equal((await save({title:'stale'})).status,409);
@@ -4885,15 +4885,27 @@ test('Knife gifts are office-only, versioned and unique per member',async()=>{
  assert.equal((await save({id:2})).status,200);
  assert.equal((await save({id:1,revision:2})).status,409);
  assert.equal((await read()).body.blades[0].title,'Midnight');
+ for(const id of [11,12])assert.equal((await save({id,recipient:''})).status,200);
 });
 test('Every blade has its own illustration, inscription and lore',()=>{
  const src=readFileSync(new URL('../site/blades.js',import.meta.url),'utf8');
- const {collection,art}=Function(src.slice(src.indexOf('const pieces='),src.indexOf('function gallery'))+';return {collection,art}')();
+ const {collection,art,previous,story,oath}=Function(src.slice(src.indexOf('const pieces='),src.indexOf('function gallery'))+';return {collection,art,previous,story,oath}')();
  const list=collection([]);
- assert.equal(list.length,10);
- for(const k of ['title','lore','path','tint'])assert.equal(new Set(list.map(x=>x[k])).size,10);
+ assert.equal(list.length,12);
+ assert.match(oath,/Until the final midnight/);
+ assert.equal(list[11].title,"The Donna's Decree");
+ const [title,lore]=previous[0];
+ const gift={id:1,title,lore,recipient:'Robin',revision:3};
+ assert.deepEqual(collection([gift])[0],{...list[0],recipient:'Robin',revision:3});
+ assert.equal(collection([{...gift,lore:'Personal story'}])[0].lore,'Personal story');
+ for(const x of list){
+  assert.match(story(x.lore,String),/<dt>Previous owner<.*<small>Inscription/s);
+  assert.ok(x.lore.length<=1800);
+ }
+ for(const k of ['title','lore','path','tint'])assert.equal(new Set(list.map(x=>x[k])).size,12);
  for(const x of list){
   assert.match(art(x,'case'),/^<svg/);
   assert.ok(x.lore.length>200&&!x.recipient);
  }
 });
+
