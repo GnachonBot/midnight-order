@@ -1126,16 +1126,16 @@ test('Worker ignores stale pre-Medical Bay state snapshots after a deployment',a
     .bind(stale,new Date().toISOString()).run();
   const live=await s();
   assert.equal(live.capabilities.medicalBay,true);
-  assert.equal(live.stateCacheVersion,'2027.01.01.1');
+  assert.equal(live.stateCacheVersion,'2027.01.02.1');
   const persisted=await DB.prepare('SELECT payload FROM mo_state_snapshot WHERE id=1').first();
-  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2027.01.01.1');
+  assert.equal(JSON.parse(persisted.payload).stateCacheVersion,'2027.01.02.1');
 });
 
 test('Medical Bay backend announces its build through health diagnostics',async()=>{
   const r=await call('/api/health');
   assert.equal(r.status,200,JSON.stringify(r.body));
   assert.equal(r.body.medicalBay,true);
-  assert.equal(r.body.workerBuild,'2027.01.01.1');
+  assert.equal(r.body.workerBuild,'2027.01.02.1');
 });
 
 test('D1 saver: repeated dashboard reads use one snapshot row, and successful writes invalidate it',async()=>{
@@ -4868,4 +4868,32 @@ test('Vault quick actions render guns first and update the same row without a se
 
  ui.input({target:{matches:()=>false,id:'ia-search',value:'test gun'}});
  assert.doesNotMatch(html(),/Armour/);assert.match(html(),/Test gun/);
+});
+
+test('Knife gifts are office-only, versioned and unique per member',async()=>{
+ const save=b=>call('/api/v2/operations',{action:'blade',password:env.TIFF_PASSWORD,id:1,revision:0,title:'Bell',lore:'First line\nSecond line',recipient:'Robin',...b});
+ const read=()=>call('/api/v2/blades');
+ assert.deepEqual((await read()).body.blades,[]);
+ assert.equal((await save({password:'wrong'})).status,403);
+ assert.equal((await save({lore:'  '})).status,422);
+ assert.equal((await save({id:11})).status,422);
+ assert.equal((await save({})).status,200);
+ assert.equal((await save({id:2,recipient:' robin '})).status,409);
+ assert.equal((await save({title:'stale'})).status,409);
+ assert.deepEqual((await read()).body.blades,[{id:1,title:'Bell',lore:'First line\nSecond line',recipient:'Robin',revision:1}]);
+ assert.equal((await save({revision:1,recipient:'',title:'Midnight'})).status,200);
+ assert.equal((await save({id:2})).status,200);
+ assert.equal((await save({id:1,revision:2})).status,409);
+ assert.equal((await read()).body.blades[0].title,'Midnight');
+});
+test('Every blade has its own illustration, inscription and lore',()=>{
+ const src=readFileSync(new URL('../site/blades.js',import.meta.url),'utf8');
+ const {collection,art}=Function(src.slice(src.indexOf('const pieces='),src.indexOf('function gallery'))+';return {collection,art}')();
+ const list=collection([]);
+ assert.equal(list.length,10);
+ for(const k of ['title','lore','path','tint'])assert.equal(new Set(list.map(x=>x[k])).size,10);
+ for(const x of list){
+  assert.match(art(x,'case'),/^<svg/);
+  assert.ok(x.lore.length>200&&!x.recipient);
+ }
 });

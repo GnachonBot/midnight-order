@@ -2957,7 +2957,7 @@ async function moMoneyAudit(env,origin,pageRaw=0){
 const MO_STATE_CACHE_TTL_MS=5*60*1000;
 // Invalidate an old /state snapshot when a new Worker adds capabilities or fields.
 // Older cached JSON must not hide Medical Bay support after deployment.
-const MO_RELEASE='2027.01.01.1';
+const MO_RELEASE='2027.01.02.1';
 const MO_STATE_CACHE_SCHEMA_VERSION=MO_RELEASE;
 async function mo2State(env,origin){
   let cached=null;
@@ -3474,7 +3474,7 @@ async function homeReady(env){
  }
  await preparedHomes.get(env.DB);
 }
-const homeRooms=new Set('hall dashboard operations heists dossiers names armoury ironcloud garage david logistics molly medical greenhouse meth coke shop stock supplies bank payment audit activity'.split(' '));
+const homeRooms=new Set('hall dashboard operations blades heists dossiers names armoury ironcloud garage david logistics molly medical greenhouse meth coke shop stock supplies bank payment audit activity'.split(' '));
 async function homePulse(env,b,origin){
  await homeReady(env);
  const db=env.DB,now=Date.now();
@@ -3572,9 +3572,41 @@ async function honours(env,b,origin){
  return json({ok:true,member,progress,badges:[...new Set([...earned,...wins])]},200,origin);
 }
 
+async function bladeRegister(env,origin,b){
+ const db=env.DB;
+ await db.prepare(`CREATE TABLE IF NOT EXISTS mo_blades(
+ id INTEGER PRIMARY KEY,title TEXT NOT NULL,lore TEXT NOT NULL,recipient TEXT NOT NULL,
+ holder TEXT UNIQUE,revision INTEGER NOT NULL)`).run();
+ if(b){
+  assert(Number.isInteger(b.id)&&b.id>=1&&b.id<=10,'Choose a knife.');
+  assert(Number.isInteger(b.revision)&&b.revision>=0,'Invalid register revision.');
+  const title=text(b.title,64,'knife name'),lore=text(b.lore,1800,'forging story');
+  const recipient=text(b.recipient,50,'recipient',{required:false});
+  const map=await moMemberAliasMap(env);
+  const holder=recipient?deskKey(recipient,map):null;
+  assert(!recipient||holder,'Choose a family member.');
+  const conflict='That member already has a knife. Clear their previous gift first.';
+  if(holder){
+   const others=await db.prepare('SELECT recipient FROM mo_blades WHERE id<>? AND holder IS NOT NULL').bind(b.id).all();
+   assert(!others.results.some(row=>deskKey(row.recipient,map)===holder),conflict,409);
+  }
+  const result=b.revision===0?
+   await db.prepare('INSERT OR IGNORE INTO mo_blades VALUES(?,?,?,?,?,1)').bind(b.id,title,lore,recipient,holder).run():
+   await db.prepare('UPDATE OR IGNORE mo_blades SET title=?,lore=?,recipient=?,holder=?,revision=revision+1 WHERE id=? AND revision=?')
+    .bind(title,lore,recipient,holder,b.id,b.revision).run();
+  if(!result.meta.changes){
+   if(holder)assert(!await db.prepare('SELECT id FROM mo_blades WHERE holder=? AND id<>?').bind(holder,b.id).first(),conflict,409);
+   assert(false,'This entry changed. Reopen the office before saving.',409);
+  }
+ }
+ const rows=await db.prepare('SELECT id,title,lore,recipient,revision FROM mo_blades ORDER BY id').all();
+ return json({ok:true,blades:rows.results},200,origin);
+}
+
 async function deskAdmin(env,b,origin){
  assert(env.TIFF_PASSWORD,'The Donna’s key has not been set in Cloudflare.',503);
  assert(typeof b.password==='string'&&b.password===env.TIFF_PASSWORD,'The door stays shut. Check your password.',403);
+ if(b.action==='blade')return bladeRegister(env,origin,b);
  if(b.action==='housing_schedule')return housingAdmin(env,b,origin);
  if(['weekly_plan','weekly_paid','weekly_skip','weekly_restore'].includes(b.action))return weeklyWrite(env,b,origin);
  const p=await deskLoad(env),map=await moMemberAliasMap(env);
@@ -3627,7 +3659,7 @@ export default {
     if(path==="/api/health" && request.method==="GET" && !origin){return json({ok:true,workerBuild:MO_RELEASE,weeklyHousing:true,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed});}
     if(!allowed||origin!==allowed)return json({ok:false,error:"Origin is not allowed. Configure ALLOWED_ORIGIN to the GitHub Pages website's origin."},403);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders(origin)});
-    const routes={'/api/v2/field-alerts':'GET','/api/v2/field':'GET','/api/v2/field-save':'POST',"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
+    const routes={'/api/v2/blades':'GET','/api/v2/field-alerts':'GET','/api/v2/field':'GET','/api/v2/field-save':'POST',"/api/v2/estate":"POST","/api/v2/letter":"POST","/api/v2/honours":"POST","/api/v2/operations":"POST","/api/v2/allowance":"POST","/api/health":"GET","/api/state":"GET","/api/production":"POST","/api/withdrawal":"POST","/api/payment":"POST",
       "/api/v2/state":"GET","/api/v2/production":"POST","/api/v2/supplies":"POST","/api/v2/molly-buy":"POST","/api/v2/withdrawal":"POST","/api/v2/payment":"POST","/api/v2/bank":"POST","/api/v2/greenhouse-roll":"POST","/api/v2/greenhouse-grow":"POST","/api/v2/stock":"POST","/api/v2/stock-set":"POST","/api/v2/d-collect":"POST","/api/v2/delete":"POST","/api/v2/coke-confirm":"POST","/api/v2/reconcile-coke-bricks":"POST","/api/v2/member-alias":"POST","/api/v2/money-audit":"GET","/api/v2/discord-overview":"POST","/api/v2/dossiers":"GET","/api/v2/dossier":"POST","/api/v2/logistics":"GET","/api/v2/logistics-save":"POST","/api/v2/logistics-delete":"POST","/api/v2/david-intel":"GET","/api/v2/david-save":"POST","/api/v2/david-delete":"POST","/api/v2/david-category-save":"POST","/api/v2/shop-buy":"POST","/api/v2/shop-catalog":"GET","/api/v2/ironcloud":"GET",
       "/api/v2/ironcloud-wallet":"POST","/api/v2/ironcloud-checkout":"POST",
       "/api/v2/ironcloud-pay":"POST","/api/v2/armoury":"GET",
@@ -3641,6 +3673,7 @@ export default {
     if(path==="/api/health")return json({ok:true,workerBuild:MO_RELEASE,weeklyHousing:true,fieldReports:true,medicalKits:true,armouryLoans:true,armouryExactTotals:true,apiVersion:7,livingEstate:true,jointPool:true,operations:!!env.TIFF_PASSWORD,roomNotices:true,medicalBay:true,greenhouse:true,greenhouseGrow:true,logistics:true,davidIntel:true,davidIntelDossiers:true,meganHeists:true,anaGarage:true,ironCloud:true,ironArmoury:true,familyShop:true,inventoryAlerts:true,scheduledInventoryCheck:true,cronIntervalMinutes:10,methTargetBags:100,database:!!env.DB,discord:!!env.DISCORD_WEBHOOK_URL,originConfigured:!!allowed},200,origin);
     if(!env.DB)return json({ok:false,error:"D1 database not connected. Add binding DB and run schema.sql."},503,origin);
     try{
+      if(path==='/api/v2/blades')return await bladeRegister(env,origin);
       if(path==='/api/v2/field-alerts')return await fieldAlertsRead(env,origin);
       if(path==='/api/v2/field')return await fieldRead(env,origin);
       if(path==='/api/v2/field-save')return await mo2Mutation(env,async()=>fieldWrite(env,await parseBody(request,12000),origin));

@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const wings=[
- ['Family & Heists',['dashboard','operations','heists','dossiers','names']],
+ ['Family & Heists',['dashboard','operations','heists','dossiers','blades','names']],
  ['Armoury, Maps & Logistics',['armoury','ironcloud','garage','david','logistics']],
  ['Production & Runs',['molly','medical','greenhouse','handoff','container','coke']],
  ['Shop & Stock',['shop','stock','supplies']],
@@ -15,6 +15,7 @@ const roomName=view=>roomNames.get(view)||LABELS[view]||view;
 // Host, interior, activity hint, two alternate lines. Rooms share the same keys as navigation.
 // A null host gives shared pages an unsigned noticeboard and no character voice.
 const places={
+ blades:[null,1,'The knife collection','Every knife carries a story.','The Donna records each gift in her private office.'],
  handoff:[null,2,'Gang hand-off','List what was collected and who took it.','Record the completion fee.'],
  container:[null,2,'Container runs','Record the haul.','Confirm who returned the 6,000 D.'],
  housing:[null,0,'Housing expenses','Record cash already spent.','Include the property and reason.'],

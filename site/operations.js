@@ -45,6 +45,7 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
   root.innerHTML=header+`
   <div class="op-row"><p>My word stands until I lift it. A personal order takes priority over a family rule. — Tiff</p><button id="op-close">Lock room</button></div>
   <p role="alert"></p>
+  <details id="op-blades"><summary style="cursor:pointer;padding:16px;color:#ffdfac;border:1px solid #745441;border-radius:10px">† &nbsp; Knives of the Order · Edit stories &amp; record gifts</summary><div></div></details>
   ${housing?'<section id="rent-office" class="fl-office"></section>':''}
   ${weekly?`<section class="fl-office"><h2>Weekly cash dues</h2>
   ${duesOffice(weekly)}</section>`:''}
@@ -85,6 +86,11 @@ window.mountOrders=({app,api,esc,makeRef,notify,refresh})=>{
    <label>Reason<input name="reason" maxlength="100" required></label></div>
    <p>Hand over the cash first. This entry deducts it from the joint bank and sends a receipt to Discord.</p><button>Review bonus</button></form>`;
   find('close').onclick=lock;
+  const cabinet=find('blades');
+  cabinet.ontoggle=()=>{
+   if(cabinet.open&&!cabinet.querySelector('div').childNodes.length)
+    window.OrderBlades.office(cabinet.querySelector('div'),api,request,esc);
+  };
   if(housing)rentOffice(root,housing,load);
   if(weekly)bindDues(root,weekly,load);
   const letter=makeRef();
